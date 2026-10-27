@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+
+# Node / 前端
+node_modules/
+web/dist/
+web/coverage/
+web/test-results/
+web/playwright-report/
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 运行产物
+reports/
+artifacts/
+*.log
+
+# 数据集下载缓存（提交的是提取脚本和处理后的 CSV，不提交原始 .rda）
+datasets/.cache/
+*.rda
+
+# IDE / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

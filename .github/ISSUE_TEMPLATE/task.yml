@@ -1,0 +1,44 @@
+name: 任务卡
+description: 一张可独立验收的开发任务（对应 docs/tasks/ 中的任务卡）
+title: "[T?.?] "
+labels: ["type:feat"]
+body:
+  - type: input
+    id: card
+    attributes:
+      label: 任务卡编号与文件
+      placeholder: "T1.1 — docs/tasks/W1_GPT_任务卡.md"
+    validations:
+      required: true
+  - type: dropdown
+    id: owner
+    attributes:
+      label: 执行者
+      options: [GPT, Gemini, Claude, 用户]
+    validations:
+      required: true
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景与对应课程要求
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 要做什么（输入、输出、接口）
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: 每条都应可以通过运行命令或测试来验证
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: input
+    id: deps
+    attributes:
+      label: 依赖的任务
+      placeholder: "#1, #2"

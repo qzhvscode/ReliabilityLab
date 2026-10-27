@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: core（Python 计算核心）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: core/pyproject.toml
+
+      - name: 安装依赖
+        run: pip install -e "core[dev,data]"
+
+      - name: 代码风格（ruff）
+        run: |
+          ruff check core
+          ruff format --check core
+
+      - name: 五层架构依赖检查（import-linter）
+        run: lint-imports --config core/pyproject.toml
+
+      - name: 测试与覆盖率
+        run: pytest core --cov=reliabilitylab --cov-report=term-missing
+
+  web:
+    name: web（前端，存在 package.json 时运行）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      # hashFiles 只能在步骤级 if 中使用；前端尚未创建时以下步骤全部跳过
+      - id: detect
+        working-directory: .
+        run: echo "exists=${{ hashFiles('web/package.json') != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.detect.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: steps.detect.outputs.exists == 'true'
+        run: npm ci
+      - if: steps.detect.outputs.exists == 'true'
+        run: npm run lint --if-present
+      - if: steps.detect.outputs.exists == 'true'
+        run: npm run typecheck --if-present
+      - if: steps.detect.outputs.exists == 'true'
+        run: npm test --if-present
+      - if: steps.detect.outputs.exists == 'true'
+        run: npm run build

@@ -1,0 +1,81 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reliabilitylab"
+dynamic = ["version"]
+description = "ReliabilityLab 软件可靠性建模、预测与验证核心库"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "pandas>=2.2",
+    "matplotlib>=3.8",
+    "pyyaml>=6.0",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+data = ["pyreadr>=0.5"]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "import-linter>=2.1",
+]
+
+[project.scripts]
+rlab = "reliabilitylab.cli:app"
+
+[tool.hatch.version]
+path = "src/reliabilitylab/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reliabilitylab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
+
+# 五层架构约束（ADR-003）：上层可以导入下层，下层不得导入上层。
+# 冒号分隔的同层模块之间允许互相导入。
+[tool.importlinter]
+root_package = "reliabilitylab"
+
+[[tool.importlinter.contracts]]
+name = "课件五层架构：上层只依赖下层"
+type = "layers"
+containers = ["reliabilitylab"]
+layers = [
+    "cli : experiment : report : viz",
+    "validation : ensemble : decision",
+    "solvers",
+    "models",
+    "data",
+]
+
+[[tool.importlinter.contracts]]
+name = "numerics 不依赖任何业务子包"
+type = "forbidden"
+source_modules = ["reliabilitylab.numerics"]
+forbidden_modules = [
+    "reliabilitylab.data",
+    "reliabilitylab.models",
+    "reliabilitylab.solvers",
+    "reliabilitylab.validation",
+    "reliabilitylab.ensemble",
+    "reliabilitylab.decision",
+    "reliabilitylab.viz",
+    "reliabilitylab.report",
+    "reliabilitylab.experiment",
+    "reliabilitylab.cli",
+]
