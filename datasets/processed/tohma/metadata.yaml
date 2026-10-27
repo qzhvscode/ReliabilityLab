@@ -1,0 +1,13 @@
+name: tohma
+source_url: https://raw.githubusercontent.com/SwReliab/Rsrat/443e37ab0f99a7eb2c30138758c6675147a26de4/data/dacs.rda
+source_commit: 443e37ab0f99a7eb2c30138758c6675147a26de4
+source_sha256: f9891a48cbdf0776d97512d8bc4da17ff6f4811dd2434cab76b176656ac85ad7
+license: Rsrat package MIT; underlying data rights not separately established
+original_collector: Yoshihiro Tohma
+citation: Musa, J. D. (1979), Software Reliability Data, Bell Telephone Laboratories / DACS; Okamura, Rsrat 1.6.4
+data_kind: grouped_counts
+unit: tests
+n_failures: 481
+censor_time: null
+sha256: 8fac492fc72a732e440e63ed526da6c7228e47f004976a99085888d616f5a44f
+notes: Grouping boundaries assumed (k-1, k]; one source observation per test.

@@ -1,0 +1,13 @@
+name: ss3g
+source_url: https://raw.githubusercontent.com/SwReliab/Rsrat/443e37ab0f99a7eb2c30138758c6675147a26de4/data/dacs.rda
+source_commit: 443e37ab0f99a7eb2c30138758c6675147a26de4
+source_sha256: f9891a48cbdf0776d97512d8bc4da17ff6f4811dd2434cab76b176656ac85ad7
+license: Rsrat package MIT; underlying data rights not separately established
+original_collector: John Musa
+citation: Musa, J. D. (1979), Software Reliability Data, Bell Telephone Laboratories / DACS; Okamura, Rsrat 1.6.4
+data_kind: grouped_counts
+unit: working_days
+n_failures: 278
+censor_time: null
+sha256: f12486fa070112905c73733e4e937f6c3178e79481eeaffeaf9f8bb4ce7b2e62
+notes: Grouping boundaries assumed (k-1, k]; one source observation per working day.
