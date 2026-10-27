@@ -1,10 +1,12 @@
 """Validated, immutable observations for reliability analysis."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+
+from .log import PreprocessLog
 
 
 class DataKind(StrEnum):
@@ -57,11 +59,12 @@ class EventData:
     end_time: float
     unit: str
     meta: DatasetMeta
+    log: PreprocessLog = field(default_factory=PreprocessLog, compare=False)
 
     def __post_init__(self) -> None:
         times = _array(self.times, "times")
-        if np.any(times <= 0) or np.any(np.diff(times) <= 0):
-            raise ValueError("times must be positive and strictly increasing")
+        if np.any(times < 0) or times[-1] <= 0 or np.any(np.diff(times) < 0):
+            raise ValueError("times must be nonnegative, nondecreasing, and end above zero")
         if not np.isfinite(self.end_time) or self.end_time < times[-1]:
             raise ValueError("end_time must be finite and at least the last event time")
         if not isinstance(self.unit, str) or not self.unit.strip():
@@ -70,6 +73,11 @@ class EventData:
             raise ValueError("meta must be DatasetMeta")
         if self.meta.censored != (self.end_time > times[-1]):
             raise ValueError("censored metadata must match observation end time")
+        zero_indices = (np.flatnonzero(np.diff(np.r_[0.0, times]) == 0) + 1).tolist()
+        if zero_indices:
+            self.log.record(
+                "zero_intervals", level="warning", count=len(zero_indices), indices=zero_indices
+            )
         object.__setattr__(self, "times", times)
         object.__setattr__(self, "end_time", float(self.end_time))
 
@@ -86,7 +94,7 @@ class EventData:
     def to_grouped(self, edges: ArrayLike) -> "GroupedData":
         """Count events in (left, right] bins that cover the observation window."""
         e = _array(edges, "edges")
-        if np.any(np.diff(e) <= 0) or e[0] > 0 or e[-1] < self.end_time:
+        if np.any(np.diff(e) <= 0) or e[0] > 0 or e[0] >= self.times[0] or e[-1] < self.end_time:
             raise ValueError("edges must increase and cover the whole observation window")
         # searchsorted(left) puts a boundary event into the bin ending there.
         bins = np.searchsorted(e, self.times, side="left") - 1
@@ -129,10 +137,10 @@ def from_intervals(
     unit: str = "hours",
     meta: DatasetMeta | None = None,
 ) -> EventData:
-    """Accumulate positive intervals; censor_time is time after the final event."""
+    """Accumulate nonnegative intervals; censor_time is time after the final event."""
     x = _array(intervals, "intervals")
-    if np.any(x <= 0):
-        raise ValueError("intervals must be positive")
+    if np.any(x < 0):
+        raise ValueError("intervals must be nonnegative")
     if censor_time is not None and (not np.isfinite(censor_time) or censor_time < 0):
         raise ValueError("censor_time must be finite and nonnegative")
     times = np.cumsum(x)

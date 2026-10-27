@@ -1,15 +1,15 @@
 """Conservative data-format inference, table reading, and operation logs."""
 
-import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
 from .contracts import DataKind, _array
+from .log import PreprocessLog
 
 Confidence = Literal["low", "medium", "high"]
 
@@ -22,53 +22,27 @@ def infer_kind(values: ArrayLike) -> tuple[DataKind, Confidence, list[str]]:
     """
     x = _array(values, "values")
     integer = bool(np.all((x >= 0) & (x == np.floor(x))))
-    positive = bool(np.all(x > 0))
-    increasing = len(x) > 1 and bool(np.all(np.diff(x) > 0))
-    if not positive:
-        if integer:
-            return (
-                DataKind.GROUPED_COUNTS,
-                "low",
-                ["Nonnegative integers may be grouped or cumulative counts; confirm source."],
-            )
-        raise ValueError("values must be positive times or nonnegative integer counts")
+    nonnegative = bool(np.all(x >= 0))
+    increasing = len(x) > 1 and nonnegative and bool(np.all(np.diff(x) >= 0))
+    if not nonnegative:
+        raise ValueError("values must be nonnegative")
     if increasing:
         return (
             DataKind.FAILURE_TIMES,
             "low",
-            [
-                "Strictly increasing values could be failure times or intervals."
-                + (" Integer values could also be counts." if integer else "")
-            ],
+            ["Nondecreasing values may be event times, intervals or counts; confirm source."],
+        )
+    if integer and np.any(x == 0):
+        return (
+            DataKind.GROUPED_COUNTS,
+            "low",
+            ["Nonnegative integers may be grouped counts or intervals; confirm source."],
         )
     return (
         DataKind.INTERFAILURE_TIMES,
-        "low" if integer else "medium",
-        [
-            "Nonmonotone positive values suggest intervals."
-            + (" Integer values could also be grouped counts." if integer else "")
-        ],
+        "low" if integer or np.any(x == 0) else "medium",
+        ["Nonmonotone values suggest intervals; confirm source."],
     )
-
-
-@dataclass
-class PreprocessLog:
-    """Append-only record of read and preprocessing operations."""
-
-    entries: list[dict[str, Any]] = field(default_factory=list)
-
-    def record(self, step: str, **details: Any) -> None:
-        """Append a named operation and JSON-serializable details."""
-        if not step.strip():
-            raise ValueError("step must be nonempty")
-        self.entries.append({"step": step, **details})
-
-    def to_json(self, path: str | Path | None = None) -> str:
-        """Return JSON and optionally write it as UTF-8 to path."""
-        result = json.dumps(self.entries, ensure_ascii=False, indent=2, allow_nan=False)
-        if path is not None:
-            Path(path).write_text(result, encoding="utf-8")
-        return result
 
 
 @dataclass(frozen=True, eq=False)
@@ -132,8 +106,8 @@ def flag_outliers(intervals: ArrayLike, method: Literal["iqr", "mad"] = "iqr") -
     With zero IQR/MAD, values different from the median are marked when present.
     """
     x = _array(intervals, "intervals")
-    if np.any(x <= 0):
-        raise ValueError("intervals must be positive")
+    if np.any(x < 0):
+        raise ValueError("intervals must be nonnegative")
     if method == "iqr":
         q1, q3 = np.percentile(x, [25, 75])
         spread = q3 - q1

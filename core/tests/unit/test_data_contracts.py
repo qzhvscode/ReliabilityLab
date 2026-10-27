@@ -19,7 +19,7 @@ def test_interval_and_censoring():
     np.testing.assert_array_equal(data.intervals, [3, 30, 113])
     assert data.end_time == 196 and data.n == 3 and data.meta.censored
     assert not from_intervals([1, 2], censor_time=0).meta.censored
-    for x in ([-1, 2], [1, 0], [], [float("nan")]):
+    for x in ([-1, 2], [0, 0], [], [float("nan")]):
         with pytest.raises(ValueError):
             from_intervals(x)
     with pytest.raises(ValueError):
@@ -39,7 +39,7 @@ def test_immutable_and_no_alias():
         data.intervals.setflags(write=True)
 
 
-@pytest.mark.parametrize("times", [[5, 3, 8], [1, 1], [0, 2], [[1, 2]], [float("inf")]])
+@pytest.mark.parametrize("times", [[5, 3, 8], [0, 0], [-1, 2], [[1, 2]], [float("inf")]])
 def test_bad_times(times):
     with pytest.raises(ValueError):
         from_failure_times(times)
@@ -88,3 +88,18 @@ def test_grouped_is_immutable():
     assert isinstance(grouped, GroupedData)
     with pytest.raises(ValueError):
         grouped.counts.setflags(write=True)
+
+
+def test_zero_intervals_are_preserved_and_logged():
+    data = from_intervals([3, 0, 5])
+    np.testing.assert_array_equal(data.times, [3, 3, 8])
+    np.testing.assert_array_equal(data.intervals, [3, 0, 5])
+    assert data.log.entries == [
+        {"step": "zero_intervals", "level": "warning", "count": 1, "indices": [2]}
+    ]
+    initial = from_intervals([0, 2])
+    assert initial.log.entries[0]["indices"] == [1]
+    with pytest.raises(ValueError):
+        initial.to_grouped([0, 2])
+    np.testing.assert_array_equal(initial.to_grouped([-1, 2]).counts, [2])
+    assert from_failure_times([1, 1, 2]).log.entries[0]["indices"] == [2]

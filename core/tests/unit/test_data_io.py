@@ -55,10 +55,15 @@ def test_outliers_and_log(tmp_path):
     with pytest.raises(ValueError):
         flag_outliers(data, "bad")
     with pytest.raises(ValueError):
-        flag_outliers([0])
+        flag_outliers([-1])
     log = PreprocessLog()
     log.record("outliers", count=1)
     path = tmp_path / "log.json"
     assert json.loads(log.to_json(path)) == json.loads(path.read_text(encoding="utf8"))
     with pytest.raises(ValueError):
         log.record("")
+
+
+def test_nonnegative_ties_and_zero_outliers():
+    assert infer_kind([0, 1, 1, 2])[0] is DataKind.FAILURE_TIMES
+    assert flag_outliers([0, 1, 1, 1, 1]).tolist() == [True, False, False, False, False]
