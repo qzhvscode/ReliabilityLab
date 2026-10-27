@@ -12,4 +12,4 @@ censor_time: null
 n_zero_intervals: null
 zero_interval_indices: null
 sha256: cd168077bcae7d582c6ac88de0c6a01f261426c1e9944f28c3e7f50c643cb9c7
-notes: Grouping boundaries assumed (k-1, k]; one source observation per working day.
+notes: Grouping boundaries assumed [0,1], then (k-1,k]; one source observation per working day.

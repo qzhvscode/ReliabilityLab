@@ -25,8 +25,12 @@ def test_registry_dataset_counts_and_right_censoring():
     assert meta["n_zero_intervals"] == 3
     assert meta["zero_interval_indices"] == [33, 61, 104]
     assert (np.flatnonzero(data.intervals == 0) + 1).tolist() == [33, 61, 104]
-    assert data.log.entries[0]["indices"] == [33, 61, 104]
+    assert [entry["step"] for entry in data.log.entries] == ["read", "kind", "zero_intervals"]
+    assert data.log.entries[-1]["indices"] == [33, 61, 104]
+    assert data.unit == "cpu_seconds"
     assert int(load_dataset("sys1g", ROOT).counts.sum()) == 136
+    assert load_dataset("sys1g", ROOT).unit == "working_days"
+    assert load_dataset("tohma", ROOT).unit == "tests"
 
 
 def test_all_sets_load_and_hashes_match():

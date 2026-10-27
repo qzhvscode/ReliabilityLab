@@ -67,9 +67,9 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
             count = int(values.sum())
             unit = "tests" if name == "tohma" else "working_days"
             note = (
-                "Grouping boundaries assumed (k-1, k]; one source observation per test."
+                "Grouping boundaries assumed [0,1], then (k-1,k]; one source observation per test."
                 if name == "tohma"
-                else "Grouping boundaries assumed (k-1, k]; one source observation per working day."
+                else "Grouping boundaries assumed [0,1], then (k-1,k]; one source observation per working day."
             )
             zero_positions = None
             header = "count"
@@ -79,9 +79,9 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
             data = values[:-1]
             censor = int(-values[-1])
             count = len(data)
-            unit = "cpu_time_unspecified"
+            unit = "cpu_seconds"
             zero_positions = (np.flatnonzero(data == 0) + 1).tolist()
-            note = f"CPU time unit not specified by source documentation. Zero interval positions (1-based): {zero_positions}."
+            note = f"CPU seconds set by project decision; dacs.Rd specifies CPU time but not its unit. Zero interval positions (1-based): {zero_positions}."
             header = "interval"
         # The source contains integral values; write integers to preserve them exactly.
         csv = header + "\n" + "".join(f"{int(value)}\n" for value in data)

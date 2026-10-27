@@ -6,7 +6,7 @@ license: Rsrat package MIT; underlying data rights not separately established
 original_collector: John Musa
 citation: Musa, J. D. (1979), Software Reliability Data, Bell Telephone Laboratories / DACS; Okamura, Rsrat 1.6.4
 data_kind: interfailure_times
-unit: cpu_time_unspecified
+unit: cpu_seconds
 n_failures: 54
 censor_time: 9298
 n_zero_intervals: 2
@@ -14,4 +14,4 @@ zero_interval_indices:
 - 44
 - 45
 sha256: 1fae44dddd186b077d9aceb6d26b794d6c3d65339f6ce6b7848e82c6d794f766
-notes: 'CPU time unit not specified by source documentation. Zero interval positions (1-based): [44, 45].'
+notes: 'CPU seconds set by project decision; dacs.Rd specifies CPU time but not its unit. Zero interval positions (1-based): [44, 45].'

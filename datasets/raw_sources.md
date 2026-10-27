@@ -4,7 +4,7 @@
 
 用 `python datasets/scripts/extract_rsrat.py` 下载、校验源文件并输出 33 组数据；也可通过 `--input PATH` 指定已下载源文件、`--out PATH` 指定输出目录。每组包括 `data.csv` 和 `metadata.yaml`；CSV 的 SHA-256 写入元数据，原始 R 文件不提交。
 
-未带 g 后缀的 Musa 数据是 CPU 时间间隔；源文件末尾负值的绝对值表示最后一次失效后的无失效时间，提取为 `censor_time`，零失效间隔按原值保留。来源文档未明确 CPU 时间的具体单位，故记为 `cpu_time_unspecified`，不能擅自换算为秒。带 g 的是每工作日失效计数，Tohma 是每次测试的失效计数；源文件未给出绝对区间边界，按 `(k-1, k]` 假设，并在元数据说明。
+未带 g 后缀的 Musa 数据是 CPU 时间间隔；源文件末尾负值的绝对值表示最后一次失效后的无失效时间，提取为 `censor_time`，零失效间隔按原值保留。按项目负责人明确决定记为 `cpu_seconds`；当前查阅的来源文档仅说明 CPU time，未注明具体单位，仍需进一步来源核对。带 g 的是每工作日失效计数，Tohma 是每次测试的失效计数；源文件未给出绝对区间边界，按首组 `[0,1]`、其余组 `(k-1, k]` 假设，并在元数据说明。
 
 出处：Musa, J. D. (1979), *Software Reliability Data*, Bell Telephone Laboratories / DACS；Okamura, Rsrat 1.6.4。Rsrat 的描述将两类数据分别归于 John Musa 和 Yoshihiro Tohma。
 

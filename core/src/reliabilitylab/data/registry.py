@@ -9,6 +9,7 @@ import pandas as pd
 import yaml
 
 from .contracts import DataKind, DatasetMeta, EventData, GroupedData, from_grouped, from_intervals
+from .log import PreprocessLog
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[4] / "datasets" / "processed"
 
@@ -51,6 +52,9 @@ def load_dataset(name: str, root: str | Path | None = None) -> EventData | Group
     except (KeyError, ValueError) as exc:
         raise ValueError("Missing or invalid dataset metadata") from exc
     table = pd.read_csv(io.BytesIO(raw))
+    log = PreprocessLog()
+    log.record("read", path=str(directory / "data.csv"), rows=len(table))
+    log.record("kind", kind=kind.value, source="metadata")
     meta = DatasetMeta(
         name=name,
         source=source,
@@ -63,7 +67,7 @@ def load_dataset(name: str, root: str | Path | None = None) -> EventData | Group
         if list(table.columns) != ["interval"]:
             raise ValueError("Expected interval column")
         values = table["interval"].to_numpy()
-        result = from_intervals(values, censor_time=censor, unit=unit, meta=meta)
+        result = from_intervals(values, censor_time=censor, unit=unit, meta=meta, log=log)
         zero_indices = (np.flatnonzero(values == 0) + 1).tolist()
         if (
             result.n != count
@@ -76,7 +80,7 @@ def load_dataset(name: str, root: str | Path | None = None) -> EventData | Group
         if list(table.columns) != ["count"] or censor is not None:
             raise ValueError("Expected uncensored count column")
         counts = table["count"].to_numpy()
-        result = from_grouped(np.arange(len(counts) + 1), counts, unit=unit, meta=meta)
+        result = from_grouped(np.arange(len(counts) + 1), counts, unit=unit, meta=meta, log=log)
         if int(result.counts.sum()) != count:
             raise ValueError("Grouped count metadata does not match CSV")
         return result
