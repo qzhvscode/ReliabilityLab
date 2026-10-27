@@ -68,6 +68,8 @@ def data_screen(out: Path = Path("docs/research/screening.csv")) -> None:
                 if len(r.laplace) and math.isfinite(r.laplace[-1])
                 else None,
                 "最大u": float(np.max(finite)) if len(finite) else None,
+                "峰值位置k": r.verdict.peak_k,
+                "峰后u": r.verdict.segment_u,
                 "趋势类别": r.verdict.category.value,
                 "推荐模型族": "/".join(r.verdict.recommended_families),
                 "记录精度": r.divisible_by_60,

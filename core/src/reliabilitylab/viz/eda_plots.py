@@ -11,6 +11,7 @@ from matplotlib import font_manager
 
 from reliabilitylab.data.contracts import EventData, GroupedData
 from reliabilitylab.data.eda import EdaReport
+from reliabilitylab.data.trend import TrendKind
 
 
 def _font() -> None:
@@ -71,8 +72,18 @@ def plot_eda(data: EventData | GroupedData, report: EdaReport, out: str | Path) 
 
     plt.figure(figsize=(8, 4))
     plt.plot(np.arange(2, len(report.laplace) + 2), report.laplace)
-    plt.axhline(report.verdict.threshold, color="gray", linestyle="--")
-    plt.axhline(-report.verdict.threshold, color="gray", linestyle="--")
+    z = report.verdict.threshold
+    plt.axhline(z, color="gray", linestyle="--", label=f"+{z:.2f}")
+    plt.axhline(-z, color="gray", linestyle="--", label=f"−{z:.2f}")
+    if report.verdict.category is TrendKind.S_SHAPED:
+        plt.axvline(
+            report.verdict.peak_k,
+            color="darkorange",
+            linestyle=":",
+            label=f"峰值 k={report.verdict.peak_k}",
+        )
+    plt.title(f"{report.name} · {report.verdict.category.value}")
+    plt.legend()
     plt.xlabel("失效序号" if isinstance(data, EventData) else "分组序号")
     plt.ylabel("Laplace 因子")
     save("03_laplace.png")

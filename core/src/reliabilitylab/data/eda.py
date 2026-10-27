@@ -50,7 +50,7 @@ def summarize(data: EventData | GroupedData) -> EdaReport:
             float(np.mean(np.remainder(x, 60) == 0)),
             u,
             arithmetic_mean(x),
-            classify_trend(u),
+            classify_trend(u, x),
         )
     if isinstance(data, GroupedData):
         u = laplace_grouped(data.counts) if len(data.counts) >= 2 else np.array([])
@@ -68,6 +68,6 @@ def summarize(data: EventData | GroupedData) -> EdaReport:
             None,
             u,
             None,
-            classify_trend(u),
+            classify_trend(u, data.counts, grouped=True),
         )
     raise TypeError("Expected EventData or GroupedData")

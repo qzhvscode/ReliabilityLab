@@ -23,6 +23,8 @@ def test_screen_includes_precision_and_33_datasets(tmp_path):
     assert len(rows) == 33
     assert float(rows["sys1"]["记录精度"]) == pytest.approx(9 / 136)
     assert rows["sys1g"]["记录精度"] == ""
+    assert rows["sys1g"]["峰值位置k"] == "83"
+    assert float(rows["sys1g"]["峰后u"]) == pytest.approx(-1.9639610121)
     assert rows["sys1"]["n"] == "136"
 
 

@@ -70,52 +70,77 @@ class TrendVerdict:
     reasons: tuple[str, ...]
     recommended_families: tuple[str, ...]
     threshold: float
+    peak_u: float | None = None
+    peak_k: int | None = None
+    segment_u: float | None = None
 
 
 def classify_trend(
     u_series: ArrayLike,
+    observations: ArrayLike,
     alpha: float = 0.05,
     *,
-    early_fraction: float = 0.5,
-    tail_fraction: float = 0.25,
-    threshold: float | None = None,
+    grouped: bool = False,
+    k_min: int = 10,
+    seg_min: int = 10,
 ) -> TrendVerdict:
-    """Heuristic on final u and trajectory, not a formal multiple-testing result.
+    """Classify a rolling u curve using a separate post-peak Laplace test.
 
-    Two-sided normal threshold defaults to z(1-alpha/2). Early fraction is the
-    first half; tail fraction is last quarter (at least two defined observations).
-    S-shaped takes precedence for an earlier significant positive peak followed
-    by a significantly negative final u. This conservative threshold reduces false
-    S-shaped classifications but can miss weak S-shaped patterns. Growth requires
-    a significant negative final u and a
-    tail mean lower than the early mean. NaNs denote undefined prefixes only;
-    an undefined final statistic is insufficient rather than stable.
+    This is a heuristic, not a calibrated multiple-testing guarantee. ``u_series``
+    corresponds to k=2..n and ``observations`` are the n original intervals or
+    group counts. The two-sided threshold is z(1-alpha/2). Search for the maximum
+    finite u only at k >= k_min (default 10); a significant peak followed by at
+    least seg_min (default 10) observations is S-shaped only if the Laplace
+    statistic of those subsequent observations is below -z. Otherwise the final
+    full-series u determines growth, decay or stable. Undefined final u is
+    insufficient evidence. Values in the series are never removed or renumbered.
     """
     u = np.asarray(u_series, dtype=float)
-    if (
-        u.ndim != 1
-        or not 0 < alpha < 1
-        or not 0 < early_fraction <= 1
-        or not 0 < tail_fraction <= 1
-    ):
-        raise ValueError("Invalid series or classification parameters")
-    if threshold is not None and (not np.isfinite(threshold) or threshold <= 0):
-        raise ValueError("threshold must be finite and positive")
-    z = float(norm.ppf(1 - alpha / 2) if threshold is None else threshold)
-    if len(u) < 2 or not np.isfinite(u[-1]) or np.count_nonzero(np.isfinite(u)) < 2:
-        return TrendVerdict(TrendKind.INSUFFICIENT, ("不足以判断趋势",), (), z)
-    v = u[np.isfinite(u)]
-    early = v[: max(1, int(np.ceil(len(v) * early_fraction)))]
-    tail = v[-max(2, int(np.ceil(len(v) * tail_fraction))) :]
-    final = float(v[-1])
-    if np.max(early) > z and final < -z:
-        return TrendVerdict(TrendKind.S_SHAPED, ("前段显著正峰，末值显著为负",), ("ISS",), z)
-    if final < -z and np.mean(tail) < np.mean(early):
-        return TrendVerdict(
-            TrendKind.GROWTH, ("末值显著为负且后段均值低于前段",), ("GO", "MO", "JM"), z
+    x = _series(observations, integers=grouped)
+    if u.ndim != 1 or len(u) != max(0, len(x) - 1) or np.any(np.isinf(u)):
+        raise ValueError("u_series must contain one value for each k=2..n")
+    if not 0 < alpha < 1 or not isinstance(k_min, int) or k_min < 2:
+        raise ValueError("alpha must be in (0,1) and k_min >= 2")
+    if not isinstance(seg_min, int) or seg_min < 2:
+        raise ValueError("seg_min must be at least 2")
+    z = float(norm.ppf(1 - alpha / 2))
+    if not len(u) or not np.isfinite(u[-1]):
+        return TrendVerdict(TrendKind.INSUFFICIENT, ("末值未定义，无法判断趋势",), (), z)
+    positions = np.arange(2, len(x) + 1)
+    eligible = np.flatnonzero((positions >= k_min) & np.isfinite(u))
+    peak_u = None
+    peak_k = None
+    segment_u = None
+    if len(eligible):
+        peak_idx = int(eligible[np.argmax(u[eligible])])
+        peak_u = float(u[peak_idx])
+        peak_k = int(positions[peak_idx])
+        after = x[peak_k:]
+        if peak_u > z and len(after) >= seg_min:
+            segment = laplace_grouped(after) if grouped else laplace_intervals(after)
+            if np.isfinite(segment[-1]):
+                segment_u = float(segment[-1])
+                if segment_u < -z:
+                    reason = (
+                        f"k={peak_k} 峰值 {peak_u:.4f} > {z:.4f}；"
+                        f"峰后 {len(after)} 个观测单独检验 u={segment_u:.4f} < -{z:.4f}"
+                    )
+                    return TrendVerdict(
+                        TrendKind.S_SHAPED, (reason,), ("ISS",), z, peak_u, peak_k, segment_u
+                    )
+    final = float(u[-1])
+    if final < -z:
+        category, families, reason = (
+            TrendKind.GROWTH,
+            ("GO", "MO", "JM"),
+            f"末值 {final:.4f} < -{z:.4f}",
         )
-    if final > z:
-        return TrendVerdict(TrendKind.DECAY, ("末值显著为正，可能不处于增长阶段",), (), z)
-    return TrendVerdict(
-        TrendKind.STABLE, ("未满足显著增长、退化或 S 型规则",), ("HPP", "时间序列"), z
-    )
+    elif final > z:
+        category, families, reason = TrendKind.DECAY, (), f"末值 {final:.4f} > {z:.4f}"
+    else:
+        category, families, reason = (
+            TrendKind.STABLE,
+            ("HPP", "时间序列"),
+            f"末值 {final:.4f} 在 ±{z:.4f} 范围内",
+        )
+    return TrendVerdict(category, (reason,), families, z, peak_u, peak_k, segment_u)
