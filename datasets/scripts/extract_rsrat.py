@@ -81,7 +81,11 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
             count = len(data)
             unit = "cpu_seconds"
             zero_positions = (np.flatnonzero(data == 0) + 1).tolist()
-            note = f"CPU seconds set by project decision; dacs.Rd specifies CPU time but not its unit. Zero interval positions (1-based): {zero_positions}."
+            note = (
+                "CPU time 依据 Rsrat 文档；单位'秒'依据量级推断，"
+                "原始出处（Musa 1979 / Musa 1987）待核实。"
+                f"零间隔位置（从 1 开始）：{zero_positions}。"
+            )
             header = "interval"
         # The source contains integral values; write integers to preserve them exactly.
         csv = header + "\n" + "".join(f"{int(value)}\n" for value in data)

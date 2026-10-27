@@ -50,3 +50,18 @@ def test_detects_tampering_and_unknown_name(tmp_path):
         handle.write("999\n")
     with pytest.raises(ValueError, match="checksum"):
         load_dataset("sys1", tmp_path)
+
+
+def test_units_and_provenance():
+    expected = (
+        "CPU time 依据 Rsrat 文档；单位'秒'依据量级推断，原始出处（Musa 1979 / Musa 1987）待核实。"
+    )
+    for name in list_datasets(ROOT):
+        info = yaml.safe_load((ROOT / name / "metadata.yaml").read_text(encoding="utf8"))
+        if info["data_kind"] == "interfailure_times":
+            assert info["unit"] == "cpu_seconds"
+            assert expected in info["notes"]
+        elif name == "tohma":
+            assert info["unit"] == "tests"
+        else:
+            assert info["unit"] == "working_days"

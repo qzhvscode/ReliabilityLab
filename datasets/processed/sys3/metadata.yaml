@@ -13,4 +13,4 @@ n_zero_intervals: 1
 zero_interval_indices:
 - 2
 sha256: 97183c90318a7248f0965f24d6017cb374b226ca97e18a72a83a49763ededa54
-notes: 'CPU seconds set by project decision; dacs.Rd specifies CPU time but not its unit. Zero interval positions (1-based): [2].'
+notes: CPU time 依据 Rsrat 文档；单位'秒'依据量级推断，原始出处（Musa 1979 / Musa 1987）待核实。零间隔位置（从 1 开始）：[2]。
