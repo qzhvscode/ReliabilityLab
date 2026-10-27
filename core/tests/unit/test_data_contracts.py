@@ -1,0 +1,90 @@
+import numpy as np
+import pytest
+
+from reliabilitylab.data import (
+    DataKind,
+    DatasetMeta,
+    EventData,
+    GroupedData,
+    from_cumulative,
+    from_failure_times,
+    from_grouped,
+    from_intervals,
+)
+
+
+def test_interval_and_censoring():
+    data = from_intervals([3, 30, 113], censor_time=50)
+    np.testing.assert_array_equal(data.times, [3, 33, 146])
+    np.testing.assert_array_equal(data.intervals, [3, 30, 113])
+    assert data.end_time == 196 and data.n == 3 and data.meta.censored
+    assert not from_intervals([1, 2], censor_time=0).meta.censored
+    for x in ([-1, 2], [1, 0], [], [float("nan")]):
+        with pytest.raises(ValueError):
+            from_intervals(x)
+    with pytest.raises(ValueError):
+        from_intervals([1], censor_time=-1)
+
+
+def test_immutable_and_no_alias():
+    source = np.array([1.0, 2.0])
+    data = from_failure_times(source)
+    source[0] = 42
+    assert data.times[0] == 1
+    with pytest.raises(ValueError):
+        data.times[0] = 42
+    with pytest.raises(ValueError):
+        data.times.setflags(write=True)
+    with pytest.raises(ValueError):
+        data.intervals.setflags(write=True)
+
+
+@pytest.mark.parametrize("times", [[5, 3, 8], [1, 1], [0, 2], [[1, 2]], [float("inf")]])
+def test_bad_times(times):
+    with pytest.raises(ValueError):
+        from_failure_times(times)
+
+
+def test_end_and_metadata():
+    assert from_failure_times([1, 3], end_time=4).meta.censored
+    with pytest.raises(ValueError):
+        from_failure_times([1, 3], end_time=2)
+    with pytest.raises(ValueError):
+        from_failure_times([1], end_time=float("nan"))
+    with pytest.raises(ValueError):
+        from_failure_times([1], unit="")
+    with pytest.raises(ValueError):
+        EventData(np.array([1]), 2, "h", DatasetMeta("x", "y", "z", DataKind.FAILURE_TIMES))
+    with pytest.raises(ValueError):
+        DatasetMeta("x", "y", "z", "wrong")
+
+
+def test_grouped_conversions_and_boundaries():
+    g = from_cumulative([1, 2, 3], [2, 5, 5])
+    np.testing.assert_array_equal(g.edges, [0, 1, 2, 3])
+    np.testing.assert_array_equal(g.counts, [2, 3, 0])
+    data = from_failure_times([1, 2, 2.5], end_time=3)
+    np.testing.assert_array_equal(data.to_grouped([0, 1, 2, 3]).counts, [1, 1, 1])
+    with pytest.raises(ValueError):
+        data.to_grouped([0, 1, 2])
+    with pytest.raises(ValueError):
+        from_cumulative([1, 2, 3], [2, 5, 4])
+    with pytest.raises(ValueError):
+        from_cumulative([1, 2], [1])
+    with pytest.raises(ValueError):
+        from_cumulative([1, 2], [1, 1.1])
+
+
+@pytest.mark.parametrize(
+    "edges,counts", [([0, 1], [-1]), ([0, 1], [0.5]), ([0, 0], [1]), ([0, 1, 2], [1])]
+)
+def test_bad_grouped(edges, counts):
+    with pytest.raises(ValueError):
+        from_grouped(edges, counts)
+
+
+def test_grouped_is_immutable():
+    grouped = from_grouped([0, 1], [2])
+    assert isinstance(grouped, GroupedData)
+    with pytest.raises(ValueError):
+        grouped.counts.setflags(write=True)
