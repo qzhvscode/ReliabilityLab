@@ -8,6 +8,8 @@
 
 出处：Musa, J. D. (1979), *Software Reliability Data*, Bell Telephone Laboratories / DACS；Okamura, Rsrat 1.6.4。Rsrat 的描述将两类数据分别归于 John Musa 和 Yoshihiro Tohma。
 
-## 待解决的契约冲突
+## 零间隔与 ADR-004
 
-SYS1 有 3 个零间隔（第 33、61、104 项），SYS2 有 2 个，SYS3 有 1 个，SYS4 有 3 个，SYS5 有 21 个。数据保留原值。当前 EventData 契约要求时刻严格递增，所以不能无损加载这些事件数据；须先决定如何表示同时失效并评估模型适用性。`sys1` 和 `sys1g` 的失效总数均为 136，但其时间口径分别是 CPU 时间和工作日，不能直接将边界或单位视为相同。
+SYS1 有 3 个零间隔（第 33、61、104 项），SYS2 有 2 个，SYS3 有 1 个，SYS4 有 3 个，SYS5 有 21 个。数据保留原值。按 ADR-004 允许事件时刻单调不减，并由数据层记录零间隔警告；针对每个模型评估适用性。`sys1` 和 `sys1g` 的失效总数均为 136，但其时间口径分别是 CPU 时间和工作日，不能直接将边界或单位视为相同。
+
+metadata.yaml 对间隔数据保存 `n_zero_intervals` 和从 1 开始编号的 `zero_interval_indices`；分组数据不适用，两个字段为 null。

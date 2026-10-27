@@ -9,5 +9,7 @@ data_kind: grouped_counts
 unit: working_days
 n_failures: 831
 censor_time: null
+n_zero_intervals: null
+zero_interval_indices: null
 sha256: e1e5bcee7b27393af37a270d86ac7fd81fcce94801febdc85e0954e594f47804
 notes: Grouping boundaries assumed (k-1, k]; one source observation per working day.

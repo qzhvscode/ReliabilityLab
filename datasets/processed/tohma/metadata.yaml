@@ -9,5 +9,7 @@ data_kind: grouped_counts
 unit: tests
 n_failures: 481
 censor_time: null
+n_zero_intervals: null
+zero_interval_indices: null
 sha256: 8fac492fc72a732e440e63ed526da6c7228e47f004976a99085888d616f5a44f
 notes: Grouping boundaries assumed (k-1, k]; one source observation per test.

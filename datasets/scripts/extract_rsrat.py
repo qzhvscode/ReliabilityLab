@@ -71,6 +71,7 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
                 if name == "tohma"
                 else "Grouping boundaries assumed (k-1, k]; one source observation per working day."
             )
+            zero_positions = None
             header = "count"
         else:
             if values[-1] >= 0 or np.any(values[:-1] < 0):
@@ -97,6 +98,10 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
             "unit": unit,
             "n_failures": count,
             "censor_time": censor,
+            "n_zero_intervals": len(zero_positions)
+            if zero_positions is not None
+            else None,
+            "zero_interval_indices": zero_positions,
             "sha256": hashlib.sha256(csv_bytes).hexdigest(),
             "notes": note,
         }

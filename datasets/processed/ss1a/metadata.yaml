@@ -9,5 +9,7 @@ data_kind: interfailure_times
 unit: cpu_time_unspecified
 n_failures: 112
 censor_time: 303480
+n_zero_intervals: 0
+zero_interval_indices: []
 sha256: dd3d1b98d4241a8dc7d875fde976c1934b79ed0d15d9d3c91a9a58d0decc6903
 notes: 'CPU time unit not specified by source documentation. Zero interval positions (1-based): [].'
