@@ -65,3 +65,14 @@ def test_units_and_provenance():
             assert info["unit"] == "tests"
         else:
             assert info["unit"] == "working_days"
+
+
+def test_tohma_citation_is_distinct_from_musa():
+    info = yaml.safe_load((ROOT / "tohma" / "metadata.yaml").read_text(encoding="utf8"))
+    assert (
+        info["citation"]
+        == "Tohma, Y. et al. (原始文献待核实); as distributed in Okamura, Rsrat 1.6.4"
+    )
+    assert "Musa" not in info["citation"]
+    assert "候选原始文献与计数口径待核实" in info["notes"]
+    assert info["unit"] == "tests"

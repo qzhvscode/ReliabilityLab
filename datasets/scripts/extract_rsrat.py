@@ -71,6 +71,8 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
                 if name == "tohma"
                 else "Grouping boundaries assumed [0,1], then (k-1,k]; one source observation per working day."
             )
+            if name == "tohma":
+                note += " 候选原始文献与计数口径待核实。"
             zero_positions = None
             header = "count"
         else:
@@ -97,7 +99,11 @@ def extract(raw: bytes, output: Path) -> dict[str, dict]:
             "source_sha256": SOURCE_SHA256,
             "license": "Rsrat package MIT; underlying data rights not separately established",
             "original_collector": "Yoshihiro Tohma" if name == "tohma" else "John Musa",
-            "citation": "Musa, J. D. (1979), Software Reliability Data, Bell Telephone Laboratories / DACS; Okamura, Rsrat 1.6.4",
+            "citation": (
+                "Tohma, Y. et al. (原始文献待核实); as distributed in Okamura, Rsrat 1.6.4"
+                if name == "tohma"
+                else "Musa, J. D. (1979), Software Reliability Data, Bell Telephone Laboratories / DACS; Okamura, Rsrat 1.6.4"
+            ),
             "data_kind": "grouped_counts" if grouped else "interfailure_times",
             "unit": unit,
             "n_failures": count,
