@@ -29,14 +29,17 @@ def infer_kind(values: ArrayLike) -> tuple[DataKind, Confidence, list[str]]:
     if increasing:
         return (
             DataKind.FAILURE_TIMES,
-            "low",
+            "low" if integer or np.any(np.diff(x) == 0) else "medium",
             ["Nondecreasing values may be event times, intervals or counts; confirm source."],
         )
     if integer and np.any(x == 0):
         return (
             DataKind.GROUPED_COUNTS,
             "low",
-            ["Nonnegative integers may be grouped counts or intervals; confirm source."],
+            [
+                "Integer sequences with zero may also be failure intervals "
+                "recorded in integer time units; confirm source."
+            ],
         )
     return (
         DataKind.INTERFAILURE_TIMES,

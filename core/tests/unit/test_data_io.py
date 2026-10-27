@@ -67,3 +67,27 @@ def test_outliers_and_log(tmp_path):
 def test_nonnegative_ties_and_zero_outliers():
     assert infer_kind([0, 1, 1, 2])[0] is DataKind.FAILURE_TIMES
     assert flag_outliers([0, 1, 1, 1, 1]).tolist() == [True, False, False, False, False]
+
+
+def test_log_chain(tmp_path):
+    from reliabilitylab.data import from_intervals
+
+    path = tmp_path / "data.csv"
+    path.write_text("value\n3\n0\n5\n", encoding="utf8")
+    table = load_table(path)
+    event = from_intervals(table.values, unit="cpu_seconds", log=table.log)
+    grouped = event.to_grouped([0, 3, 8])
+    assert grouped.log is table.log
+    assert [e["step"] for e in grouped.log.entries] == [
+        "read",
+        "kind",
+        "zero_intervals",
+        "to_grouped",
+    ]
+    assert grouped.log.entries[-1]["edges"] == [0, 3, 8]
+
+
+def test_infer_confidence_for_noninteger_and_ties():
+    assert infer_kind([3.2, 33.1, 146.7])[1] == "medium"
+    assert infer_kind([1.1, 1.1, 2.2])[1] == "low"
+    assert "integer time units" in infer_kind([3, 0, 5])[2][0]

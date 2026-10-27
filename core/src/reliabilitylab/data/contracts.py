@@ -53,7 +53,10 @@ def _default_meta(kind: DataKind, censored: bool = False) -> DatasetMeta:
 
 @dataclass(frozen=True, eq=False)
 class EventData:
-    """Failure event times and observation end, in the specified unit."""
+    """Failure event times and observation end, in the specified unit.
+
+    Use a separate log per independent data object; conversions share that log.
+    """
 
     times: NDArray[np.float64]
     end_time: float
@@ -92,29 +95,33 @@ class EventData:
         return len(self.times)
 
     def to_grouped(self, edges: ArrayLike) -> "GroupedData":
-        """Count events in (left, right] bins that cover the observation window."""
+        """Count in [left, right] for the first bin, then (left, right]."""
         e = _array(edges, "edges")
-        if np.any(np.diff(e) <= 0) or e[0] > 0 or e[0] >= self.times[0] or e[-1] < self.end_time:
+        if len(e) < 2 or np.any(np.diff(e) <= 0) or e[0] != 0 or e[-1] < self.end_time:
             raise ValueError("edges must increase and cover the whole observation window")
         # searchsorted(left) puts a boundary event into the bin ending there.
         bins = np.searchsorted(e, self.times, side="left") - 1
+        bins[self.times == e[0]] = 0
         counts = np.bincount(bins, minlength=len(e) - 1)
-        return GroupedData(e, counts, self.unit, self.meta)
+        grouped = GroupedData(e, counts, self.unit, self.meta, self.log)
+        self.log.record("to_grouped", edges=e.tolist())
+        return grouped
 
 
 @dataclass(frozen=True, eq=False)
 class GroupedData:
-    """Failure counts in intervals (edges[i], edges[i+1]]."""
+    """Counts in [e0,e1], followed by (edges[i],edges[i+1]]."""
 
     edges: NDArray[np.float64]
     counts: NDArray[np.int64]
     unit: str
     meta: DatasetMeta
+    log: PreprocessLog = field(default_factory=PreprocessLog, compare=False)
 
     def __post_init__(self) -> None:
         edges = _array(self.edges, "edges")
         counts = _array(self.counts, "counts")
-        if len(edges) != len(counts) + 1 or np.any(np.diff(edges) <= 0):
+        if edges[0] < 0 or len(edges) != len(counts) + 1 or np.any(np.diff(edges) <= 0):
             raise ValueError("edges must strictly increase and have one more element than counts")
         if np.any(counts < 0) or np.any(counts != np.floor(counts)):
             raise ValueError("counts must be nonnegative integers")
@@ -134,8 +141,9 @@ def from_intervals(
     intervals: ArrayLike,
     censor_time: float | None = None,
     *,
-    unit: str = "hours",
+    unit: str,
     meta: DatasetMeta | None = None,
+    log: PreprocessLog | None = None,
 ) -> EventData:
     """Accumulate nonnegative intervals; censor_time is time after the final event."""
     x = _array(intervals, "intervals")
@@ -150,6 +158,7 @@ def from_intervals(
         float(times[-1] + tail),
         unit,
         meta or _default_meta(DataKind.INTERFAILURE_TIMES, tail > 0),
+        log if log is not None else PreprocessLog(),
     )
 
 
@@ -157,26 +166,49 @@ def from_failure_times(
     times: ArrayLike,
     end_time: float | None = None,
     *,
-    unit: str = "hours",
+    unit: str,
     meta: DatasetMeta | None = None,
+    log: PreprocessLog | None = None,
 ) -> EventData:
     """Validate event times without sorting or altering the source."""
     t = _array(times, "times")
     end = float(t[-1]) if end_time is None else float(end_time)
-    return EventData(t, end, unit, meta or _default_meta(DataKind.FAILURE_TIMES, bool(end > t[-1])))
+    return EventData(
+        t,
+        end,
+        unit,
+        meta or _default_meta(DataKind.FAILURE_TIMES, bool(end > t[-1])),
+        log if log is not None else PreprocessLog(),
+    )
 
 
 def from_grouped(
-    edges: ArrayLike, counts: ArrayLike, *, unit: str = "days", meta: DatasetMeta | None = None
+    edges: ArrayLike,
+    counts: ArrayLike,
+    *,
+    unit: str,
+    meta: DatasetMeta | None = None,
+    log: PreprocessLog | None = None,
 ) -> GroupedData:
     """Validate interval boundaries and counts without inventing event times."""
-    return GroupedData(edges, counts, unit, meta or _default_meta(DataKind.GROUPED_COUNTS))
+    return GroupedData(
+        edges,
+        counts,
+        unit,
+        meta or _default_meta(DataKind.GROUPED_COUNTS),
+        log if log is not None else PreprocessLog(),
+    )
 
 
 def from_cumulative(
-    times: ArrayLike, cum_counts: ArrayLike, *, unit: str = "days", meta: DatasetMeta | None = None
+    times: ArrayLike,
+    cum_counts: ArrayLike,
+    *,
+    unit: str,
+    meta: DatasetMeta | None = None,
+    log: PreprocessLog | None = None,
 ) -> GroupedData:
-    """Convert cumulative counts at positive endpoints to counts over (0,t1], etc."""
+    """Convert cumulative counts to bins [0,t1], (t1,t2], etc."""
     t = _array(times, "times")
     c = _array(cum_counts, "cum_counts")
     if len(t) != len(c) or np.any(t <= 0) or np.any(np.diff(t) <= 0):
@@ -188,4 +220,5 @@ def from_cumulative(
         np.diff(np.r_[0.0, c]),
         unit,
         meta or _default_meta(DataKind.CUMULATIVE_COUNTS),
+        log if log is not None else PreprocessLog(),
     )
