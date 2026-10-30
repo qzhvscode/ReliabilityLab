@@ -27,7 +27,7 @@
    ```python
    @dataclass(frozen=True)
    class EventData:
-       times: np.ndarray          # 累计失效时刻，严格递增，> 0
+       times: np.ndarray          # 累计失效时刻，单调不减（允许相同时刻，见 ADR-004），>= 0 且 times[-1] > 0
        end_time: float            # 观测截止时刻，>= times[-1]；无删失时等于 times[-1]
        unit: str                  # 如 "cpu_seconds", "hours", "days"
        meta: DatasetMeta
@@ -57,7 +57,7 @@
 4. **文件读取** `load_table(path, kind=None, column=None)`：支持 CSV / XLSX。`kind=None` 时调用口径识别。
 
 5. **口径识别** `infer_kind(values) -> (DataKind, confidence, reasons)`：
-   - 全为正且单调递增 → 很可能是 `FAILURE_TIMES`；
+   - 全为非负且单调不减 → 很可能是 `FAILURE_TIMES`；
    - 全为正且非单调 → 很可能是 `INTERFAILURE_TIMES`；
    - 全为非负整数 → 可能是 `GROUPED_COUNTS`；
    - 返回判断理由列表，**不确定时 confidence 设低，并在理由中说明**，不要擅自决定。
@@ -69,7 +69,8 @@
 ### 验收条件
 
 - [ ] `from_intervals([3, 30, 113], censor_time=50)` 得到 `times=[3, 33, 146]`、`end_time=196`
-- [ ] `from_failure_times([5, 3, 8])` 抛出 `ValueError`（非递增）
+- [ ] `from_failure_times([5, 3, 8])` 抛出 `ValueError`（时刻递减）
+- [ ] `from_intervals([3, 0, 5])` 正常构造，`times=[3, 3, 8]`，`PreprocessLog` 中有一条零间隔警告，并记录其位置（ADR-004）
 - [ ] `from_cumulative([1, 2, 3], [2, 5, 4])` 抛出 `ValueError`（累计计数下降）
 - [ ] `infer_kind` 对单调序列和非单调序列分别给出正确口径，并对 `[1, 2, 3, 4]` 这种模棱两可的序列给出低 confidence
 - [ ] `pytest core/tests/unit/test_data_*.py` 全部通过，覆盖率 ≥ 90%（`pytest --cov=reliabilitylab.data`）
@@ -94,7 +95,8 @@
    - 对每个数据集输出 `datasets/processed/<name>/data.csv` 和 `metadata.yaml`；
    - 间隔数据：负的末尾值转为 `censor_time`（取绝对值）写入 metadata，**不写入数据列**；
    - 分组数据：如果文件中没有显式区间，按"第 k 个工作日 = 区间 (k−1, k]"处理，并在 metadata 中注明这一假设。
-2. `metadata.yaml` 字段：`name, source_url, source_commit, license, original_collector, citation, data_kind, unit, n_failures, censor_time, sha256, notes`。
+2. `metadata.yaml` 字段：`name, source_url, source_commit, license, original_collector, citation, data_kind, unit, n_failures, censor_time, n_zero_intervals, zero_interval_indices, sha256, notes`（零间隔字段见 ADR-004）。
+   - 核对基准：sys1 零间隔 3 个（第 33、61、104），sys2 为 2 个，sys3 为 1 个，sys4 为 3 个，sys5 为 21 个，其余为 0。
 3. 引用信息：Musa, J. D. (1979). *Software Reliability Data*. Bell Telephone Laboratories / DACS；以及 Rsrat 包的引用。
 4. `datasets/raw_sources.md`：说明数据来源、许可、提取方法。
 5. `reliabilitylab.data.registry`：`list_datasets()` 和 `load_dataset("sys1") -> EventData | GroupedData`，从 `datasets/processed/` 读取。
