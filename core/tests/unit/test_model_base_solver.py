@@ -1,0 +1,195 @@
+"""Tests for injected fit and MLE behavior."""
+
+import numpy as np
+import pytest
+
+from reliabilitylab.data.contracts import from_intervals
+from reliabilitylab.models.base import (
+    EstimationIssue,
+    EstimationProblem,
+    FitConfig,
+    FitStatus,
+    ReliabilityModel,
+)
+from reliabilitylab.solvers.mle import MLESolver
+
+
+class Dummy(ReliabilityModel):
+    name = "test"
+    family = "classical"
+
+    def estimation_problem(self, data):
+        values = data.intervals
+        return EstimationProblem(
+            ("rate",),
+            lambda x: -len(values) * np.log(x[0]) + x[0] * sum(values),
+            np.array([0.5]),
+            ((1e-6, 10),),
+        )
+
+    def predict(self, steps):
+        return []
+
+    def predict_next(self, history):
+        raise NotImplementedError
+
+    def describe(self):
+        raise NotImplementedError
+
+
+def test_exponential_mle_and_hessian():
+    data = from_intervals([1, 2, 3, 4], unit="hours")
+    r = Dummy().fit(data, FitConfig(MLESolver()))
+    assert r.status is FitStatus.OK
+    assert r.params["rate"] == pytest.approx(0.4, abs=1e-8)
+    assert r.std_err["rate"] == pytest.approx(0.2, rel=1e-4)
+    assert r.aic == pytest.approx(2 - 2 * r.log_lik)
+
+
+def test_fit_failure_is_returned():
+    class FailedSolver:
+        def solve(self, problem):
+            raise ValueError("known failure")
+
+    r = Dummy().fit(from_intervals([1], unit="hours"), FitConfig(FailedSolver()))
+    assert r.status is FitStatus.FAILED
+    assert "known failure" in r.warnings[0]
+
+
+def test_solver_bad_inputs():
+    with pytest.raises(ValueError):
+        MLESolver(n_starts=0)
+    p = EstimationProblem(("rate",), lambda x: x[0] ** 2, np.array([-1.0]), ((0, 3),))
+    with pytest.raises(ValueError):
+        MLESolver().solve(p)
+
+
+def test_profile_solution_and_boundaries():
+    problem = EstimationProblem(
+        ("x",),
+        lambda x: (x[0] - 2) ** 2,
+        np.array([1.0]),
+        ((0.01, 5),),
+        profile=lambda: np.array([2.0]),
+    )
+    result = MLESolver().solve(problem)
+    assert result.converged and result.x[0] == pytest.approx(2, abs=1e-7)
+    boundary = EstimationProblem(("x",), lambda x: (x[0] - 2) ** 2, np.array([0.5]), ((0.01, 1),))
+    assert MLESolver().solve(boundary).at_boundary
+
+
+def test_metrics_dependency_injection():
+    model = Dummy()
+    with pytest.raises(RuntimeError):
+        model.metrics([1], [1])
+    model.fit(
+        from_intervals([1, 2], unit="hours"),
+        FitConfig(MLESolver(), metrics_backend=lambda a, p: (a, p)),
+    )
+    assert model.metrics([1], [2]) == ([1], [2])
+
+
+def test_boundary_fit_status():
+    class Boundary(Dummy):
+        def estimation_problem(self, data):
+            return EstimationProblem(
+                ("x",), lambda x: (x[0] - 2) ** 2, np.array([0.5]), ((0.01, 1),)
+            )
+
+    model = Boundary()
+    result = model.fit(from_intervals([1], unit="hours"), FitConfig(MLESolver()))
+    assert result.status is FitStatus.AT_BOUNDARY
+    assert model.fit_result is result
+
+
+def test_unidentifiable_profile_propagates_status():
+    class Unidentifiable(Dummy):
+        def estimation_problem(self, data):
+            def profile():
+                raise EstimationIssue(FitStatus.NOT_IDENTIFIABLE, "no finite maximum")
+
+            return EstimationProblem(
+                ("x",), lambda x: x[0] ** 2, np.array([1.0]), ((0.01, 5),), profile=profile
+            )
+
+    model = Unidentifiable()
+    r = model.fit(from_intervals([1], unit="hours"), FitConfig(MLESolver()))
+    assert r.status is FitStatus.NOT_IDENTIFIABLE and r.params == {}
+    assert "no finite maximum" in r.warnings[0]
+    assert model.fit_result is r
+
+
+def test_default_seed_consistency():
+    from reliabilitylab.solvers import default_fit_config
+
+    config = default_fit_config(seed=123)
+    assert config.seed == 123 and config.solver.seed == 123
+
+
+@pytest.mark.parametrize("source", ["ntds", "sys1"])
+def test_go_standard_errors_against_closed_form(source):
+    from scipy.optimize import brentq
+
+    from reliabilitylab.data.registry import load_dataset
+
+    if source == "ntds":
+        intervals = [
+            9,
+            12,
+            11,
+            4,
+            7,
+            2,
+            5,
+            8,
+            5,
+            7,
+            1,
+            6,
+            1,
+            9,
+            4,
+            1,
+            3,
+            3,
+            6,
+            1,
+            11,
+            33,
+            7,
+            91,
+            2,
+            1,
+        ]
+        data = from_intervals(intervals, unit="days")
+    else:
+        data = load_dataset("sys1")
+    times = data.times
+    n, T = data.n, data.end_time
+
+    def profile():
+        def score(b):
+            return n / b - times.sum() - n * T / np.expm1(b * T)
+
+        b = brentq(score, 1e-12, 1 / T * 100)
+        return np.array([n / (-np.expm1(-b * T)), b])
+
+    def negative(x):
+        a, b = x
+        return -(n * np.log(a * b) - b * times.sum() - a * (-np.expm1(-b * T)))
+
+    class GO(Dummy):
+        def estimation_problem(self, data):
+            return EstimationProblem(
+                ("a", "b"), negative, profile(), ((1e-9, 1e8), (1e-12, 1)), profile=profile
+            )
+
+    result = GO().fit(data, FitConfig(MLESolver()))
+    assert result.status is FitStatus.OK and result.std_err is not None
+    a, b = result.params["a"], result.params["b"]
+    e = np.exp(-b * T)
+    hessian = np.array([[n / a**2, T * e], [T * e, n / b**2 - a * T**2 * e]])
+    expected = np.sqrt(np.diag(np.linalg.inv(hessian)))
+    actual = np.array([result.std_err["a"], result.std_err["b"]])
+    np.testing.assert_allclose(actual, expected, rtol=1e-3)
+    print(source, "numeric", actual, "analytic", expected)
