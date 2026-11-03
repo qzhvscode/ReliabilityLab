@@ -1,1 +1,5 @@
-"""算法层：最大似然、最小二乘、网格搜索 / PSO 等参数求解器。"""
+"""Parameter estimation solvers."""
+
+from .mle import MLESolver, default_fit_config
+
+__all__ = ["MLESolver", "default_fit_config"]
