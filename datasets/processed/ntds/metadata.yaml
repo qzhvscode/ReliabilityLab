@@ -1,0 +1,11 @@
+name: ntds
+source_url: 教材表5.1 p86、表5.2 p88；Jelinski-Moranda 1972
+license: 原始数据权利待核实
+data_kind: interfailure_times
+unit: days
+n_failures: 34
+censor_time: null
+n_zero_intervals: 0
+zero_interval_indices: []
+sha256: 19b2d79557c2454b57480ec040d23aec41e34e26c0db461f5a2238c3e04c235f
+notes: 第28项采用47（教材勘误E1），未删失。

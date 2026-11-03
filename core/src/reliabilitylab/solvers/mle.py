@@ -47,7 +47,13 @@ class MLESolver:
             encode = decode = lambda x: x
 
         def objective(z):
-            return float(problem.neg_log_lik(decode(z)))
+            # Reject unrepresentable optimizer candidates; do not clip parameter values.
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                raw = decode(z)
+                if not np.all(np.isfinite(raw)):
+                    return np.inf
+                value = float(problem.neg_log_lik(raw))
+            return value if np.isfinite(value) else np.inf
 
         rng = np.random.default_rng(self.seed)
         if problem.profile is not None:
@@ -66,21 +72,24 @@ class MLESolver:
             starts = [center] + [
                 center + rng.normal(0, 0.5, size=len(x0)) for _ in range(self.n_starts - 1)
             ]
-        results = [
-            minimize(
-                objective,
-                z,
-                method=self.method,
-                jac="3-point",
-                bounds=transformed_bounds,
-                options={
-                    "ftol": 1e-14,
-                    "gtol": min(self.gradient_tol * 0.1, 1e-7),
-                    "maxiter": 10000,
-                },
-            )
-            for z in starts
-        ]
+        # SciPy's finite differences may evaluate inf - inf at rejected points.
+        # Keep handling local to optimization; nonfinite objectives remain +inf.
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            results = [
+                minimize(
+                    objective,
+                    z,
+                    method=self.method,
+                    jac="3-point",
+                    bounds=transformed_bounds,
+                    options={
+                        "ftol": 1e-14,
+                        "gtol": min(self.gradient_tol * 0.1, 1e-7),
+                        "maxiter": 10000,
+                    },
+                )
+                for z in starts
+            ]
         finite = [r for r in results if np.isfinite(r.fun) and np.all(np.isfinite(r.x))]
         if not finite:
             raise ValueError("all optimization attempts failed")

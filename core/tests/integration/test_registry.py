@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[3] / "datasets" / "processed"
 
 
 def test_registry_dataset_counts_and_right_censoring():
-    assert len(list_datasets(ROOT)) == 33
+    assert len(list_datasets(ROOT)) == 34
     for name, n in {"sys1": 136, "sys2": 54, "sys3": 38, "sys17": 38, "sys40": 101}.items():
         data = load_dataset(name, ROOT)
         assert data.n == n
@@ -58,7 +58,10 @@ def test_units_and_provenance():
     )
     for name in list_datasets(ROOT):
         info = yaml.safe_load((ROOT / name / "metadata.yaml").read_text(encoding="utf8"))
-        if info["data_kind"] == "interfailure_times":
+        if name == "ntds":
+            assert info["unit"] == "days"
+            assert load_dataset(name, ROOT).intervals[27] == 47
+        elif info["data_kind"] == "interfailure_times":
             assert info["unit"] == "cpu_seconds"
             assert expected in info["notes"]
         elif name == "tohma":
