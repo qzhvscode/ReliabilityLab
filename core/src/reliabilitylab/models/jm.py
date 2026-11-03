@@ -34,8 +34,8 @@ class JM(ReliabilityModel):
         """Form log likelihood and profile equation (5.6–5.8, p85).
 
         For uncensored observations the profile score at infinity has sign
-        sum((i-1)*x_i)/sum(x_i) - (n-1)/2. Nonpositive sign yields no
-        finite interior maximum; censored tails are included in both sums.
+        sum((i-1)*x_i)/sum(x_i) - (n-1)/2. Thus the no-finite-MLE criterion is
+        sum((i-1)*x_i)/sum(x_i) <= (n-1)/2. Censored tails are included in both sums.
         """
         if not isinstance(data, EventData):
             raise ValueError("JM requires event data")
