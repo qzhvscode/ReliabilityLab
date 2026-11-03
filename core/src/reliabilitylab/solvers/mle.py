@@ -92,8 +92,16 @@ class MLESolver:
             for v, (lo, hi) in zip(x, bounds, strict=True)
         )
         grad = np.asarray(getattr(best, "jac", [np.inf]), dtype=float)
+        projected = grad.copy()
+        for i, (lo, hi) in enumerate(transformed_bounds):
+            if (np.isfinite(lo) and best.x[i] <= lo + 1e-8 and grad[i] > 0) or (
+                np.isfinite(hi) and best.x[i] >= hi - 1e-8 and grad[i] < 0
+            ):
+                projected[i] = 0.0
         converged = bool(
-            best.success and np.all(np.isfinite(grad)) and np.linalg.norm(grad) < self.gradient_tol
+            best.success
+            and np.all(np.isfinite(projected))
+            and np.linalg.norm(projected) < self.gradient_tol
         )
         return SolverResult(
             x,
@@ -106,6 +114,6 @@ class MLESolver:
         )
 
 
-def default_fit_config() -> FitConfig:
+def default_fit_config(seed: int = 0) -> FitConfig:
     """Return default MLE configuration without coupling model code to solvers."""
-    return FitConfig(solver=MLESolver())
+    return FitConfig(solver=MLESolver(seed=seed), seed=seed)

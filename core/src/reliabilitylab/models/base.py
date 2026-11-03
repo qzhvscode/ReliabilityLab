@@ -25,6 +25,22 @@ class FitStatus(StrEnum):
     FAILED = "failed"
 
 
+class EstimationIssue(Exception):
+    """Model-declared estimation outcome that is not a valid fit."""
+
+    def __init__(self, status: FitStatus, reason: str):
+        if status not in (
+            FitStatus.NOT_IDENTIFIABLE,
+            FitStatus.AT_BOUNDARY,
+            FitStatus.NOT_CONVERGED,
+            FitStatus.FAILED,
+        ):
+            raise ValueError("EstimationIssue requires a non-OK status")
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+
+
 class PredStatus(StrEnum):
     """Explicit outcomes of an interval forecast."""
 
@@ -77,7 +93,7 @@ class MetricsBackend(Protocol):
 
 @dataclass(frozen=True)
 class FitConfig:
-    """Solver, seed, and optionally injected metrics implementation."""
+    """Injected solver and metrics; solver seed controls RNG, seed records experiment."""
 
     solver: Solver
     seed: int = 0
@@ -128,6 +144,7 @@ class ReliabilityModel(ABC):
     name: str
     family: Literal["classical", "ai", "timeseries"]
     _metrics_backend: MetricsBackend | None = None
+    fit_result: FitResult | None = None
 
     @abstractmethod
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
@@ -141,9 +158,26 @@ class ReliabilityModel(ABC):
         try:
             problem = self.estimation_problem(data)
             solved = config.solver.solve(problem)
-            return self._finalize(problem, solved, n_obs, time.perf_counter() - start)
+            result = self._finalize(problem, solved, n_obs, time.perf_counter() - start)
+            self.fit_result = result
+            return result
+        except EstimationIssue as exc:
+            result = FitResult(
+                self.name,
+                {},
+                None,
+                math.nan,
+                math.nan,
+                n_obs,
+                exc.status,
+                (exc.reason,),
+                type(config.solver).__name__,
+                time.perf_counter() - start,
+            )
+            self.fit_result = result
+            return result
         except Exception as exc:
-            return FitResult(
+            result = FitResult(
                 self.name,
                 {},
                 None,
@@ -155,6 +189,8 @@ class ReliabilityModel(ABC):
                 type(config.solver).__name__,
                 time.perf_counter() - start,
             )
+            self.fit_result = result
+            return result
 
     def _finalize(
         self, problem: EstimationProblem, result: SolverResult, n_obs: int, elapsed: float
@@ -175,9 +211,30 @@ class ReliabilityModel(ABC):
         if status is FitStatus.OK:
             try:
                 x = np.asarray(result.x, dtype=float)
-                step = np.finfo(float).eps ** 0.25 * np.maximum(1.0, np.abs(x))
+                if problem.transform == "log":
+                    if np.any(x <= 0):
+                        raise ValueError("log-space Hessian requires positive parameters")
+                    center = np.log(x)
+                    domain = [
+                        (
+                            np.log(lo) if lo > 0 else -np.inf,
+                            np.log(hi) if np.isfinite(hi) else np.inf,
+                        )
+                        for lo, hi in problem.bounds
+                    ]
+
+                    def f(z):
+                        return problem.neg_log_lik(np.exp(z))
+                else:
+                    center = x.copy()
+                    domain = problem.bounds
+                    f = problem.neg_log_lik
+                step = np.finfo(float).eps ** 0.25 * np.maximum(1.0, np.abs(center))
+                for i, (lo, hi) in enumerate(domain):
+                    step[i] = min(step[i], (center[i] - lo) / 4, (hi - center[i]) / 4)
+                if np.any(step <= 0) or not np.all(np.isfinite(step)):
+                    raise ValueError("no valid Hessian step inside bounds")
                 hessian = np.empty((len(x), len(x)))
-                f = problem.neg_log_lik
                 for i in range(len(x)):
                     ei = np.zeros(len(x))
                     ei[i] = step[i]
@@ -185,11 +242,16 @@ class ReliabilityModel(ABC):
                         ej = np.zeros(len(x))
                         ej[j] = step[j]
                         hessian[i, j] = (
-                            f(x + ei + ej) - f(x + ei - ej) - f(x - ei + ej) + f(x - ei - ej)
+                            f(center + ei + ej)
+                            - f(center + ei - ej)
+                            - f(center - ei + ej)
+                            + f(center - ei - ej)
                         ) / (4 * step[i] * step[j])
                 if not np.all(np.isfinite(hessian)) or np.any(np.linalg.eigvalsh(hessian) <= 0):
                     raise ValueError("Hessian is not positive definite")
                 errors = np.sqrt(np.diag(np.linalg.inv(hessian)))
+                if problem.transform == "log":
+                    errors = x * errors
                 std_err = dict(zip(problem.param_names, map(float, errors), strict=True))
             except Exception as exc:
                 warnings.append(f"Standard errors unavailable: {exc}")
