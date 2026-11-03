@@ -20,7 +20,7 @@ def test_screen_includes_precision_and_33_datasets(tmp_path):
     assert result.exit_code == 0, result.output
     with out.open(encoding="utf-8-sig", newline="") as f:
         rows = {row["名称"]: row for row in csv.DictReader(f)}
-    assert len(rows) == 33
+    assert len(rows) == 34
     assert float(rows["sys1"]["记录精度"]) == pytest.approx(9 / 136)
     assert rows["sys1g"]["记录精度"] == ""
     assert rows["sys1g"]["峰值位置k"] == "83"
