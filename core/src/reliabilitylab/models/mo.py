@@ -29,10 +29,10 @@ class MO(NHPP):
             lam, theta = v
             if lam <= 0 or theta <= 0:
                 return math.inf
-            beta = lam * theta
-            return float(
-                -n * math.log(lam) + np.log1p(beta * times).sum() + math.log1p(beta * T) / theta
-            )
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                beta = np.float64(lam) * np.float64(theta)
+                value = -n * np.log(lam) + np.log1p(beta * times).sum() + np.log1p(beta * T) / theta
+            return float(value) if np.isfinite(value) else math.inf
 
         def profile():
             if n * T / 2 <= float(times.sum()):
@@ -41,8 +41,7 @@ class MO(NHPP):
                 )
 
             def score(z):
-                B = math.exp(z)
-                q = B * T
+                q = math.exp(z)
                 return (
                     n / q
                     - np.sum((times / T) / (1 + q * times / T))

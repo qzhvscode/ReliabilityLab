@@ -91,3 +91,9 @@ def test_go_grouped_matches_event_simulation():
     assert a.status is FitStatus.OK and b.status is FitStatus.OK
     for key in ("a", "b"):
         assert b.params[key] == pytest.approx(a.params[key], rel=0.15)
+
+
+def test_jm_increasing_sequence_has_finite_solution():
+    result = JM().fit(from_intervals(list(range(1, 11)), unit="days"), default_fit_config())
+    assert result.status is FitStatus.OK
+    assert result.params["N0"] == pytest.approx(11.1392368, rel=1e-5)

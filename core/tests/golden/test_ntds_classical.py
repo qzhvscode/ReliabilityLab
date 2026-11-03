@@ -64,6 +64,12 @@ def test_31_fit_forecasts_future_not_retrospective():
     model = JM()
     fit = model.fit(data, default_fit_config())
     assert fit.status is FitStatus.OK
+    # 样本内回算：第27–31项参与拟合，仅用于教材表6.4核对。
+    n0, phi = fit.params["N0"], fit.params["phi"]
+    back_calculated = [1 / (phi * (n0 - i + 1)) for i in range(27, 32)]
+    assert back_calculated == pytest.approx([28.44, 34.87, 45.05, 63.63, 108.29], abs=0.006)
+    assert model.predict(1)[0].mean == pytest.approx(363.1365, abs=0.001)
+    assert model.predict(2)[1].status is PredStatus.EXHAUSTED
     predicted = model.predict(5)
     assert [x.index for x in predicted] == [32, 33, 34, 35, 36]
     assert predicted[0].mean == pytest.approx(363.13662031579076, rel=1e-5)
@@ -76,3 +82,11 @@ def test_sys1g_go_has_no_finite_interior_maximum():
     result = GO().fit(data, default_fit_config())
     assert result.status is FitStatus.NOT_IDENTIFIABLE
     assert not result.params
+    assert "强度不递减，似然在 b→0 处取上确界" in result.warnings[0]
+
+
+def test_tohma_grouped_go_fit():
+    result = GO().fit(load_dataset("tohma"), default_fit_config())
+    assert result.status is FitStatus.OK
+    assert result.params["a"] == pytest.approx(497.2947, rel=1e-4)
+    assert result.params["b"] == pytest.approx(0.03079586, rel=1e-4)

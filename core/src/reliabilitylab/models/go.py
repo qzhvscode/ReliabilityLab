@@ -3,7 +3,7 @@
 import math
 
 import numpy as np
-from scipy.optimize import brentq, minimize_scalar
+from scipy.optimize import brentq
 from scipy.special import gammaln
 
 from reliabilitylab.data.contracts import EventData, GroupedData
@@ -48,22 +48,28 @@ class GO(NHPP):
 
                 b = brentq(score, 1e-8 / T, 40 / T, xtol=1e-14)
                 return np.array([n / (-np.expm1(-b * T)), b])
-            # Grouped likelihood profile a=n/F and numerical 1D minimization.
+            # Grouped likelihood profile: a=n/F and solve its score.
             edges = data.edges
+            widths = np.diff(edges)
 
             def F(b):
-                return np.exp(-b * edges[0]) - np.exp(-b * edges[-1])
+                return np.exp(-b * edges[0]) * (-np.expm1(-b * (edges[-1] - edges[0])))
 
-            opt = minimize_scalar(
-                lambda z: nll([n / F(math.exp(z)), math.exp(z)]),
-                bounds=(math.log(1e-7 / T), math.log(40 / T)),
-                method="bounded",
-            )
-            if not opt.success or opt.x < math.log(1e-7 / T) + 1e-3:
-                raise EstimationIssue(
-                    FitStatus.NOT_IDENTIFIABLE, "GO grouped profile lacks interior maximum"
+            def score(b):
+                group_derivative = -edges[:-1] + widths / np.expm1(b * widths)
+                total_derivative = -edges[0] + (edges[-1] - edges[0]) / np.expm1(
+                    b * (edges[-1] - edges[0])
                 )
-            b = math.exp(opt.x)
+                return float(np.dot(data.counts, group_derivative) - n * total_derivative)
+
+            lo, hi = 1e-5 / T, 40 / T
+            if score(lo) <= 0:
+                raise EstimationIssue(
+                    FitStatus.NOT_IDENTIFIABLE, "强度不递减，似然在 b→0 处取上确界"
+                )
+            if score(hi) >= 0:
+                raise EstimationIssue(FitStatus.NOT_IDENTIFIABLE, "分组 GO 剖面得分未发现有限根")
+            b = brentq(score, lo, hi, xtol=1e-14)
             return np.array([n / F(b), b])
 
         start = profile()
