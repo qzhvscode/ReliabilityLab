@@ -78,7 +78,8 @@ class JM(ReliabilityModel):
                 return math.inf
             return float(-n * math.log(phi) - np.log(N - idx).sum() + phi * (N * total - weighted))
 
-        start = profile()
+        initial_n = lower + max(1.0, n * 0.25)
+        start = np.array([initial_n, n / (initial_n * total - weighted)])
         return EstimationProblem(
             ("N0", "phi"),
             nll,

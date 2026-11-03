@@ -55,7 +55,7 @@ class MO(NHPP):
             theta = math.log1p(beta * T) / n
             return np.array([beta / theta, theta])
 
-        start = profile()
+        start = np.array([n / T, 1 / n])
         return EstimationProblem(
             ("lambda0", "theta"),
             nll,

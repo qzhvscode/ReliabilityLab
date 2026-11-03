@@ -72,7 +72,7 @@ class GO(NHPP):
             b = brentq(score, lo, hi, xtol=1e-14)
             return np.array([n / F(b), b])
 
-        start = profile()
+        start = np.array([n * 1.5, 1 / T])
         return EstimationProblem(
             ("a", "b"), nll, start, ((1e-10, math.inf), (1e-15, math.inf)), profile=profile
         )
