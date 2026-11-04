@@ -45,7 +45,7 @@ def test_course_cli(mode, tmp_path):
     assert result.exit_code == 0, result.output
     with (tmp_path / "predictions.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 15
+    assert len(rows) == 20  # JM、GO、MO、ISS 各 5 个测试点
     assert {r["basis"] for r in rows} == (
         {"conditional_median"} if mode == "conditional" else {"expected_path"}
     )
