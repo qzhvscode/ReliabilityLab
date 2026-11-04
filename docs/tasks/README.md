@@ -6,3 +6,4 @@
 |---|---|---|
 | W1 | [W1_GPT_任务卡.md](W1_GPT_任务卡.md) | GPT |
 | W2 | [W2_GPT_任务卡.md](W2_GPT_任务卡.md) | GPT |
+| W3（一） | [W3_GPT_任务卡.md](W3_GPT_任务卡.md)：ISS、ARIMA、BP、SVR | GPT |
