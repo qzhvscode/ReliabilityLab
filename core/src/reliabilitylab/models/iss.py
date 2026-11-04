@@ -28,19 +28,59 @@ def _shape(t: np.ndarray | float, b: float, beta: float) -> np.ndarray | float:
     return -np.expm1(-b * np.asarray(t, dtype=float)) / (1 + beta * e)
 
 
+def _bound_kkt(nll, x: np.ndarray, grad_tol: float = 1e-3) -> bool:
+    """KKT check at β's lower bound.
+
+    The partial derivatives of −lnL with respect to ln a and ln b must vanish
+    (|∂| ≤ ``grad_tol``, central differences), and the one-sided derivative with respect to
+    β must be nonnegative (raising β cannot improve the likelihood).
+    """
+    f0 = nll(x)
+    if not math.isfinite(f0):
+        return False
+    h = 1e-5
+    for i in (0, 1):
+        up, down = x.copy(), x.copy()
+        up[i] *= math.exp(h)
+        down[i] *= math.exp(-h)
+        if abs((nll(up) - nll(down)) / (2 * h)) > grad_tol:
+            return False
+    step = x.copy()
+    step[2] += 1e-6
+    return (nll(step) - f0) / 1e-6 >= -grad_tol
+
+
 class ISS(NHPP):
     """Inflection S-shaped model; detection rate b(t) = b / (1 + βe^(−bt)) (eq. 5.26)."""
 
     name = "ISS"
 
     def fit(self, data: EventData | GroupedData, config: FitConfig) -> FitResult:
-        """Fit; when β sits on its lower bound, explain that ISS has reduced to GO."""
+        """Fit; when β sits on its lower bound, explain that ISS has reduced to GO.
+
+        At the β bound L-BFGS-B's line search may terminate abnormally on some platforms
+        even though the point is optimal. In that case the bound KKT conditions are checked
+        directly (∂ lnL/∂a ≈ 0, ∂ lnL/∂b ≈ 0, and increasing β does not raise lnL); only
+        if they hold is the fit reported as AT_BOUNDARY, with the check noted in warnings.
+        """
         result = super().fit(data, config)
-        if result.status is FitStatus.AT_BOUNDARY and result.params.get("beta", 1.0) <= 1e-6:
+        on_bound = result.params.get("beta", 1.0) <= 1e-6
+        if result.status is FitStatus.NOT_CONVERGED and on_bound:
+            nll = self.estimation_problem(data).neg_log_lik
+            if _bound_kkt(nll, np.array([result.params[k] for k in ("a", "b", "beta")])):
+                result = replace(
+                    result,
+                    status=FitStatus.AT_BOUNDARY,
+                    warnings=(
+                        *result.warnings,
+                        "优化器在 β 下界处未正常终止；已核验边界 KKT 条件成立",
+                    ),
+                )
+        if result.status is FitStatus.AT_BOUNDARY and on_bound:
             result = replace(
                 result, warnings=(*result.warnings, "β→0，ISS 退化为 GO（参数即 GO 的 MLE）")
             )
-            self.fit_result = result
+        self.fit_result = result
         return result
 
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
