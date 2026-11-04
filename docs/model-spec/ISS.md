@@ -67,6 +67,7 @@ $$\hat a=\frac{n}{F(T)}$$
 | 状态 | 条件 |
 |---|---|
 | `AT_BOUNDARY` | β 贴下界：ISS 退化为 GO，参数照常给出（即 GO 的 MLE），warnings 中注明 |
+| `AT_BOUNDARY`（核验后） | 优化器在 β 下界处线搜索异常终止（不同平台上 L-BFGS-B 的表现不同）时，直接核验边界 KKT 条件：∂(−lnL)/∂ln a、∂(−lnL)/∂ln b 的绝对值 ≤ 10⁻³，且增大 β 不降低 −lnL。成立才判为 AT_BOUNDARY，并在 warnings 中注明；不成立则保留 NOT_CONVERGED |
 | `NOT_IDENTIFIABLE` | b → 0（a → ∞）；β → ∞（失效仍在加速，拐点未出现）；â > 1000n（远未饱和）。此时不输出参数 |
 | `FAILED` | 剖面搜索找不到有限点，或观测数少于 3 |
 | `NOT_FITTED` | 预测时尚未拟合，或拟合状态不是 OK |

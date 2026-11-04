@@ -93,3 +93,32 @@ def test_iss_predictions():
     )
     steps = model.predict(3)
     assert [f.basis for f in steps] == ["expected_path"] * 3
+
+
+class _AbnormalAtBound:
+    """Wraps MLESolver and reports an abnormal line-search stop, optionally off-optimum."""
+
+    def __init__(self, scale_a: float = 1.0):
+        from reliabilitylab.solvers.mle import MLESolver
+
+        self.inner, self.scale_a = MLESolver(), scale_a
+
+    def solve(self, problem):
+        from dataclasses import replace
+
+        r = self.inner.solve(problem)
+        x = r.x.copy()
+        x[0] *= self.scale_a
+        return replace(r, x=x, fun=problem.neg_log_lik(x), converged=False, message="ABNORMAL: ")
+
+
+def test_abnormal_stop_at_beta_bound_is_verified_by_kkt():
+    from reliabilitylab.models.base import FitConfig
+
+    data = load_dataset("sys1")
+    ok = ISS().fit(data, FitConfig(_AbnormalAtBound()))
+    assert ok.status is FitStatus.AT_BOUNDARY
+    assert any("KKT" in w for w in ok.warnings)
+    # 偏离最优点 10% 时 KKT 不成立，必须如实保留 NOT_CONVERGED
+    off = ISS().fit(data, FitConfig(_AbnormalAtBound(scale_a=1.1)))
+    assert off.status is FitStatus.NOT_CONVERGED
