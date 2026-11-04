@@ -83,10 +83,10 @@ class MO(NHPP):
         p = self._params()
         if count < 0:
             raise ValueError("count must be nonnegative")
-        try:
-            return math.expm1(p["theta"] * count) / (p["lambda0"] * p["theta"])
-        except OverflowError:
-            return None
+        value = math.expm1(p["theta"] * count) / (p["lambda0"] * p["theta"])
+        if not math.isfinite(value):
+            raise OverflowError("MO inverse mean exceeds numerical range")
+        return value
 
     def _conditional_mean(self, t: float) -> float | None:
         p = self._params()

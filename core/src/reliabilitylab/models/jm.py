@@ -1,6 +1,7 @@
 """Jelinski–Moranda finite-fault model (textbook 5.1–5.8, pp.84–85)."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 from scipy.optimize import brentq
@@ -115,7 +116,7 @@ class JM(ReliabilityModel):
                 out.append(IntervalForecast(n + k, None, None, PredStatus.EXHAUSTED))
             else:
                 out.append(IntervalForecast(n + k, math.log(2) / rate, 1 / rate, PredStatus.OK))
-        return out
+        return [replace(item, basis="expected_path") for item in out]
 
     def intensity(self, failures: int) -> float:
         """Piecewise constant intensity after the specified number of failures."""

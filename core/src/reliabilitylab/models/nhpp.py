@@ -2,6 +2,7 @@
 
 import math
 from abc import abstractmethod
+from dataclasses import replace
 
 from reliabilitylab.data.contracts import EventData, GroupedData
 from reliabilitylab.models.base import (
@@ -54,13 +55,17 @@ class NHPP(ReliabilityModel):
             if r is None or r.status is not FitStatus.OK:
                 out.append(IntervalForecast(n + k, None, None, PredStatus.NOT_FITTED))
                 continue
-            a = self.inverse_mean(n + k - 1)
-            b = self.inverse_mean(n + k)
+            try:
+                a = self.inverse_mean(n + k - 1)
+                b = self.inverse_mean(n + k)
+            except OverflowError as exc:
+                out.append(IntervalForecast(n + k, None, None, PredStatus.FAILED, reason=str(exc)))
+                continue
             if a is None or b is None:
                 out.append(IntervalForecast(n + k, None, None, PredStatus.NO_FINITE_MEDIAN))
             else:
                 out.append(IntervalForecast(n + k, b - a, None, PredStatus.OK))
-        return out
+        return [replace(item, basis="expected_path") for item in out]
 
     def predict_next(self, history: EventData) -> IntervalForecast:
         """Conditional median by m(t+x)-m(t)=ln(2)."""
@@ -68,7 +73,10 @@ class NHPP(ReliabilityModel):
         if self.fit_result is None or self.fit_result.status is not FitStatus.OK:
             return IntervalForecast(index, None, None, PredStatus.NOT_FITTED)
         t = float(history.times[-1])
-        future = self.inverse_mean(self.mean_value(t) + math.log(2))
+        try:
+            future = self.inverse_mean(self.mean_value(t) + math.log(2))
+        except OverflowError as exc:
+            return IntervalForecast(index, None, None, PredStatus.FAILED, reason=str(exc))
         if future is None:
             return IntervalForecast(index, None, None, PredStatus.NO_FINITE_MEDIAN)
         return IntervalForecast(index, future - t, self._conditional_mean(t), PredStatus.OK)

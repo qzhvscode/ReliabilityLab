@@ -48,6 +48,7 @@ class PredStatus(StrEnum):
     NO_FINITE_MEDIAN = "no_finite_median"
     EXHAUSTED = "exhausted"
     NOT_FITTED = "not_fitted"
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,8 @@ class IntervalForecast:
     median: float | None
     mean: float | None
     status: PredStatus
+    basis: Literal["conditional_median", "expected_path"] = "conditional_median"
+    reason: str = ""
 
 
 @dataclass(frozen=True)

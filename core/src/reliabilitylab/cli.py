@@ -83,5 +83,123 @@ def data_screen(out: Path = Path("docs/research/screening.csv")) -> None:
     typer.echo(f"已输出 {len(rows)} 条记录：{out}")
 
 
+@app.command("fit")
+def fit_command(
+    dataset: str, model: str = typer.Option(..., "--model"), n_train: int | None = None
+) -> None:
+    """Fit a classical model on all or the first N observations."""
+    from reliabilitylab.data.contracts import EventData, from_failure_times
+    from reliabilitylab.solvers import default_fit_config
+
+    data = load_dataset(dataset)
+    if n_train is not None:
+        if not isinstance(data, EventData) or n_train < 1 or n_train > data.n:
+            raise typer.BadParameter("invalid event training length")
+        data = from_failure_times(data.times[:n_train], unit=data.unit)
+    result = _models()[model.lower()]().fit(data, default_fit_config())
+    typer.echo(
+        f"{result.model} status={result.status} params={result.params} "
+        f"std_err={result.std_err} lnL={result.log_lik} AIC={result.aic} "
+        f"warnings={result.warnings}"
+    )
+
+
+def _models():
+    from reliabilitylab.models.go import GO
+    from reliabilitylab.models.jm import JM
+    from reliabilitylab.models.mo import MO
+
+    return {"jm": JM, "go": GO, "mo": MO}
+
+
+board_app = typer.Typer(help="课件留出评测与教材复现", no_args_is_help=True)
+app.add_typer(board_app, name="board")
+
+
+@board_app.command("textbook")
+def board_textbook() -> None:
+    """Reproduce textbook JM in-sample values, with leakage clearly marked."""
+    from reliabilitylab.solvers import default_fit_config
+    from reliabilitylab.validation.textbook import replicate_table_6_4
+
+    result = replicate_table_6_4(default_fit_config())
+    typer.echo(f"leakage={result.leakage} | {result.note}")
+    typer.echo("index,computed,textbook,difference")
+    for i, (value, reference) in enumerate(
+        zip(result.calculated, result.reference, strict=True), 27
+    ):
+        typer.echo(f"{i},{value:.6f},{reference:.2f},{value - reference:+.6f}")
+    typer.echo(f"AE (27–30, 教材四舍五入值)={result.ae:.6f}")
+
+
+@board_app.command("course")
+def board_course(
+    dataset: str,
+    n_train: int = typer.Option(...),
+    n_test: int = typer.Option(...),
+    mode: str = "conditional",
+    out: Path | None = None,
+) -> None:
+    """Evaluate classical models on the same chronological holdout window."""
+    from dataclasses import asdict
+
+    from reliabilitylab.data.contracts import EventData
+    from reliabilitylab.models.base import PredStatus
+    from reliabilitylab.solvers import default_fit_config
+    from reliabilitylab.validation.holdout import HoldoutSpec, run_holdout
+    from reliabilitylab.viz.model_plots import plot_board
+
+    data = load_dataset(dataset)
+    if not isinstance(data, EventData):
+        raise typer.BadParameter("board requires event data")
+    spec = HoldoutSpec(n_train, n_test, mode)
+    models = {name.upper(): cls() for name, cls in _models().items()}
+    results = {
+        name: run_holdout(model, data, spec, default_fit_config()) for name, model in models.items()
+    }
+    rows, metrics = [], []
+    for name, result in results.items():
+        for point in result.points:
+            f = point.forecast
+            rows.append(
+                dict(
+                    model=name,
+                    index=point.index,
+                    actual=point.actual,
+                    median=f.median,
+                    mean=f.mean,
+                    predicted=point.predicted,
+                    status=f.status.value,
+                    basis=f.basis,
+                    reason=f.reason,
+                )
+            )
+        metrics.append(
+            dict(
+                model=name,
+                basis="conditional_median" if mode == "conditional" else "expected_path",
+                **asdict(result.metrics),
+                no_finite_median=sum(
+                    p.forecast.status is PredStatus.NO_FINITE_MEDIAN for p in result.points
+                ),
+                fit_status=result.fit.status.value,
+            )
+        )
+    for label, table in (("逐点预测", rows), ("指标", metrics)):
+        typer.echo(label)
+        typer.echo(",".join(table[0]))
+        for row in table:
+            typer.echo(",".join(str(v) if v is not None else "" for v in row.values()))
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        for filename, table in (("predictions.csv", rows), ("metrics.csv", metrics)):
+            with (out / filename).open("w", encoding="utf-8-sig", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=list(table[0]))
+                writer.writeheader()
+                writer.writerows(table)
+        for path in plot_board(data, spec, models, results, out):
+            typer.echo(f"图: {path}")
+
+
 if __name__ == "__main__":
     app()
