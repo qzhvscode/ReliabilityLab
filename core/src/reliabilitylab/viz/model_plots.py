@@ -4,12 +4,20 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import MaxNLocator
 from scipy.integrate import solve_ivp
 
 from reliabilitylab.data.contracts import EventData
 from reliabilitylab.models.base import FitStatus, PredStatus
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.viz.eda_plots import _font
+
+BASIS_LABEL = {
+    "conditional_median": "条件中位数",
+    "expected_path": "期望路径",
+    "regression_point": "回归点预测",
+    "recursive_point": "递推点预测",
+}
 
 
 def plot_board(
@@ -43,8 +51,10 @@ def plot_board(
             init[0] = 1
             state = solve_ivp(rhs, (0, times[-1]), init, t_eval=times, rtol=1e-7, atol=1e-9).y
             curve = np.arange(len(init)) @ state
-        else:
+        elif hasattr(model, "mean_value"):
             curve = [model.mean_value(float(t)) for t in times]
+        else:  # data-driven models predict intervals only; no mean value function
+            continue
         ax.plot(times, curve, label=name)
     ax.set(xlabel="时间 / " + data.unit, ylabel="累计失效数")
     ax.legend()
@@ -56,13 +66,13 @@ def plot_board(
     points = next(iter(results.values())).points
     ax.plot([p.index for p in points], [p.actual for p in points], "-o", label="实测")
     for name, result in results.items():
+        basis = BASIS_LABEL.get(result.points[0].forecast.basis, result.points[0].forecast.basis)
+        rmse = f"{result.metrics.rmse:.4g}" if result.metrics.rmse is not None else "无"
         ax.plot(
             [p.index for p in result.points],
             [p.predicted if p.predicted is not None else np.nan for p in result.points],
             "--o",
-            label=f"{name} RMSE={result.metrics.rmse:.4g}"
-            if result.metrics.rmse is not None
-            else f"{name} RMSE=无",
+            label=f"{name}（{basis}）RMSE={rmse}",
         )
     top = ax.get_ylim()[1]
     for result in results.values():
@@ -78,11 +88,11 @@ def plot_board(
                 marker="o",
                 clip_on=False,
             )
-    basis = "条件中位数" if spec.mode == "conditional" else "期望路径"
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set(
         xlabel="失效序号",
         ylabel="失效间隔 / " + data.unit,
-        title=f"预测口径：{basis}；空心标记：NO_FINITE_MEDIAN",
+        title="预测口径见图例；空心标记：NO_FINITE_MEDIAN",
     )
     ax.legend()
     fig.tight_layout()

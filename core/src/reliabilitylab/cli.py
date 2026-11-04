@@ -105,12 +105,13 @@ def fit_command(
 
 
 def _models():
+    from reliabilitylab.models.arima import ARIMA
     from reliabilitylab.models.go import GO
     from reliabilitylab.models.iss import ISS
     from reliabilitylab.models.jm import JM
     from reliabilitylab.models.mo import MO
 
-    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS}
+    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA}
 
 
 board_app = typer.Typer(help="课件留出评测与教材复现", no_args_is_help=True)
@@ -140,12 +141,14 @@ def board_course(
     n_test: int = typer.Option(...),
     mode: str = "conditional",
     out: Path | None = None,
+    models: str | None = typer.Option(None, "--models", help="逗号分隔，如 jm,go,arima；默认全部"),
 ) -> None:
-    """Evaluate classical models on the same chronological holdout window."""
+    """Evaluate registered models on the same chronological holdout window."""
     from dataclasses import asdict
 
     from reliabilitylab.data.contracts import EventData
     from reliabilitylab.models.base import PredStatus
+    from reliabilitylab.models.datadriven import NEGATIVE
     from reliabilitylab.solvers import default_fit_config
     from reliabilitylab.validation.holdout import HoldoutSpec, run_holdout
     from reliabilitylab.viz.model_plots import plot_board
@@ -154,7 +157,12 @@ def board_course(
     if not isinstance(data, EventData):
         raise typer.BadParameter("board requires event data")
     spec = HoldoutSpec(n_train, n_test, mode)
-    models = {name.upper(): cls() for name, cls in _models().items()}
+    registry = _models()
+    chosen = [m.strip().lower() for m in models.split(",")] if models else list(registry)
+    unknown = [m for m in chosen if m not in registry]
+    if unknown:
+        raise typer.BadParameter(f"unknown models: {', '.join(unknown)}")
+    models = {name.upper(): registry[name]() for name in chosen}
     results = {
         name: run_holdout(model, data, spec, default_fit_config()) for name, model in models.items()
     }
@@ -178,11 +186,12 @@ def board_course(
         metrics.append(
             dict(
                 model=name,
-                basis="conditional_median" if mode == "conditional" else "expected_path",
+                basis="/".join(sorted({p.forecast.basis for p in result.points})),
                 **asdict(result.metrics),
                 no_finite_median=sum(
                     p.forecast.status is PredStatus.NO_FINITE_MEDIAN for p in result.points
                 ),
+                n_negative=sum(p.forecast.reason == NEGATIVE for p in result.points),
                 fit_status=result.fit.status.value,
             )
         )

@@ -125,8 +125,12 @@ class IntervalForecast:
     median: float | None
     mean: float | None
     status: PredStatus
-    basis: Literal["conditional_median", "expected_path"] = "conditional_median"
+    basis: Literal["conditional_median", "expected_path", "regression_point", "recursive_point"] = (
+        "conditional_median"
+    )
     reason: str = ""
+    point: float | None = None
+    """Value used for scoring, filled by the model according to ``basis``."""
 
 
 @dataclass(frozen=True)

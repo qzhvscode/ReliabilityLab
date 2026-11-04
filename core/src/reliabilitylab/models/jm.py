@@ -98,7 +98,8 @@ class JM(ReliabilityModel):
         rate = r.params["phi"] * (r.params["N0"] - i)
         if rate <= 0:
             return IntervalForecast(i + 1, None, None, PredStatus.EXHAUSTED)
-        return IntervalForecast(i + 1, math.log(2) / rate, 1 / rate, PredStatus.OK)
+        median = math.log(2) / rate
+        return IntervalForecast(i + 1, median, 1 / rate, PredStatus.OK, point=median)
 
     def predict(self, steps: int) -> list[IntervalForecast]:
         """Frozen-parameter future intervals, no future observations used."""
@@ -116,7 +117,8 @@ class JM(ReliabilityModel):
                 out.append(IntervalForecast(n + k, None, None, PredStatus.EXHAUSTED))
             else:
                 out.append(IntervalForecast(n + k, math.log(2) / rate, 1 / rate, PredStatus.OK))
-        return [replace(item, basis="expected_path") for item in out]
+        # JM 的期望路径即逐步的指数均值 1/[φ(N₀−i)]。
+        return [replace(item, basis="expected_path", point=item.mean) for item in out]
 
     def intensity(self, failures: int) -> float:
         """Piecewise constant intensity after the specified number of failures."""
