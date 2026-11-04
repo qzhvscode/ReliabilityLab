@@ -12,6 +12,7 @@ import numpy as np
 from reliabilitylab.data.contracts import EventData, from_intervals
 from reliabilitylab.models.base import FitConfig, FitStatus, PredStatus
 from reliabilitylab.models.datadriven import DataDrivenModel
+from reliabilitylab.solvers.pso import ParticleSwarm
 
 ModelFactory = Callable[..., DataDrivenModel]
 
@@ -48,6 +49,8 @@ class TuningResult:
     trials: tuple[Trial, ...]
     n_fit: int
     n_validation: int
+    history: tuple[float, ...] = ()
+    """Best fitness per PSO iteration (empty for grid search)."""
 
 
 class TimeSeriesTuner:
@@ -107,6 +110,40 @@ class TimeSeriesTuner:
             trials.append(Trial(params, fitness, "ok" if math.isfinite(fitness) else "failed"))
         return self._result(trials, len(series))
 
+    def swarm(
+        self,
+        factory: ModelFactory,
+        space: Mapping[str, tuple[float, float]],
+        train: EventData,
+        config: FitConfig,
+        swarm: ParticleSwarm | None = None,
+        fixed: Mapping[str, Any] | None = None,
+    ) -> TuningResult:
+        """PSO over ``space``, searched in log scale (textbook fig. 6.12)."""
+        swarm = swarm or ParticleSwarm(seed=config.seed)
+        series = np.asarray(train.intervals, dtype=float)
+        names = list(space)
+        bounds = [(math.log(space[k][0]), math.log(space[k][1])) for k in names]
+        trials: list[Trial] = []
+
+        def to_params(z: np.ndarray) -> dict[str, Any]:
+            found = {k: float(math.exp(v)) for k, v in zip(names, z, strict=True)}
+            return {**(fixed or {}), **found}
+
+        def objective(z: np.ndarray) -> float:
+            params = to_params(z)
+            fitness = self.score(factory(**params), series, config)
+            trials.append(Trial(params, fitness, "ok" if math.isfinite(fitness) else "failed"))
+            return fitness
+
+        result = swarm.minimize(objective, bounds)
+        if not math.isfinite(result.fun):
+            raise ValueError("no particle produced a finite validation fitness")
+        n_fit, m = self.split(len(series))
+        return TuningResult(
+            to_params(result.x), result.fun, tuple(trials), n_fit, m, result.history
+        )
+
     def _result(self, trials: list[Trial], n: int) -> TuningResult:
         finite = [t for t in trials if math.isfinite(t.fitness)]
         if not finite:
@@ -118,3 +155,9 @@ class TimeSeriesTuner:
 
 BP_GRID = {"d": (3, 4, 5, 6, 8), "hidden": (5, 10, 20)}
 """Grid for BP from the W3 task card: window width d and hidden units k."""
+
+SVR_SPACE = {"C": (0.1, 1000.0), "sigma": (0.01, 10.0)}
+"""PSO search box for SVR (log scale); epsilon stays at 0.01."""
+
+SVR_GRID = {"C": (0.1, 1.0, 10.0, 100.0, 1000.0), "sigma": (0.01, 0.1, 1.0, 10.0)}
+"""Grid baseline for comparison with PSO."""
