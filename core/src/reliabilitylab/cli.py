@@ -106,12 +106,20 @@ def fit_command(
 
 def _models():
     from reliabilitylab.models.arima import ARIMA
+    from reliabilitylab.models.bp import BP
     from reliabilitylab.models.go import GO
     from reliabilitylab.models.iss import ISS
     from reliabilitylab.models.jm import JM
     from reliabilitylab.models.mo import MO
 
-    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA}
+    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP}
+
+
+def _grids():
+    """Hyperparameter grids for models tuned on the training segment (``--tune``)."""
+    from reliabilitylab.solvers.tuning import BP_GRID
+
+    return {"bp": BP_GRID}
 
 
 board_app = typer.Typer(help="课件留出评测与教材复现", no_args_is_help=True)
@@ -142,6 +150,7 @@ def board_course(
     mode: str = "conditional",
     out: Path | None = None,
     models: str | None = typer.Option(None, "--models", help="逗号分隔，如 jm,go,arima；默认全部"),
+    tune: bool = typer.Option(False, "--tune", help="BP/SVR 在训练段内部的验证尾段上寻优"),
 ) -> None:
     """Evaluate registered models on the same chronological holdout window."""
     from dataclasses import asdict
@@ -162,7 +171,22 @@ def board_course(
     unknown = [m for m in chosen if m not in registry]
     if unknown:
         raise typer.BadParameter(f"unknown models: {', '.join(unknown)}")
-    models = {name.upper(): registry[name]() for name in chosen}
+    models = {}
+    grids = _grids()
+    for name in chosen:
+        if tune and name in grids:
+            from reliabilitylab.data.contracts import from_failure_times
+            from reliabilitylab.solvers.tuning import TimeSeriesTuner
+
+            train = from_failure_times(data.times[:n_train], unit=data.unit)
+            found = TimeSeriesTuner().grid(registry[name], grids[name], train, default_fit_config())
+            typer.echo(
+                f"{name.upper()} 寻优（仅训练段，验证尾段 {found.n_validation} 个）："
+                f"{found.best}，式6.55 适应度 {found.fitness:.4g}"
+            )
+            models[name.upper()] = registry[name](**found.best)
+        else:
+            models[name.upper()] = registry[name]()
     results = {
         name: run_holdout(model, data, spec, default_fit_config()) for name, model in models.items()
     }

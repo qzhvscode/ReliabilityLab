@@ -8,7 +8,15 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from .contracts import DataKind, DatasetMeta, EventData, GroupedData, from_grouped, from_intervals
+from .contracts import (
+    DataKind,
+    DatasetMeta,
+    EventData,
+    GroupedData,
+    from_failure_times,
+    from_grouped,
+    from_intervals,
+)
 from .log import PreprocessLog
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[4] / "datasets" / "processed"
@@ -75,6 +83,13 @@ def load_dataset(name: str, root: str | Path | None = None) -> EventData | Group
             or info.get("zero_interval_indices") != zero_indices
         ):
             raise ValueError("Interval metadata does not match CSV")
+        return result
+    if kind is DataKind.FAILURE_TIMES:
+        if list(table.columns) != ["time"]:
+            raise ValueError("Expected time column")
+        result = from_failure_times(table["time"].to_numpy(), unit=unit, meta=meta, log=log)
+        if result.n != count:
+            raise ValueError("Failure-time metadata does not match CSV")
         return result
     if kind is DataKind.GROUPED_COUNTS:
         if list(table.columns) != ["count"] or censor is not None:
