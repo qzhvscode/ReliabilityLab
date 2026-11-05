@@ -45,10 +45,11 @@ def test_course_cli(mode, tmp_path):
     assert result.exit_code == 0, result.output
     with (tmp_path / "predictions.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 20  # JM、GO、MO、ISS 各 5 个测试点
-    assert {r["basis"] for r in rows} == (
-        {"conditional_median"} if mode == "conditional" else {"expected_path"}
-    )
+    assert len(rows) == 25  # JM、GO、MO、ISS、ARIMA 各 5 个测试点
+    classical = {r["basis"] for r in rows if r["model"] != "ARIMA"}
+    assert classical == ({"conditional_median"} if mode == "conditional" else {"expected_path"})
+    data_driven = {r["basis"] for r in rows if r["model"] == "ARIMA"}
+    assert data_driven == ({"regression_point"} if mode == "conditional" else {"recursive_point"})
     jm = rows[0]
     assert float(jm["predicted"]) == pytest.approx(
         float(jm["median"] if mode == "conditional" else jm["mean"])
@@ -88,7 +89,7 @@ def test_plot_uses_exported_predictions(tmp_path, monkeypatch):
     def capture(self, *args, **kwargs):
         label = kwargs.get("label", "")
         if "RMSE=" in label:
-            seen[label.split()[0]] = list(args[1])
+            seen[label.split("（")[0]] = list(args[1])
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(Axes, "plot", capture)
@@ -111,7 +112,19 @@ def test_plot_uses_exported_predictions(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     with (tmp_path / "predictions.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    for model in ("JM", "GO", "MO"):
-        assert seen[model] == pytest.approx(
-            [float(row["predicted"]) for row in rows if row["model"] == model]
-        )
+    for model in ("JM", "GO", "MO", "ISS", "ARIMA"):
+        # 空值表示该点无可评分的预测（如 ISS 在 â≈27.2 之后为 NO_FINITE_MEDIAN），图中画为 NaN。
+        exported = [float(row["predicted"] or "nan") for row in rows if row["model"] == model]
+        assert seen[model] == pytest.approx(exported, nan_ok=True)
+
+
+def test_course_cli_model_selection(tmp_path):
+    runner = CliRunner()
+    args = ["board", "course", "ntds", "--n-train", "26", "--n-test", "5"]
+    result = runner.invoke(app, [*args, "--models", "go,arima", "--out", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    with (tmp_path / "metrics.csv").open(encoding="utf-8-sig", newline="") as f:
+        metrics = list(csv.DictReader(f))
+    assert [m["model"] for m in metrics] == ["GO", "ARIMA"]
+    assert {"basis", "n_used", "n_negative"} <= set(metrics[0])
+    assert runner.invoke(app, [*args, "--models", "nope"]).exit_code != 0

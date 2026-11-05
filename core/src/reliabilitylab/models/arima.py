@@ -1,0 +1,166 @@
+"""ARIMA(p, d, q) on failure intervals (textbook 6.2.1, eqs. 6.7–6.16, pp.101–104).
+
+Four steps as in courseware P43: stationarity test → identification → estimation with
+AIC order selection → diagnostic checks. Implemented with statsmodels (courseware P48).
+"""
+
+import math
+import warnings
+from dataclasses import dataclass
+
+import numpy as np
+
+from reliabilitylab.data.stationarity import adf_test, runs_test
+from reliabilitylab.models.base import (
+    EstimationIssue,
+    FitConfig,
+    FitStatus,
+    IntervalForecast,
+    ModelCard,
+)
+from reliabilitylab.models.datadriven import DataDrivenModel, TrainOutcome
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One fitted (p, d, q) in the order-selection grid."""
+
+    p: int
+    q: int
+    aic: float
+    bic: float
+    converged: bool
+
+
+class ARIMA(DataDrivenModel):
+    """ARIMA on the interval series with ADF/runs stationarity and AIC order selection."""
+
+    name = "ARIMA"
+    family = "timeseries"
+
+    def __init__(self, max_p: int = 3, max_q: int = 3, max_d: int = 2) -> None:
+        self.max_p, self.max_q, self.max_d = max_p, max_q, max_d
+        self.candidates: tuple[Candidate, ...] = ()
+        self.acf: np.ndarray | None = None
+        self.pacf: np.ndarray | None = None
+        self._results = None
+
+    def _choose_d(self, series: np.ndarray, notes: list[str]) -> tuple[int, float, float]:
+        """Smallest d whose differenced series rejects a unit root (ADF p < 0.05)."""
+        for d in range(self.max_d + 1):
+            x = np.diff(series, n=d)
+            adf = adf_test(x)
+            if adf.stationary:
+                return d, adf.p_value, runs_test(x).z
+        notes.append(f"d ≤ {self.max_d} 时 ADF 均未拒绝单位根，按 d = {self.max_d} 建模")
+        x = np.diff(series, n=self.max_d)
+        return self.max_d, adf_test(x).p_value, runs_test(x).z
+
+    def _fit_order(self, series: np.ndarray, p: int, d: int, q: int):
+        """Fit one order; return (results, converged) — warnings are recorded, not hidden."""
+        from statsmodels.tools.sm_exceptions import ConvergenceWarning
+        from statsmodels.tsa.arima.model import ARIMA as SmARIMA
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            results = SmARIMA(series, order=(p, d, q), trend="c" if d == 0 else "n").fit()
+        converged = not any(issubclass(w.category, ConvergenceWarning) for w in caught)
+        return results, converged
+
+    def _train(self, series: np.ndarray, config: FitConfig) -> TrainOutcome:
+        from statsmodels.stats.diagnostic import acorr_ljungbox
+        from statsmodels.tsa.stattools import acf, pacf
+
+        if len(series) < 20:
+            raise EstimationIssue(FitStatus.FAILED, "ARIMA 至少需要 20 个间隔")
+        notes: list[str] = []
+        d, adf_p, runs_z = self._choose_d(series, notes)
+        diffed = np.diff(series, n=d)
+        nlags = min(15, len(diffed) // 2 - 1)
+        self.acf = acf(diffed, nlags=nlags)
+        self.pacf = pacf(diffed, nlags=nlags)
+
+        fitted, candidates = {}, []
+        for p in range(self.max_p + 1):
+            for q in range(self.max_q + 1):
+                try:
+                    res, ok = self._fit_order(series, p, d, q)
+                except (ValueError, np.linalg.LinAlgError):
+                    continue
+                if not (math.isfinite(res.aic) and math.isfinite(res.bic)):
+                    continue
+                fitted[(p, q)] = (res, ok)
+                candidates.append(Candidate(p, q, float(res.aic), float(res.bic), ok))
+        if not candidates:
+            raise EstimationIssue(FitStatus.FAILED, "所有 (p, q) 组合均拟合失败")
+        self.candidates = tuple(sorted(candidates, key=lambda c: c.aic))
+        best = self.candidates[0]
+        by_bic = min(candidates, key=lambda c: c.bic)
+        if (by_bic.p, by_bic.q) != (best.p, best.q):
+            notes.append(
+                f"AIC 选 ({best.p},{d},{best.q})，SC 选 ({by_bic.p},{d},{by_bic.q})；按 AIC"
+            )
+        res, converged = fitted[(best.p, best.q)]
+        self._results = res
+
+        ar_ok = bool(np.all(np.abs(res.arroots) > 1)) if best.p else True
+        ma_ok = bool(np.all(np.abs(res.maroots) > 1)) if best.q else True
+        if not ar_ok:
+            notes.append("AR 特征根不全在单位圆外：模型不平稳")
+        if not ma_ok:
+            notes.append("MA 特征根不全在单位圆外：模型不可逆")
+        lags = max(1, min(10, len(series) // 5))
+        lb_p = float(acorr_ljungbox(res.resid[d:], lags=[lags])["lb_pvalue"].iloc[0])
+        if lb_p < 0.05:
+            notes.append(f"残差非白噪声（Ljung–Box 滞后 {lags}，p = {lb_p:.3g}）")
+
+        params = {
+            "p": float(best.p),
+            "d": float(d),
+            "q": float(best.q),
+            "aic": best.aic,
+            "bic": best.bic,
+            "adf_p": adf_p,
+            "runs_z": runs_z,
+            "ljungbox_p": lb_p,
+            "n_train": float(len(series)),
+        }
+        params.update(
+            {f"coef_{k}": float(v) for k, v in zip(res.param_names, res.params, strict=True)}
+        )
+        status = FitStatus.OK
+        if not converged:
+            status = FitStatus.NOT_CONVERGED
+            notes.append(
+                f"ARIMA({best.p},{d},{best.q}) 优化未收敛（statsmodels ConvergenceWarning）"
+            )
+        return TrainOutcome(params, status, notes, float(res.llf), float(res.aic))
+
+    def _one_step(self, series: np.ndarray) -> float:
+        """Filter the given history with the frozen parameters, then forecast one step."""
+        applied = self._results.apply(np.asarray(series, dtype=float), refit=False)
+        return float(applied.forecast(1)[0])
+
+    def predict(self, steps: int) -> list[IntervalForecast]:
+        """Multi-step forecast from the training series (statsmodels ``forecast``)."""
+        if steps < 0:
+            raise ValueError("steps must be nonnegative")
+        if not self._ready():
+            return super().predict(steps)
+        values = self._results.forecast(steps)
+        n = len(self._train_series)
+        return [self._forecast(n + k, float(v), "recursive_point") for k, v in enumerate(values, 1)]
+
+    def describe(self) -> ModelCard:
+        """Describe ARIMA and the order-selection procedure."""
+        return ModelCard(
+            self.name,
+            "Autoregressive Integrated Moving Average (Box–Jenkins)",
+            "timeseries",
+            ("d 阶差分后序列平稳", "残差为白噪声", "按时间顺序，不打乱"),
+            {
+                "一般形式": "X_t = Σφ_i X_{t−i} + ε_t − Σθ_j ε_{t−j}，式6.7",
+                "定阶": "p, q ∈ {0..3} 中 AIC 最小，同时报告 SC",
+            },
+            {"p": "自回归阶数", "d": "差分次数", "q": "移动平均阶数"},
+        )

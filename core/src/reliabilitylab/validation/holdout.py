@@ -59,11 +59,7 @@ def run_holdout(
     points = []
     for j, forecast in enumerate(forecasts):
         actual = float(data.intervals[spec.n_train + j])
-        predicted = (
-            (forecast.mean if model.name == "JM" else forecast.median)
-            if spec.mode == "multistep"
-            else forecast.median
-        )
+        predicted = forecast.point
         points.append(HoldoutPoint(spec.n_train + j + 1, actual, forecast, predicted))
     return HoldoutResult(
         fit,

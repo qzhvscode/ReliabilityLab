@@ -65,7 +65,7 @@ class NHPP(ReliabilityModel):
                 out.append(IntervalForecast(n + k, None, None, PredStatus.NO_FINITE_MEDIAN))
             else:
                 out.append(IntervalForecast(n + k, b - a, None, PredStatus.OK))
-        return [replace(item, basis="expected_path") for item in out]
+        return [replace(item, basis="expected_path", point=item.median) for item in out]
 
     def predict_next(self, history: EventData) -> IntervalForecast:
         """Conditional median by m(t+x)-m(t)=ln(2)."""
@@ -79,7 +79,10 @@ class NHPP(ReliabilityModel):
             return IntervalForecast(index, None, None, PredStatus.FAILED, reason=str(exc))
         if future is None:
             return IntervalForecast(index, None, None, PredStatus.NO_FINITE_MEDIAN)
-        return IntervalForecast(index, future - t, self._conditional_mean(t), PredStatus.OK)
+        median = future - t
+        return IntervalForecast(
+            index, median, self._conditional_mean(t), PredStatus.OK, point=median
+        )
 
     def _conditional_mean(self, t: float) -> float | None:
         return None
