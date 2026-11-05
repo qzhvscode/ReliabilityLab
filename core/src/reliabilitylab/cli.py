@@ -106,10 +106,11 @@ def fit_command(
 
 def _models():
     from reliabilitylab.models.go import GO
+    from reliabilitylab.models.iss import ISS
     from reliabilitylab.models.jm import JM
     from reliabilitylab.models.mo import MO
 
-    return {"jm": JM, "go": GO, "mo": MO}
+    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS}
 
 
 board_app = typer.Typer(help="课件留出评测与教材复现", no_args_is_help=True)
