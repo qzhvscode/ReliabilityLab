@@ -45,10 +45,10 @@ def test_course_cli(mode, tmp_path):
     assert result.exit_code == 0, result.output
     with (tmp_path / "predictions.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 25  # JM、GO、MO、ISS、ARIMA 各 5 个测试点
-    classical = {r["basis"] for r in rows if r["model"] != "ARIMA"}
+    assert len(rows) == 30  # JM、GO、MO、ISS、ARIMA、BP 各 5 个测试点
+    classical = {r["basis"] for r in rows if r["model"] not in ("ARIMA", "BP")}
     assert classical == ({"conditional_median"} if mode == "conditional" else {"expected_path"})
-    data_driven = {r["basis"] for r in rows if r["model"] == "ARIMA"}
+    data_driven = {r["basis"] for r in rows if r["model"] in ("ARIMA", "BP")}
     assert data_driven == ({"regression_point"} if mode == "conditional" else {"recursive_point"})
     jm = rows[0]
     assert float(jm["predicted"]) == pytest.approx(
@@ -112,7 +112,7 @@ def test_plot_uses_exported_predictions(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     with (tmp_path / "predictions.csv").open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    for model in ("JM", "GO", "MO", "ISS", "ARIMA"):
+    for model in ("JM", "GO", "MO", "ISS", "ARIMA", "BP"):
         # 空值表示该点无可评分的预测（如 ISS 在 â≈27.2 之后为 NO_FINITE_MEDIAN），图中画为 NaN。
         exported = [float(row["predicted"] or "nan") for row in rows if row["model"] == model]
         assert seen[model] == pytest.approx(exported, nan_ok=True)
@@ -128,3 +128,23 @@ def test_course_cli_model_selection(tmp_path):
     assert [m["model"] for m in metrics] == ["GO", "ARIMA"]
     assert {"basis", "n_used", "n_negative"} <= set(metrics[0])
     assert runner.invoke(app, [*args, "--models", "nope"]).exit_code != 0
+
+
+def test_course_cli_tunes_bp_on_training_only(tmp_path):
+    result = CliRunner().invoke(
+        app,
+        [
+            "board",
+            "course",
+            "sys3",
+            "--n-train",
+            "25",
+            "--n-test",
+            "13",
+            "--models",
+            "bp",
+            "--tune",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "BP 寻优（仅训练段，验证尾段 5 个）" in result.output

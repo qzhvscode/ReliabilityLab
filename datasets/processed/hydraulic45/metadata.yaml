@@ -1,0 +1,9 @@
+name: hydraulic45
+source_url: 教材表6.5 p110（张德平《软件系统可靠性分析基础与实践》）
+license: 教材例题数据，仅用于课程教学核对
+data_kind: failure_times
+unit: unknown
+n_failures: 45
+censor_time: null
+sha256: 5eb843ac1402d48441ebd5dfc9fe9cea1152a2d8df383c624f150660dec0be4c
+notes: 某液压控制软件前45次失效的失效时刻；原书未给出时间单位。教材表6.6、6.7以前35个窗口样本训练BP网络、后5个检验。

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[3] / "datasets" / "processed"
 
 
 def test_registry_dataset_counts_and_right_censoring():
-    assert len(list_datasets(ROOT)) == 34
+    assert len(list_datasets(ROOT)) == 35  # 33 组 Rsrat 数据 + NTDS + hydraulic45
     for name, n in {"sys1": 136, "sys2": 54, "sys3": 38, "sys17": 38, "sys40": 101}.items():
         data = load_dataset(name, ROOT)
         assert data.n == n
@@ -61,6 +61,10 @@ def test_units_and_provenance():
         if name == "ntds":
             assert info["unit"] == "days"
             assert load_dataset(name, ROOT).intervals[27] == 47
+        elif name == "hydraulic45":
+            assert info["unit"] == "unknown"
+            data = load_dataset(name, ROOT)
+            assert data.n == 45 and data.times[-1] == 3982
         elif info["data_kind"] == "interfailure_times":
             assert info["unit"] == "cpu_seconds"
             assert expected in info["notes"]
