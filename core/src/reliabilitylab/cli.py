@@ -111,15 +111,16 @@ def _models():
     from reliabilitylab.models.iss import ISS
     from reliabilitylab.models.jm import JM
     from reliabilitylab.models.mo import MO
+    from reliabilitylab.models.svr import SVR
 
-    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP}
+    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP, "svr": SVR}
 
 
 def _grids():
     """Hyperparameter grids for models tuned on the training segment (``--tune``)."""
-    from reliabilitylab.solvers.tuning import BP_GRID
+    from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE
 
-    return {"bp": BP_GRID}
+    return {"bp": ("grid", BP_GRID), "svr": ("pso", SVR_SPACE)}
 
 
 board_app = typer.Typer(help="课件留出评测与教材复现", no_args_is_help=True)
@@ -179,7 +180,10 @@ def board_course(
             from reliabilitylab.solvers.tuning import TimeSeriesTuner
 
             train = from_failure_times(data.times[:n_train], unit=data.unit)
-            found = TimeSeriesTuner().grid(registry[name], grids[name], train, default_fit_config())
+            method, space = grids[name]
+            tuner = TimeSeriesTuner()
+            search = tuner.grid if method == "grid" else tuner.swarm
+            found = search(registry[name], space, train, default_fit_config())
             typer.echo(
                 f"{name.upper()} 寻优（仅训练段，验证尾段 {found.n_validation} 个）："
                 f"{found.best}，式6.55 适应度 {found.fitness:.4g}"
