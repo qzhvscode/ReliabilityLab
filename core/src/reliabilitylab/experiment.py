@@ -5,6 +5,7 @@ import subprocess
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -76,10 +77,18 @@ class ExperimentResult:
 
 
 def _commit() -> str | None:
+    root = Path(__file__).resolve().parents[3]
+    if not (root / ".git").exists():
+        return None
     try:
         return (
             subprocess.run(
-                ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=5
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+                cwd=root,
             ).stdout.strip()
             or None
         )

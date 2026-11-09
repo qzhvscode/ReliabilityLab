@@ -101,6 +101,17 @@ def run_rolling(
             forecast = IntervalForecast(
                 i + 1, None, None, PredStatus.NOT_FITTED, reason="; ".join(fit.warnings)
             )
+        if forecast.status is PredStatus.OK and (
+            forecast.point is None or not math.isfinite(forecast.point)
+        ):
+            forecast = IntervalForecast(
+                i + 1,
+                None,
+                None,
+                PredStatus.FAILED,
+                basis=forecast.basis,
+                reason="missing or non-finite point",
+            )
         points.append(
             RollingPoint(i, float(data.intervals[i]), forecast, refitted, fit.status, fit)
         )
@@ -127,6 +138,9 @@ def compare_rolling(results: Mapping[str, RollingResult]) -> CommonBoard:
         for points in maps.values()
     ]
     common_indices = tuple(sorted(set.intersection(*valid)))
+    for i in common_indices:
+        if len({points[i].actual for points in maps.values()}) != 1:
+            raise ValueError("models have different observations at a shared index")
     common = {}
     for name, points in maps.items():
         common[name] = compute_metrics(

@@ -134,3 +134,21 @@ def test_experiment_isolates_model_failure(monkeypatch):
     assert result.results["BROKEN"].fit.status is FitStatus.FAILED
     assert result.results["JM"].points[0].forecast.point is not None
     assert result.common.indices == ()
+
+
+def test_commit_source_does_not_depend_on_current_directory(monkeypatch, tmp_path):
+    import subprocess
+    from pathlib import Path
+
+    import reliabilitylab.experiment as module
+
+    expected = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=Path(module.__file__).resolve().parents[3],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    monkeypatch.chdir(tmp_path)
+    assert module._commit() == expected
