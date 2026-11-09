@@ -38,7 +38,18 @@ class ARIMA(DataDrivenModel):
     name = "ARIMA"
     family = "timeseries"
 
-    def __init__(self, max_p: int = 3, max_q: int = 3, max_d: int = 2) -> None:
+    def __init__(
+        self,
+        max_p: int = 3,
+        max_q: int = 3,
+        max_d: int = 2,
+        order: tuple[int, int, int] | None = None,
+    ) -> None:
+        if order is not None and (
+            len(order) != 3 or any(not isinstance(x, int) or x < 0 for x in order)
+        ):
+            raise ValueError("order must contain three nonnegative integers")
+        self.order = order
         self.max_p, self.max_q, self.max_d = max_p, max_q, max_d
         self.candidates: tuple[Candidate, ...] = ()
         self.acf: np.ndarray | None = None
@@ -74,15 +85,21 @@ class ARIMA(DataDrivenModel):
         if len(series) < 20:
             raise EstimationIssue(FitStatus.FAILED, "ARIMA 至少需要 20 个间隔")
         notes: list[str] = []
-        d, adf_p, runs_z = self._choose_d(series, notes)
+        if self.order is None:
+            d, adf_p, runs_z = self._choose_d(series, notes)
+        else:
+            d = self.order[1]
+            adf_p, runs_z = math.nan, math.nan
         diffed = np.diff(series, n=d)
         nlags = min(15, len(diffed) // 2 - 1)
         self.acf = acf(diffed, nlags=nlags)
         self.pacf = pacf(diffed, nlags=nlags)
 
         fitted, candidates = {}, []
-        for p in range(self.max_p + 1):
-            for q in range(self.max_q + 1):
+        p_values = range(self.max_p + 1) if self.order is None else (self.order[0],)
+        q_values = range(self.max_q + 1) if self.order is None else (self.order[2],)
+        for p in p_values:
+            for q in q_values:
                 try:
                     res, ok = self._fit_order(series, p, d, q)
                 except (ValueError, np.linalg.LinAlgError):

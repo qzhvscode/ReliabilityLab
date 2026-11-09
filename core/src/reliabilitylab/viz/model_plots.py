@@ -100,3 +100,43 @@ def plot_board(
     fig.savefig(forecast, dpi=150)
     plt.close(fig)
     return [cumulative, forecast]
+
+
+def plot_rolling(results: dict, out: Path) -> list[Path]:
+    """Write rolling predictions and cumulative absolute errors over common points."""
+    from reliabilitylab.validation.rolling import compare_rolling
+
+    _font()
+    out.mkdir(parents=True, exist_ok=True)
+    board = compare_rolling(results)
+    fig, ax = plt.subplots(figsize=(9, 5))
+    first = next(iter(results.values()))
+    ax.plot([p.index for p in first.points], [p.actual for p in first.points], label="实测")
+    for name, result in results.items():
+        ax.plot(
+            [p.index for p in result.points],
+            [
+                p.forecast.point if p.forecast.status is PredStatus.OK else np.nan
+                for p in result.points
+            ],
+            "--",
+            label=name,
+        )
+    ax.set(xlabel="失效序号", ylabel="失效间隔", title="滚动一步预测")
+    ax.legend()
+    fig.tight_layout()
+    forecast = out / "rolling_forecasts.png"
+    fig.savefig(forecast, dpi=150)
+    plt.close(fig)
+    fig, ax = plt.subplots(figsize=(9, 5))
+    for name, result in results.items():
+        points = {p.index: p for p in result.points}
+        errors = [abs(points[i].actual - points[i].forecast.point) for i in board.indices]
+        ax.plot(board.indices, np.cumsum(errors), label=name)
+    ax.set(xlabel="失效序号", ylabel="累计绝对误差", title="共同评分点的累计绝对误差")
+    ax.legend()
+    fig.tight_layout()
+    errors = out / "rolling_absolute_errors.png"
+    fig.savefig(errors, dpi=150)
+    plt.close(fig)
+    return [forecast, errors]

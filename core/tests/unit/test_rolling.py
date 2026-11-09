@@ -1,0 +1,136 @@
+"""Rolling forecast causality, refitting, common scoring and orchestration."""
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from reliabilitylab.data.contracts import from_failure_times, from_intervals
+from reliabilitylab.data.registry import load_dataset
+from reliabilitylab.experiment import ExperimentSpec, run_experiment
+from reliabilitylab.models.arima import ARIMA
+from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
+from reliabilitylab.models.jm import JM
+from reliabilitylab.solvers import default_fit_config
+from reliabilitylab.validation.rolling import RollingSpec, compare_rolling, run_rolling
+
+
+class Spy:
+    name = "SPY"
+
+    def __init__(self, fail=None):
+        self.fitted = []
+        self.seen = []
+        self.fail = fail
+
+    def fit(self, data, config):
+        self.fitted.append(data.n)
+        self.seen.append(("fit", data.n, data.end_time))
+        status = FitStatus.FAILED if data.n == self.fail else FitStatus.OK
+        return FitResult(
+            self.name,
+            {},
+            None,
+            math.nan,
+            math.nan,
+            data.n,
+            status,
+            ("fit failed",) if status is FitStatus.FAILED else (),
+            "spy",
+            0,
+        )
+
+    def predict_next(self, data):
+        self.seen.append(("predict", data.n, data.end_time))
+        return IntervalForecast(data.n + 1, 1.0, 1.0, PredStatus.OK, point=1.0)
+
+
+def test_rolling_no_leakage_and_refit():
+    data = from_intervals(range(1, 16), unit="days")
+    spy = Spy()
+    result = run_rolling(lambda: spy, data, RollingSpec(5, 1), default_fit_config())
+    assert len(result.points) == 10
+    assert spy.seen == [
+        (kind, i, float(data.times[i - 1])) for i in range(5, 15) for kind in ("fit", "predict")
+    ]
+    spy = Spy()
+    result = run_rolling(lambda: spy, data, RollingSpec(5, 3), default_fit_config())
+    assert spy.fitted == [5, 8, 11, 14]
+    assert sum(p.refitted for p in result.points) == 4
+    with pytest.raises(ValueError):
+        run_rolling(Spy, data, RollingSpec(5, 0), default_fit_config())
+
+
+def test_failed_step_and_common_intersection():
+    data = from_intervals(range(1, 13), unit="days")
+    a = run_rolling(Spy, data, RollingSpec(5), default_fit_config())
+    b = run_rolling(lambda: Spy(7), data, RollingSpec(5), default_fit_config())
+    assert [p.i for p in b.points if p.forecast.point is None] == [7]
+    board = compare_rolling({"a": a, "b": b})
+    assert board.indices == (6, 7, 9, 10, 11, 12)
+    assert board.warning and board.ranks["a"] is not None
+    empty = replace(
+        b,
+        points=tuple(
+            replace(p, forecast=replace(p.forecast, status=PredStatus.FAILED, point=None))
+            for p in b.points
+        ),
+    )
+    assert compare_rolling({"a": a, "b": empty}).indices == ()
+    assert compare_rolling({"a": a, "b": empty}).ranks == {"a": None, "b": None}
+
+
+def test_ntds_classical_and_jm_consistency():
+    data = load_dataset("ntds")
+    config = default_fit_config()
+    for start in (20, 26):
+        result = run_rolling(JM, data, RollingSpec(start), config)
+        history = from_failure_times(data.times[:start], unit=data.unit)
+        model = JM()
+        fit = model.fit(history, config)
+        expected = model.predict_next(history)
+        assert result.points[0].forecast.status == expected.status
+        assert result.points[0].forecast.point == expected.point
+        if start == 20:
+            assert fit.status is FitStatus.NOT_IDENTIFIABLE and expected.point is None
+        else:
+            assert fit.status is FitStatus.OK and expected.point == pytest.approx(
+                19.402056, rel=1e-6
+            )
+    result = run_experiment(
+        ExperimentSpec("ntds", ("jm", "go", "mo"), "rolling", rolling=RollingSpec(20))
+    )
+    assert set(result.results) == {"JM", "GO", "MO"}
+
+
+def test_arima_fixed_order_bypasses_selection(monkeypatch):
+    data = load_dataset("ntds")
+    model = ARIMA(order=(1, 0, 1))
+    monkeypatch.setattr(model, "_choose_d", lambda *args: pytest.fail("order search called"))
+    seen = []
+    original = model._fit_order
+
+    def capture(series, p, d, q):
+        seen.append((p, d, q))
+        return original(series, p, d, q)
+
+    monkeypatch.setattr(model, "_fit_order", capture)
+    model.fit(from_failure_times(data.times[:26], unit=data.unit), default_fit_config())
+    assert seen == [(1, 0, 1)]
+    assert len(model._results.arparams) == len(model._results.maparams) == 1
+
+
+def test_experiment_isolates_model_failure(monkeypatch):
+    import reliabilitylab.experiment as module
+
+    class Broken:
+        def __init__(self):
+            raise RuntimeError("test failure")
+
+    monkeypatch.setattr(module, "model_registry", lambda: {"broken": Broken, "jm": JM})
+    result = run_experiment(
+        ExperimentSpec("ntds", ("broken", "jm"), "rolling", rolling=RollingSpec(26))
+    )
+    assert result.results["BROKEN"].fit.status is FitStatus.FAILED
+    assert result.results["JM"].points[0].forecast.point is not None
+    assert result.common.indices == ()
