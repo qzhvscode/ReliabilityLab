@@ -83,3 +83,16 @@ def test_textbook_cli_registers_gm():
     assert result.exit_code == 0, result.output
     assert "GM11 m=7" in result.output and "GM11 m=9" in result.output
     assert "textbook_mixed" in result.output
+
+
+def test_future_observations_do_not_change_current_prediction():
+    from reliabilitylab.validation.holdout import HoldoutSpec, run_holdout
+
+    data = load_dataset("ntds")
+    changed = from_intervals([*data.intervals[:27], *([1000] * (data.n - 27))], unit="days")
+    spec = HoldoutSpec(26, 5, "conditional")
+    original = run_holdout(GM11(), data, spec, default_fit_config())
+    altered = run_holdout(GM11(), changed, spec, default_fit_config())
+    assert original.points[0].predicted == pytest.approx(altered.points[0].predicted)
+    assert original.points[1].predicted == pytest.approx(altered.points[1].predicted)
+    assert original.points[2].predicted != pytest.approx(altered.points[2].predicted)
