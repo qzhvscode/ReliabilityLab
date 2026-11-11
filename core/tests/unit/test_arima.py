@@ -58,6 +58,7 @@ def test_a5_predict_next_keeps_parameters_frozen():
     f = model.predict_next(from_intervals(series[:110], unit="h"))
     assert f.status is PredStatus.OK and f.basis == "regression_point" and f.index == 111
     assert model.fit_result.params == before
+    assert model.predict(0) == []
     steps = model.predict(3)
     assert [s.index for s in steps] == [101, 102, 103]
     assert {s.basis for s in steps} == {"recursive_point"}
