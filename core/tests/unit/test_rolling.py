@@ -152,3 +152,28 @@ def test_commit_source_does_not_depend_on_current_directory(monkeypatch, tmp_pat
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     monkeypatch.chdir(tmp_path)
     assert module._commit() == expected
+
+
+def test_experiment_records_raw_and_normalized_zeros(monkeypatch):
+    import reliabilitylab.experiment as module
+
+    class FakeTuner:
+        def grid(self, factory, grid, initial, config):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(best={}, fitness=0.0, n_fit=9, n_validation=3)
+
+        def split(self, length):
+            return 9, 3
+
+    # Validation intervals 10 and 0 are normalized-zero and raw-zero respectively.
+    data = from_intervals([20, 100, 40, 60, 50, 30, 40, 50, 60, 10, 0, 50, 60], unit="h")
+    monkeypatch.setattr(module, "load_dataset", lambda name: data)
+    monkeypatch.setattr(module, "model_registry", lambda: {"bp": Spy})
+    monkeypatch.setattr(module, "TimeSeriesTuner", FakeTuner)
+    result = run_experiment(
+        ExperimentSpec("synthetic", ("bp",), "rolling", rolling=RollingSpec(12), tune=True)
+    )
+    record = result.tuning["BP"]
+    assert (record["n_zero_raw"], record["zero_raw_indices"]) == (1, [11])
+    assert (record["n_zero_normalised"], record["zero_normalised_indices"]) == (1, [10])
