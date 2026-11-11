@@ -21,15 +21,17 @@ ModelFactory = Callable[..., DataDrivenModel]
 def textbook_fitness(actual: np.ndarray, predicted: np.ndarray, lo: float, hi: float) -> float:
     """Mean relative error on values normalised to [0.1, 0.9] (textbook eqs. 6.54–6.55).
 
-    ``lo``/``hi`` come from the fitting part only. Normalised-zero denominators
-    are excluded with a warning; NaN if none remain. Raw zero intervals and zero
-    denominators after normalisation are different cases.
+    ``lo``/``hi`` come from the fitting part only. Raw-zero observations and
+    normalised-zero denominators are excluded with a warning; NaN if none remain.
+    Their indices are reported separately, including any overlap.
     """
     values = np.asarray(actual, dtype=float)
     zeros = np.flatnonzero(0.8 * (values - lo) / (hi - lo) + 0.1 == 0)
-    if len(zeros):
+    raw_zeros = np.flatnonzero(values == 0)
+    if len(zeros) or len(raw_zeros):
         warnings.warn(
-            f"relative error undefined at normalized-zero indices {zeros.tolist()}",
+            f"excluded normalized-zero indices {zeros.tolist()}; "
+            f"raw-zero indices {raw_zeros.tolist()}",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -37,10 +39,11 @@ def textbook_fitness(actual: np.ndarray, predicted: np.ndarray, lo: float, hi: f
 
 
 def _textbook_fitness(actual: np.ndarray, predicted: np.ndarray, lo: float, hi: float) -> float:
-    """Compute the existing formula; callers must disclose excluded denominators."""
-    a = 0.8 * (np.asarray(actual, float) - lo) / (hi - lo) + 0.1
+    """Compute textbook error on points excluding both categories of zero."""
+    values = np.asarray(actual, float)
+    a = 0.8 * (values - lo) / (hi - lo) + 0.1
     p = 0.8 * (np.asarray(predicted, float) - lo) / (hi - lo) + 0.1
-    keep = a != 0
+    keep = (a != 0) & (values != 0)
     if not np.any(keep):
         return math.nan
     return float(np.mean(np.abs((p[keep] - a[keep]) / a[keep])))

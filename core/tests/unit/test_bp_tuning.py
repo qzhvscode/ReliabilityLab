@@ -124,3 +124,16 @@ def test_tuning_all_zero_denominators_reports_indices():
     train = from_intervals([20, 100, 40, 60, 50, 30, 40, 50, 60, 10, 10, 10], unit="h")
     with pytest.raises(ValueError, match=r"normalized-zero indices=\(10, 11, 12\)"):
         TimeSeriesTuner().grid(lambda **p: Spy(**p), {"lag": (1,)}, train, default_fit_config())
+
+
+def test_fitness_excludes_both_zero_categories_and_overlap():
+    # lo=20, hi=100: 10 maps to zero; raw zero maps to -0.1.
+    with pytest.warns(RuntimeWarning, match="raw-zero"):
+        value = textbook_fitness(
+            np.array([10.0, 0.0, 50.0]), np.array([99.0, 99.0, 50.0]), 20.0, 100.0
+        )
+    assert value == 0.0
+    # lo=10, hi=90: raw zero also maps to zero; exclude once.
+    with pytest.warns(RuntimeWarning, match="raw-zero"):
+        value = textbook_fitness(np.array([0.0, 50.0]), np.array([100.0, 50.0]), 10.0, 90.0)
+    assert value == 0.0
