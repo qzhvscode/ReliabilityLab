@@ -8,8 +8,6 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-import numpy as np
-
 from reliabilitylab.data.contracts import EventData, from_failure_times
 from reliabilitylab.data.registry import load_dataset
 from reliabilitylab.models.arima import ARIMA
@@ -162,22 +160,16 @@ def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
                     else tuner.swarm(factory, SVR_SPACE, initial, config)
                 )
                 factory = partial(factory, **found.best)
-                n_fit, _ = tuner.split(start)
-                lo, hi = np.min(initial.intervals[:n_fit]), np.max(initial.intervals[:n_fit])
-                validation = initial.intervals[n_fit:]
-                normalised = 0.8 * (validation - lo) / (hi - lo) + 0.1
-                raw_zero = (np.flatnonzero(validation == 0) + n_fit + 1).tolist()
-                normalized_zero = (np.flatnonzero(normalised == 0) + n_fit + 1).tolist()
                 record.update(
                     kind="hyperparameter_search",
                     best=found.best,
                     fitness=found.fitness,
                     n_fit=found.n_fit,
                     n_validation=found.n_validation,
-                    n_zero_normalised=len(normalized_zero),
-                    zero_normalised_indices=normalized_zero,
-                    n_zero_raw=len(raw_zero),
-                    zero_raw_indices=raw_zero,
+                    n_zero_normalised=found.n_zero_normalized,
+                    zero_normalised_indices=list(found.zero_normalized_indices),
+                    n_zero_raw=found.n_zero_raw,
+                    zero_raw_indices=list(found.zero_raw_indices),
                 )
             if spec.mode == "rolling" and key == "arima":
                 selection = factory()

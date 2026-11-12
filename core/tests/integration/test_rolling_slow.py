@@ -11,8 +11,7 @@ from reliabilitylab.validation.rolling import RollingSpec
 @pytest.mark.slow
 def test_sys1_all_models_under_ten_minutes():
     registry = model_registry()
-    if "gm11" not in registry:
-        pytest.skip("GM11 is delivered in the independent T3.5 PR")
+    assert "gm11" in registry
     start = time.monotonic()
     result = run_experiment(
         ExperimentSpec("sys1", tuple(registry), "rolling", rolling=RollingSpec(68), tune=True)

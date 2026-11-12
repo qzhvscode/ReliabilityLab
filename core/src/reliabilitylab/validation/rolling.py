@@ -54,6 +54,11 @@ class CommonBoard:
     common: dict[str, MetricSet]
     ranks: dict[str, int | None]
     warning: str
+    eligible: tuple[str, ...]
+    excluded: dict[str, float]
+    comparable_indices: tuple[int, ...]
+    comparable: dict[str, MetricSet]
+    comparable_ranks: dict[str, int | None]
 
 
 def run_rolling(
@@ -71,9 +76,11 @@ def run_rolling(
     points = []
     for i in range(start, end):
         history = from_failure_times(data.times[:i], unit=data.unit)
-        refitted = (
-            (i - start) % spec.refit_every == 0 or fit is None or fit.status is not FitStatus.OK
+        readiness = getattr(model, "_prediction_ready", None)
+        prior_ready = fit is not None and (
+            readiness() if readiness is not None else fit.status is FitStatus.OK
         )
+        refitted = (i - start) % spec.refit_every == 0 or not prior_ready
         if refitted:
             try:
                 fit = model.fit(history, config)
@@ -90,7 +97,9 @@ def run_rolling(
                     "",
                     0.0,
                 )
-        if fit.status is FitStatus.OK:
+        readiness = getattr(model, "_prediction_ready", None)
+        ready = readiness() if readiness is not None else fit.status is FitStatus.OK
+        if ready:
             try:
                 forecast = model.predict_next(history)
             except Exception as exc:
@@ -127,34 +136,59 @@ def compare_rolling(results: Mapping[str, RollingResult]) -> CommonBoard:
     if not results:
         raise ValueError("at least one model result is required")
     maps = {name: {p.index: p for p in result.points} for name, result in results.items()}
-    valid = [
-        {
+    if len({tuple(sorted(points)) for points in maps.values()}) != 1:
+        raise ValueError("models have different evaluation windows")
+    for i in next(iter(maps.values())):
+        if len({points[i].actual for points in maps.values()}) != 1:
+            raise ValueError("models have different observations at a shared index")
+    valid = {
+        name: {
             idx
             for idx, p in points.items()
             if p.forecast.status is PredStatus.OK
             and p.forecast.point is not None
             and math.isfinite(p.forecast.point)
         }
-        for points in maps.values()
-    ]
-    common_indices = tuple(sorted(set.intersection(*valid)))
-    for i in common_indices:
-        if len({points[i].actual for points in maps.values()}) != 1:
-            raise ValueError("models have different observations at a shared index")
-    common = {}
-    for name, points in maps.items():
-        common[name] = compute_metrics(
-            [points[i].actual for i in common_indices],
-            [points[i].forecast.point for i in common_indices],
-        )
-    ranked = sorted((m.mae, name) for name, m in common.items() if m.mae is not None)
-    ranks = {name: None for name in results}
-    for rank, (_, name) in enumerate(ranked, 1):
-        ranks[name] = rank
+        for name, points in maps.items()
+    }
+    coverage = {
+        name: len(valid[name]) / len(points) if points else 0.0 for name, points in maps.items()
+    }
+    eligible = tuple(name for name in results if coverage[name] >= 0.5)
+    excluded = {name: coverage[name] for name in results if name not in eligible}
+    common_indices = tuple(sorted(set.intersection(*(valid[name] for name in results))))
+    comparable_indices = (
+        tuple(sorted(set.intersection(*(valid[name] for name in eligible)))) if eligible else ()
+    )
+
+    def scores(names, indices):
+        metrics = {
+            name: compute_metrics(
+                [maps[name][i].actual for i in indices],
+                [maps[name][i].forecast.point for i in indices],
+            )
+            for name in names
+        }
+        ranked = sorted((m.mae, name) for name, m in metrics.items() if m.mae is not None)
+        ranks = {name: None for name in results}
+        for rank, (_, name) in enumerate(ranked, 1):
+            ranks[name] = rank
+        return metrics, ranks
+
+    common, ranks = scores(results, common_indices)
+    comparable, comparable_ranks = scores(eligible, comparable_indices)
+    warning = "严格共同评分点不足 10 个，请参考可比共同点" if len(common_indices) < 10 else ""
+    if len(comparable_indices) < 10:
+        warning += "；可比共同评分点不足 10 个，排名不可靠"
     return CommonBoard(
         common_indices,
         {k: v.metrics for k, v in results.items()},
         common,
         ranks,
-        "共同评分点不足，排名不可靠" if len(common_indices) < 10 else "",
+        warning,
+        eligible,
+        excluded,
+        comparable_indices,
+        comparable,
+        comparable_ranks,
     )

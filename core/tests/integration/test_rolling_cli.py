@@ -18,6 +18,11 @@ def test_rolling_cli_and_exports(tmp_path):
         rows = list(csv.DictReader(f))
     assert len(rows) == 16 and {r["model"] for r in rows} == {"JM", "GO"}
     assert float(rows[0]["point"]) > 0
-    assert (tmp_path / "rolling_common.csv").exists()
+    for name in ("rolling_common.csv", "rolling_comparable.csv"):
+        with (tmp_path / name).open(encoding="utf-8-sig", newline="") as f:
+            scores = list(csv.DictReader(f))
+        assert scores and "n_boundary" in scores[0] and "rank" in scores[0]
+    with (tmp_path / "rolling_excluded.csv").open(encoding="utf-8-sig", newline="") as f:
+        assert csv.DictReader(f).fieldnames == ["model", "coverage", "reason"]
     assert (tmp_path / "rolling_forecasts.png").stat().st_size > 0
     assert (tmp_path / "rolling_absolute_errors.png").stat().st_size > 0

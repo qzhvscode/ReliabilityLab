@@ -230,6 +230,7 @@ def board_course(
                     p.forecast.status is PredStatus.NO_FINITE_MEDIAN for p in result.points
                 ),
                 n_negative=sum(p.forecast.reason == NEGATIVE for p in result.points),
+                n_boundary=sum("boundary_estimate" in p.forecast.reason for p in result.points),
                 fit_status=result.fit.status.value,
             )
         )
@@ -296,30 +297,79 @@ def board_rolling(
                 )
             )
     board = result.common
-    individual = [dict(model=name, **asdict(metric)) for name, metric in board.individual.items()]
+
+    def boundary_count(name, indices):
+        wanted = set(indices)
+        return sum(
+            p.index in wanted
+            and p.forecast.status.value == "ok"
+            and "boundary_estimate" in p.forecast.reason
+            for p in result.results[name].points
+        )
+
+    individual = [
+        dict(
+            model=name,
+            n_boundary=boundary_count(name, [p.index for p in result.results[name].points]),
+            **asdict(metric),
+        )
+        for name, metric in board.individual.items()
+    ]
     common = [
-        dict(model=name, rank=board.ranks[name], **asdict(metric))
+        dict(
+            model=name,
+            rank=board.ranks[name],
+            n_boundary=boundary_count(name, board.indices),
+            **asdict(metric),
+        )
         for name, metric in board.common.items()
+    ]
+    comparable = [
+        dict(
+            model=name,
+            rank=board.comparable_ranks[name],
+            n_boundary=boundary_count(name, board.comparable_indices),
+            **asdict(metric),
+        )
+        for name, metric in board.comparable.items()
+    ]
+    excluded = [
+        dict(model=name, coverage=coverage, reason="覆盖不足，未参与可比排名")
+        for name, coverage in board.excluded.items()
     ]
     for label, table in (
         ("逐点预测", rows),
         ("各自指标", individual),
-        ("共同评分点指标和排名（按 MAE 升序）", common),
+        ("严格共同点评分和排名（按 MAE 升序）", common),
+        ("可比共同点评分和排名（按 MAE 升序）", comparable),
+        ("覆盖不足的模型", excluded),
     ):
         typer.echo(label)
-        typer.echo(",".join(table[0]))
-        for row in table:
-            typer.echo(",".join(str(v) if v is not None else "" for v in row.values()))
-    typer.echo(f"共同评分点数: {len(board.indices)}；{board.warning}")
+        if table:
+            typer.echo(",".join(table[0]))
+            for row in table:
+                typer.echo(",".join(str(v) if v is not None else "" for v in row.values()))
+        else:
+            typer.echo("无")
+    typer.echo(
+        f"共同评分点数（严格）: {len(board.indices)}；"
+        f"可比共同点: {len(board.comparable_indices)}；{board.warning}"
+    )
     if out is not None:
         out.mkdir(parents=True, exist_ok=True)
-        for filename, table in (
-            ("rolling_predictions.csv", rows),
-            ("rolling_individual.csv", individual),
-            ("rolling_common.csv", common),
+        for filename, table, fields in (
+            ("rolling_predictions.csv", rows, None),
+            ("rolling_individual.csv", individual, None),
+            ("rolling_common.csv", common, None),
+            (
+                "rolling_comparable.csv",
+                comparable,
+                list(common[0]) if common else ["model", "rank", "n_boundary"],
+            ),
+            ("rolling_excluded.csv", excluded, ["model", "coverage", "reason"]),
         ):
             with (out / filename).open("w", encoding="utf-8-sig", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=list(table[0]))
+                writer = csv.DictWriter(f, fieldnames=list(table[0]) if table else fields)
                 writer.writeheader()
                 writer.writerows(table)
         for path in plot_rolling(result.results, out):

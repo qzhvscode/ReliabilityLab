@@ -81,7 +81,42 @@ class ISS(NHPP):
                 result, warnings=(*result.warnings, "β→0，ISS 退化为 GO（参数即 GO 的 MLE）")
             )
         self.fit_result = result
+        if self._prediction_ready():
+            self._n = data.n if isinstance(data, EventData) else int(data.counts.sum())
         return result
+
+    def _prediction_ready(self) -> bool:
+        """Allow the GO-equivalent closed-boundary estimate, but no other boundary."""
+        r = self.fit_result
+        return super()._prediction_ready() or bool(
+            r is not None
+            and r.status is FitStatus.AT_BOUNDARY
+            and r.params.get("beta", math.inf) <= 1e-6
+            and any("退化为 GO" in warning for warning in r.warnings)
+        )
+
+    def predict_next(self, history: EventData):
+        """Label valid predictions made with the GO-equivalent boundary estimate."""
+        forecast = super().predict_next(history)
+        if (
+            self._prediction_ready()
+            and self.fit_result.status is FitStatus.AT_BOUNDARY
+            and forecast.status.value == "ok"
+        ):
+            return replace(forecast, reason="boundary_estimate: β→0，等同 GO")
+        return forecast
+
+    def predict(self, steps: int):
+        """Label multi-step forecasts from the GO-equivalent boundary estimate."""
+        forecasts = super().predict(steps)
+        if self._prediction_ready() and self.fit_result.status is FitStatus.AT_BOUNDARY:
+            return [
+                replace(f, reason="boundary_estimate: β→0，等同 GO")
+                if f.status.value == "ok"
+                else f
+                for f in forecasts
+            ]
+        return forecasts
 
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
         """Event likelihood Σ ln λ(tᵢ) − m(T) (eq. 5.29) or grouped Poisson (eq. 5.30).

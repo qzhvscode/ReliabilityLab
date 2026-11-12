@@ -161,7 +161,16 @@ def test_experiment_records_raw_and_normalized_zeros(monkeypatch):
         def grid(self, factory, grid, initial, config):
             from types import SimpleNamespace
 
-            return SimpleNamespace(best={}, fitness=0.0, n_fit=9, n_validation=3)
+            return SimpleNamespace(
+                best={},
+                fitness=0.0,
+                n_fit=9,
+                n_validation=3,
+                n_zero_normalized=1,
+                zero_normalized_indices=(10,),
+                n_zero_raw=1,
+                zero_raw_indices=(11,),
+            )
 
         def split(self, length):
             return 9, 3
@@ -177,3 +186,71 @@ def test_experiment_records_raw_and_normalized_zeros(monkeypatch):
     record = result.tuning["BP"]
     assert (record["n_zero_raw"], record["zero_raw_indices"]) == (1, [11])
     assert (record["n_zero_normalised"], record["zero_normalised_indices"]) == (1, [10])
+
+
+def test_two_tier_board_coverage_and_boundary_count():
+    data = from_intervals(range(1, 13), unit="days")
+    good = run_rolling(Spy, data, RollingSpec(5), default_fit_config())
+    sparse = replace(
+        good,
+        points=tuple(
+            p
+            if j < 3
+            else replace(p, forecast=replace(p.forecast, status=PredStatus.FAILED, point=None))
+            for j, p in enumerate(good.points)
+        ),
+    )
+    board = compare_rolling({"good": good, "sparse": sparse})
+    assert board.indices == (6, 7, 8)
+    assert board.eligible == ("good",) and board.excluded == {"sparse": 3 / 7}
+    assert board.comparable_indices == tuple(range(6, 13))
+    assert board.comparable_ranks["good"] == 1 and board.comparable_ranks["sparse"] is None
+    # Exactly 50% is included; zero eligible models gives empty comparisons.
+    half_good = replace(good, points=good.points[:6])
+    half_sparse = replace(
+        half_good,
+        points=tuple(
+            p
+            if j < 3
+            else replace(p, forecast=replace(p.forecast, status=PredStatus.FAILED, point=None))
+            for j, p in enumerate(half_good.points)
+        ),
+    )
+    assert "half" in compare_rolling({"half": half_sparse}).eligible
+    all_bad = replace(
+        half_sparse,
+        points=tuple(
+            replace(p, forecast=replace(p.forecast, status=PredStatus.FAILED, point=None))
+            for p in half_sparse.points
+        ),
+    )
+    assert compare_rolling({"bad": all_bad}).comparable_indices == ()
+
+
+def test_iss_boundary_prediction_and_jm_boundary():
+    from reliabilitylab.models.go import GO
+    from reliabilitylab.models.iss import ISS
+
+    data = load_dataset("sys1")
+    history = from_failure_times(data.times[:100], unit=data.unit)
+    cfg = default_fit_config()
+    iss, go = ISS(), GO()
+    boundary = iss.fit(history, cfg)
+    fitted_go = go.fit(history, cfg)
+    assert boundary.status is FitStatus.AT_BOUNDARY and fitted_go.status is FitStatus.OK
+    forecast = iss.predict_next(history)
+    assert forecast.status is PredStatus.OK and "boundary_estimate" in forecast.reason
+    assert forecast.point == pytest.approx(go.predict_next(history).point, rel=1e-6)
+    assert iss.predict(1)[0].index == 101
+    valid_result = iss.fit_result
+    iss.fit_result = replace(valid_result, warnings=())
+    assert iss.predict_next(history).status is PredStatus.NOT_FITTED
+    iss.fit_result = replace(valid_result, params={**valid_result.params, "beta": 0.1})
+    assert iss.predict_next(history).status is PredStatus.NOT_FITTED
+    result = run_rolling(ISS, data, RollingSpec(100, end=101), cfg)
+    assert result.points[0].forecast.status is PredStatus.OK
+    assert "boundary_estimate" in result.points[0].forecast.reason
+    jm = JM()
+    jm.fit(history, cfg)
+    jm.fit_result = replace(jm.fit_result, status=FitStatus.AT_BOUNDARY)
+    assert jm.predict_next(history).status is PredStatus.NOT_FITTED
