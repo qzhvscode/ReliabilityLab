@@ -212,9 +212,11 @@ def test_abnormal_only_accepted_at_stationary_point(
     import reliabilitylab.solvers.mle as module
 
     def pretend_minimize(*args, **kwargs):
+        # For f(x)=(x-1)^2, x=1+gradient/2 has exactly this gradient.
+        point = 1.0 + gradient / 2
         return OptimizeResult(
-            x=np.array([1.0]),
-            fun=0.0,
+            x=np.array([point]),
+            fun=(point - 1.0) ** 2,
             jac=np.array([gradient]),
             nit=1,
             success=success,
@@ -228,6 +230,14 @@ def test_abnormal_only_accepted_at_stationary_point(
     result = MLESolver(n_starts=1).solve(problem)
     assert result.converged is expected
     assert ("accepted as stationary" in result.message) is (expected and not success)
+    if not expected:
+
+        class ProblemModel(Dummy):
+            def estimation_problem(self, data):
+                return problem
+
+        fit = ProblemModel().fit(from_intervals([1], unit="h"), FitConfig(MLESolver(n_starts=1)))
+        assert fit.status is FitStatus.NOT_CONVERGED
 
 
 @pytest.mark.parametrize(("n", "expected"), [(102, 109.61), (119, 131.09)])
