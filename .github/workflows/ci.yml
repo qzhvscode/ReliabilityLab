@@ -23,7 +23,17 @@ jobs:
           cache-dependency-path: core/pyproject.toml
 
       - name: 安装中文字体
-        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+        # Ubuntu 软件源偶发 DNS 解析失败（2026-11-11 曾导致 4 个 PR 的 CI 未进入测试），失败时重试 3 次
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && \
+               sudo apt-get install -y -o Acquire::Retries=3 fonts-noto-cjk; then
+              exit 0
+            fi
+            echo "第 ${attempt} 次安装失败，30 秒后重试"
+            sleep 30
+          done
+          exit 1
 
       - name: 安装依赖
         run: pip install -e "core[dev,data]"
