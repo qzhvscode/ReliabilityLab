@@ -86,8 +86,8 @@ class ISS(NHPP):
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
         """Event likelihood Σ ln λ(tᵢ) − m(T) (eq. 5.29) or grouped Poisson (eq. 5.30).
 
-        Given (b, β), the MLE of a is closed form: a = n / F(T), with T the observation
-        end (event data, censoring included) or the last bin edge (grouped data).
+        Given (b, β), a = n / F(T) for event data (including censoring), and
+        a = n / [F(e_K) − F(e_0)] for counts observed only between grouped edges.
         """
         if isinstance(data, EventData):
             n = data.n
@@ -120,9 +120,16 @@ class ISS(NHPP):
                     value = float(np.sum(mass - counts * np.log(mass) + gammaln(counts + 1)))
             return value if math.isfinite(value) else math.inf
 
+        def observed_mass(b: float, beta: float) -> float:
+            """Normalised expected count over the observed window."""
+            start = (
+                float(_shape(float(edges[0]), b, beta)) if isinstance(data, GroupedData) else 0.0
+            )
+            return float(_shape(T, b, beta)) - start
+
         def profiled(z: np.ndarray) -> float:
             b, beta = np.exp(z)
-            f_end = float(_shape(T, b, beta))
+            f_end = observed_mass(b, beta)
             if not f_end > 0:
                 return math.inf
             return nll(np.array([n / f_end, b, beta]))
@@ -148,7 +155,7 @@ class ISS(NHPP):
                     FitStatus.NOT_IDENTIFIABLE, "β→∞：失效仍在加速，拐点尚未出现，参数不可辨识"
                 )
             beta = max(float(beta), BETA_MIN)
-            a = n / float(_shape(T, b, beta))
+            a = n / observed_mass(b, beta)
             if a > 1e3 * n:
                 raise EstimationIssue(
                     FitStatus.NOT_IDENTIFIABLE, "a→∞：观测期内远未饱和，总故障数不可辨识"
