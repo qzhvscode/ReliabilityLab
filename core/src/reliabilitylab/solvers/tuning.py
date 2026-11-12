@@ -3,6 +3,7 @@ search belongs to the algorithm layer and wraps ``model.fit``)."""
 
 import itertools
 import math
+import warnings
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -20,12 +21,29 @@ ModelFactory = Callable[..., DataDrivenModel]
 def textbook_fitness(actual: np.ndarray, predicted: np.ndarray, lo: float, hi: float) -> float:
     """Mean relative error on values normalised to [0.1, 0.9] (textbook eqs. 6.54–6.55).
 
-    ``lo``/``hi`` come from the fitting part only. Points whose normalised actual value is
-    zero have no relative error and are dropped (ADR-004); NaN if none remain.
+    ``lo``/``hi`` come from the fitting part only. Raw-zero observations and
+    normalised-zero denominators are excluded with a warning; NaN if none remain.
+    Their indices are reported separately, including any overlap.
     """
-    a = 0.8 * (np.asarray(actual, float) - lo) / (hi - lo) + 0.1
+    values = np.asarray(actual, dtype=float)
+    zeros = np.flatnonzero(0.8 * (values - lo) / (hi - lo) + 0.1 == 0)
+    raw_zeros = np.flatnonzero(values == 0)
+    if len(zeros) or len(raw_zeros):
+        warnings.warn(
+            f"excluded normalized-zero indices {zeros.tolist()}; "
+            f"raw-zero indices {raw_zeros.tolist()}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return _textbook_fitness(actual, predicted, lo, hi)
+
+
+def _textbook_fitness(actual: np.ndarray, predicted: np.ndarray, lo: float, hi: float) -> float:
+    """Compute textbook error on points excluding both categories of zero."""
+    values = np.asarray(actual, float)
+    a = 0.8 * (values - lo) / (hi - lo) + 0.1
     p = 0.8 * (np.asarray(predicted, float) - lo) / (hi - lo) + 0.1
-    keep = a != 0
+    keep = (a != 0) & (values != 0)
     if not np.any(keep):
         return math.nan
     return float(np.mean(np.abs((p[keep] - a[keep]) / a[keep])))
@@ -51,6 +69,10 @@ class TuningResult:
     n_validation: int
     history: tuple[float, ...] = ()
     """Best fitness per PSO iteration (empty for grid search)."""
+    n_zero_normalized: int = 0
+    zero_normalized_indices: tuple[int, ...] = ()
+    n_zero_raw: int = 0
+    zero_raw_indices: tuple[int, ...] = ()
 
 
 class TimeSeriesTuner:
@@ -74,8 +96,15 @@ class TimeSeriesTuner:
             raise ValueError("training series too short to hold out a validation tail")
         return n - m, m
 
-    def score(self, model: DataDrivenModel, series: np.ndarray, config: FitConfig) -> float:
-        """Fitness of one model instance on the validation tail; inf if it cannot predict."""
+    def score(
+        self,
+        model: DataDrivenModel,
+        series: np.ndarray,
+        config: FitConfig,
+        *,
+        warn_exclusions: bool = True,
+    ) -> float:
+        """Validation fitness; direct callers are warned when denominators are excluded."""
         n_fit, m = self.split(len(series))
         fit_part = series[:n_fit]
         result = model.fit(from_intervals(fit_part, unit="validation"), config)
@@ -90,7 +119,8 @@ class TimeSeriesTuner:
         lo, hi = float(fit_part.min()), float(fit_part.max())
         if hi == lo:
             return math.inf
-        value = textbook_fitness(series[n_fit:], np.array(preds), lo, hi)
+        metric = textbook_fitness if warn_exclusions else _textbook_fitness
+        value = metric(series[n_fit:], np.array(preds), lo, hi)
         return value if math.isfinite(value) else math.inf
 
     def grid(
@@ -106,9 +136,9 @@ class TimeSeriesTuner:
         trials = []
         for values in itertools.product(*(list(grid[k]) for k in names)):
             params = dict(zip(names, values, strict=True))
-            fitness = self.score(factory(**params), series, config)
+            fitness = self.score(factory(**params), series, config, warn_exclusions=False)
             trials.append(Trial(params, fitness, "ok" if math.isfinite(fitness) else "failed"))
-        return self._result(trials, len(series))
+        return self._result(trials, series)
 
     def swarm(
         self,
@@ -132,25 +162,70 @@ class TimeSeriesTuner:
 
         def objective(z: np.ndarray) -> float:
             params = to_params(z)
-            fitness = self.score(factory(**params), series, config)
+            fitness = self.score(factory(**params), series, config, warn_exclusions=False)
             trials.append(Trial(params, fitness, "ok" if math.isfinite(fitness) else "failed"))
             return fitness
 
         result = swarm.minimize(objective, bounds)
-        if not math.isfinite(result.fun):
-            raise ValueError("no particle produced a finite validation fitness")
         n_fit, m = self.split(len(series))
+        if not math.isfinite(result.fun):
+            normalized, raw = self._zero_indices(series, n_fit)
+            raise ValueError(
+                f"no particle produced a finite validation fitness; "
+                f"normalized-zero indices={normalized}, raw-zero indices={raw}"
+            )
+        normalized, raw = self._zero_indices(series, n_fit)
         return TuningResult(
-            to_params(result.x), result.fun, tuple(trials), n_fit, m, result.history
+            to_params(result.x),
+            result.fun,
+            tuple(trials),
+            n_fit,
+            m,
+            result.history,
+            len(normalized),
+            normalized,
+            len(raw),
+            raw,
         )
 
-    def _result(self, trials: list[Trial], n: int) -> TuningResult:
+    @staticmethod
+    def _zero_indices(series: np.ndarray, n_fit: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """One-based indices in the original training sequence for each zero category."""
+        lo, hi = float(series[:n_fit].min()), float(series[:n_fit].max())
+        values = series[n_fit:]
+        raw = tuple(int(i + n_fit + 1) for i in np.flatnonzero(values == 0))
+        normalized = (
+            tuple(
+                int(i + n_fit + 1)
+                for i in np.flatnonzero(0.8 * (values - lo) / (hi - lo) + 0.1 == 0)
+            )
+            if hi != lo
+            else ()
+        )
+        return normalized, raw
+
+    def _result(self, trials: list[Trial], series: np.ndarray) -> TuningResult:
         finite = [t for t in trials if math.isfinite(t.fitness)]
+        n_fit, m = self.split(len(series))
         if not finite:
-            raise ValueError("no candidate produced a finite validation fitness")
+            normalized, raw = self._zero_indices(series, n_fit)
+            raise ValueError(
+                f"no candidate produced a finite validation fitness; "
+                f"normalized-zero indices={normalized}, raw-zero indices={raw}"
+            )
         best = min(finite, key=lambda t: t.fitness)
-        n_fit, m = self.split(n)
-        return TuningResult(dict(best.params), best.fitness, tuple(trials), n_fit, m)
+        normalized, raw = self._zero_indices(series, n_fit)
+        return TuningResult(
+            dict(best.params),
+            best.fitness,
+            tuple(trials),
+            n_fit,
+            m,
+            n_zero_normalized=len(normalized),
+            zero_normalized_indices=normalized,
+            n_zero_raw=len(raw),
+            zero_raw_indices=raw,
+        )
 
 
 BP_GRID = {"d": (3, 4, 5, 6, 8), "hidden": (5, 10, 20)}

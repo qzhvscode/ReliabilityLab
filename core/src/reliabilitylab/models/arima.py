@@ -162,7 +162,7 @@ class ARIMA(DataDrivenModel):
         """Multi-step forecast from the training series (statsmodels ``forecast``)."""
         if steps < 0:
             raise ValueError("steps must be nonnegative")
-        if not self._ready():
+        if not self._ready() or steps == 0:
             return super().predict(steps)
         values = self._results.forecast(steps)
         n = len(self._train_series)

@@ -95,7 +95,8 @@ def test_b5_insufficient_samples_fail():
 def test_textbook_fitness_formula():
     # 训练段 lo = 0、hi = 10：t′ = 0.08t + 0.1；实测 5 → 0.5，预测 6 → 0.58，相对误差 0.16
     assert textbook_fitness(np.array([5.0]), np.array([6.0]), 0.0, 10.0) == pytest.approx(0.16)
-    assert math.isnan(textbook_fitness(np.array([-1.25]), np.array([1.0]), 0.0, 10.0))
+    with pytest.warns(RuntimeWarning, match="normalized-zero indices"):
+        assert math.isnan(textbook_fitness(np.array([-1.25]), np.array([1.0]), 0.0, 10.0))
 
 
 @pytest.mark.parametrize("name,n_train", [("sys1", 100), ("sys3", 25)])
@@ -105,3 +106,34 @@ def test_b6_real_data_runs(name, n_train):
         from_failure_times(data.times[:n_train], unit=data.unit), default_fit_config()
     )
     assert result.status in (FitStatus.OK, FitStatus.NOT_CONVERGED)
+
+
+def test_tuning_records_raw_and_normalized_zero_separately():
+    # lo=20, hi=100: original 10 maps to 0, original 0 maps to -0.1.
+    train = from_intervals([20, 100, 40, 60, 50, 30, 40, 50, 60, 10, 0, 50], unit="h")
+    result = TimeSeriesTuner().grid(
+        lambda **p: Spy(**p), {"lag": (1,)}, train, default_fit_config()
+    )
+    assert result.n_fit == 9 and result.n_validation == 3
+    assert (result.n_zero_normalized, result.zero_normalized_indices) == (1, (10,))
+    assert (result.n_zero_raw, result.zero_raw_indices) == (1, (11,))
+    assert math.isfinite(result.fitness)
+
+
+def test_tuning_all_zero_denominators_reports_indices():
+    train = from_intervals([20, 100, 40, 60, 50, 30, 40, 50, 60, 10, 10, 10], unit="h")
+    with pytest.raises(ValueError, match=r"normalized-zero indices=\(10, 11, 12\)"):
+        TimeSeriesTuner().grid(lambda **p: Spy(**p), {"lag": (1,)}, train, default_fit_config())
+
+
+def test_fitness_excludes_both_zero_categories_and_overlap():
+    # lo=20, hi=100: 10 maps to zero; raw zero maps to -0.1.
+    with pytest.warns(RuntimeWarning, match="raw-zero"):
+        value = textbook_fitness(
+            np.array([10.0, 0.0, 50.0]), np.array([99.0, 99.0, 50.0]), 20.0, 100.0
+        )
+    assert value == 0.0
+    # lo=10, hi=90: raw zero also maps to zero; exclude once.
+    with pytest.warns(RuntimeWarning, match="raw-zero"):
+        value = textbook_fitness(np.array([0.0, 50.0]), np.array([100.0, 50.0]), 10.0, 90.0)
+    assert value == 0.0

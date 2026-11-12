@@ -139,10 +139,16 @@ class DataDrivenModel(ReliabilityModel):
         if not self._ready():
             return IntervalForecast(index, None, None, PredStatus.NOT_FITTED, "regression_point")
         try:
-            value = self._one_step(np.asarray(history.intervals, dtype=float))
-        except InsufficientHistory as exc:
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                value = self._one_step(np.asarray(history.intervals, dtype=float))
+        except Exception as exc:
             return IntervalForecast(
-                index, None, None, PredStatus.FAILED, "regression_point", str(exc)
+                index,
+                None,
+                None,
+                PredStatus.FAILED,
+                "regression_point",
+                f"{type(exc).__name__}: {exc}",
             )
         return self._forecast(index, value, "regression_point")
 
@@ -159,7 +165,33 @@ class DataDrivenModel(ReliabilityModel):
         series = list(self._train_series)
         out = []
         for k in range(1, steps + 1):
-            value = self._one_step(np.asarray(series))
-            out.append(self._forecast(len(self._train_series) + k, value, "recursive_point"))
+            index = len(self._train_series) + k
+            try:
+                with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                    value = self._one_step(np.asarray(series))
+                forecast = self._forecast(index, value, "recursive_point")
+            except Exception as exc:
+                forecast = IntervalForecast(
+                    index,
+                    None,
+                    None,
+                    PredStatus.FAILED,
+                    "recursive_point",
+                    f"{type(exc).__name__}: {exc}",
+                )
+            out.append(forecast)
+            if forecast.status is not PredStatus.OK:
+                out.extend(
+                    IntervalForecast(
+                        index + offset,
+                        None,
+                        None,
+                        PredStatus.FAILED,
+                        "recursive_point",
+                        "previous recursive prediction failed",
+                    )
+                    for offset in range(1, steps - k + 1)
+                )
+                break
             series.append(value)
         return out

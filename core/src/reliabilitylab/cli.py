@@ -107,13 +107,23 @@ def fit_command(
 def _models():
     from reliabilitylab.models.arima import ARIMA
     from reliabilitylab.models.bp import BP
+    from reliabilitylab.models.gm11 import GM11
     from reliabilitylab.models.go import GO
     from reliabilitylab.models.iss import ISS
     from reliabilitylab.models.jm import JM
     from reliabilitylab.models.mo import MO
     from reliabilitylab.models.svr import SVR
 
-    return {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP, "svr": SVR}
+    return {
+        "jm": JM,
+        "go": GO,
+        "mo": MO,
+        "iss": ISS,
+        "arima": ARIMA,
+        "bp": BP,
+        "svr": SVR,
+        "gm11": GM11,
+    }
 
 
 def _grids():
@@ -131,7 +141,7 @@ app.add_typer(board_app, name="board")
 def board_textbook() -> None:
     """Reproduce textbook JM in-sample values, with leakage clearly marked."""
     from reliabilitylab.solvers import default_fit_config
-    from reliabilitylab.validation.textbook import replicate_table_6_4
+    from reliabilitylab.validation.textbook import replicate_table_6_3_6_4_gm, replicate_table_6_4
 
     result = replicate_table_6_4(default_fit_config())
     typer.echo(f"leakage={result.leakage} | {result.note}")
@@ -141,6 +151,18 @@ def board_textbook() -> None:
     ):
         typer.echo(f"{i},{value:.6f},{reference:.2f},{value - reference:+.6f}")
     typer.echo(f"AE (27–30, 教材四舍五入值)={result.ae:.6f}")
+    for m, reference in (
+        (7, (67.569140, 61.180073, 63.029223, 14.200139, 20.602674)),
+        (9, (67.132947, 69.624421, 63.030928, 28.706099, 10.699666)),
+    ):
+        gm = replicate_table_6_3_6_4_gm(m)
+        typer.echo(f"GM11 m={m} convention={gm.convention} {gm.note}")
+        typer.echo(f"alpha={gm.alphas} mean={gm.mean_alpha:.6f} grade={gm.grade}")
+        typer.echo("index,computed,textbook,difference,actual_based")
+        for i, (x, y, z) in enumerate(
+            zip(gm.textbook_intervals, reference, gm.actual_based_intervals, strict=True), 27
+        ):
+            typer.echo(f"{i},{x:.6f},{y:.6f},{x - y:+.6f},{z:.6f}")
 
 
 @board_app.command("course")

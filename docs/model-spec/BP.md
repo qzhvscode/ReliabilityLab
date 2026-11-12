@@ -114,3 +114,7 @@ MLP(d → k tanh → 1 linear) 用 L-BFGS 拟合，种子 s
 - Rumelhart, D. E., Hinton, G. E., & Williams, R. J. (1986). Learning representations by back-propagating errors. *Nature*, 323, 533–536.
 - Liu, D. C., & Nocedal, J. (1989). On the limited memory BFGS method for large scale optimization. *Mathematical Programming*, 45, 503–528.
 - Karunanithi, N., Whitley, D., & Malaiya, Y. K. (1992). Prediction of software reliability using connectionist models. *IEEE Transactions on Software Engineering*, 18(7), 563–574.
+
+### 适应度中两类零值的记录
+
+训练段划分后，`TuningResult` 分别记录验证尾段中原始零间隔和归一化后分母为零的数量及在训练序列中的一基位置。原始值为零或归一化后分母为零的点均从式 6.55 的适应度中剔除；两类索引可以重叠，重叠点只剔除一次。原始零间隔未必映射为零，归一化后为零的实测值也未必是原始零间隔。若全部候选适应度不可计算，错误信息中列出两类零值位置。
