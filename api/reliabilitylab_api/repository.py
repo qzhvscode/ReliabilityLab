@@ -1,0 +1,308 @@
+"""Transactional import and persistence of auditable experiment results.
+
+Functions flush but never commit: callers own transaction boundaries and rollback.
+"""
+
+import math
+from dataclasses import asdict
+from datetime import UTC, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import yaml
+from reliabilitylab.data.contracts import EventData
+from reliabilitylab.data.registry import DEFAULT_ROOT, list_datasets, load_dataset
+from reliabilitylab.experiment import ExperimentResult
+from reliabilitylab.models.base import PredStatus
+from reliabilitylab.validation.rolling import RollingResult
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from reliabilitylab_api.models import (
+    Dataset,
+    Experiment,
+    Metric,
+    ModelRun,
+    Observation,
+    Prediction,
+)
+
+
+def _clean(value: Any) -> Any:
+    """Convert dataclass payload values to strict JSON, mapping nonfinite numbers to null."""
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, np.generic):
+        return _clean(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(k): _clean(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean(v) for v in value]
+    return value
+
+
+def _number(value: float | None) -> float | None:
+    return float(value) if value is not None and math.isfinite(value) else None
+
+
+def _utc_naive(value: datetime) -> datetime:
+    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
+
+
+def import_datasets(session: Session, root: str | Path | None = None) -> int:
+    """Import registry datasets idempotently, updating records when SHA-256 changes.
+
+    Existing experiment observations are not deleted unless the dataset bytes change;
+    the operation is atomic when enclosed in a caller-managed transaction.
+    """
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    for name in list_datasets(base):
+        data = load_dataset(name, base)  # also validates SHA and metadata
+        info = yaml.safe_load(
+            (base / name / "metadata.yaml").read_text(encoding="utf-8")
+        )
+        dataset = session.scalar(select(Dataset).where(Dataset.name == name))
+        if dataset is not None and dataset.sha256 == info["sha256"]:
+            continue
+        if dataset is None:
+            dataset = Dataset(name=name)
+            session.add(dataset)
+        else:
+            session.execute(
+                delete(Observation).where(Observation.dataset_id == dataset.id)
+            )
+        dataset.data_kind = info["data_kind"]
+        dataset.unit = info["unit"]
+        dataset.n_failures = info["n_failures"]
+        dataset.censor_time = info.get("censor_time")
+        dataset.source = info["source_url"]
+        dataset.license = info["license"]
+        dataset.sha256 = info["sha256"]
+        dataset.notes = info.get("notes", "")
+        dataset.imported_at = datetime.now(UTC).replace(tzinfo=None)
+        session.flush()
+        if isinstance(data, EventData):
+            for i, (end, interval) in enumerate(
+                zip(data.times, data.intervals, strict=True), 1
+            ):
+                session.add(
+                    Observation(
+                        dataset_id=dataset.id,
+                        idx=i,
+                        t_start=float(end - interval),
+                        t_end=float(end),
+                        value=float(interval),
+                        count=None,
+                    )
+                )
+        else:
+            for i, count in enumerate(data.counts, 1):
+                session.add(
+                    Observation(
+                        dataset_id=dataset.id,
+                        idx=i,
+                        t_start=float(data.edges[i - 1]),
+                        t_end=float(data.edges[i]),
+                        value=None,
+                        count=int(count),
+                    )
+                )
+    session.flush()
+    return len(list_datasets(base))
+
+
+def _metric_rows(run: ModelRun, scope: str, metric: Any) -> None:
+    for name in ("mae", "ae", "mspe", "rmse", "r2"):
+        run.metrics.append(
+            Metric(
+                scope=scope,
+                name=name,
+                value=_number(getattr(metric, name)),
+                n_used=metric.n_used,
+                n_total=metric.n_total,
+                n_missing_pred=metric.n_missing_pred,
+                n_ae_undefined=metric.n_ae_undefined,
+            )
+        )
+
+
+def save_experiment(session: Session, result: ExperimentResult) -> int:
+    """Persist one ExperimentResult; dataset must already be imported; return ID."""
+    dataset = session.scalar(select(Dataset).where(Dataset.name == result.spec.dataset))
+    if dataset is None:
+        raise ValueError(f"dataset not imported: {result.spec.dataset}")
+    common = result.common
+    common_meta = (
+        None
+        if common is None
+        else _clean(
+            {
+                "indices": common.indices,
+                "ranks": common.ranks,
+                "warning": common.warning,
+                "eligible": common.eligible,
+                "excluded": common.excluded,
+                "comparable_indices": common.comparable_indices,
+                "comparable_ranks": common.comparable_ranks,
+            }
+        )
+    )
+    all_predictions_valid = all(
+        p.forecast.status is PredStatus.OK
+        and p.forecast.point is not None
+        and math.isfinite(p.forecast.point)
+        for run in result.results.values()
+        for p in run.points
+    )
+    exp = Experiment(
+        dataset_id=dataset.id,
+        mode=result.spec.mode,
+        dataset_sha256=dataset.sha256,
+        spec_json=_clean(asdict(result.spec)),
+        common_json=common_meta,
+        seed=result.spec.seed,
+        git_commit=result.git_commit,
+        started_at=_utc_naive(result.started_at),
+        finished_at=_utc_naive(result.finished_at),
+        status="ok" if all_predictions_valid else "partial_failure",
+    )
+    session.add(exp)
+    for name, model in result.results.items():
+        fit = model.fit
+        if fit is None:
+            raise ValueError(f"missing fit result: {name}")
+        nonfinite = {
+            key: repr(getattr(fit, key))
+            for key in ("log_lik", "aic", "elapsed_s")
+            if not math.isfinite(getattr(fit, key))
+        }
+        run = ModelRun(
+            model=name,
+            status=fit.status.value,
+            params_json=_clean(fit.params),
+            std_err_json=_clean(fit.std_err),
+            log_lik=_number(fit.log_lik),
+            aic=_number(fit.aic),
+            nonfinite_json=nonfinite,
+            warnings_json=list(fit.warnings),
+            elapsed_s=_number(fit.elapsed_s),
+            solver=fit.solver,
+            n_obs=fit.n_obs,
+            tuning_json=_clean(result.tuning.get(name, {})),
+        )
+        exp.runs.append(run)
+        for p in model.points:
+            f = p.forecast
+            invalid = [
+                k
+                for k in ("point", "median", "mean")
+                if getattr(f, k) is not None and not math.isfinite(getattr(f, k))
+            ]
+            reason = f.reason + (
+                ("; " if f.reason else "") + "nonfinite: " + ", ".join(invalid)
+                if invalid
+                else ""
+            )
+            run.predictions.append(
+                Prediction(
+                    idx=p.index,
+                    actual=p.actual,
+                    point=_number(f.point),
+                    median=_number(f.median),
+                    mean=_number(f.mean),
+                    status=f.status.value,
+                    basis=f.basis,
+                    reason=reason,
+                    refitted=p.refitted if isinstance(model, RollingResult) else None,
+                    fit_json=(
+                        _clean(asdict(p.fit))
+                        if isinstance(model, RollingResult) and p.fit is not None
+                        else None
+                    ),
+                    fit_status=p.fit_status.value
+                    if isinstance(model, RollingResult)
+                    else None,
+                )
+            )
+        _metric_rows(run, "all", model.metrics)
+        if common is not None and name in common.common:
+            _metric_rows(run, "common", common.common[name])
+        if common is not None and name in common.comparable:
+            _metric_rows(run, "comparable", common.comparable[name])
+    session.flush()
+    return exp.id
+
+
+def load_experiment(session: Session, experiment_id: int) -> dict[str, Any]:
+    """Load a persisted experiment into a detached mapping.
+
+    Numeric likelihood fields recorded as NaN or infinities are restored from the
+    explicit markers; undefined metric and prediction values remain None.
+    """
+    exp = session.get(Experiment, experiment_id)
+    if exp is None:
+        raise LookupError(f"unknown experiment: {experiment_id}")
+    dataset = session.get(Dataset, exp.dataset_id)
+    runs = {}
+    for run in sorted(exp.runs, key=lambda item: item.id):
+        metrics = {}
+        for metric in run.metrics:
+            metrics.setdefault(metric.scope, {})[metric.name] = {
+                "value": metric.value,
+                "n_used": metric.n_used,
+                "n_total": metric.n_total,
+                "n_missing_pred": metric.n_missing_pred,
+                "n_ae_undefined": metric.n_ae_undefined,
+            }
+
+        def restore(key, run=run):
+            marker = run.nonfinite_json.get(key)
+            return float(marker) if marker else getattr(run, key)
+
+        runs[run.model] = {
+            "status": run.status,
+            "params": run.params_json,
+            "std_err": run.std_err_json,
+            "log_lik": restore("log_lik"),
+            "aic": restore("aic"),
+            "elapsed_s": restore("elapsed_s"),
+            "warnings": run.warnings_json,
+            "solver": run.solver,
+            "n_obs": run.n_obs,
+            "tuning": run.tuning_json,
+            "metrics": metrics,
+            "predictions": [
+                {
+                    "index": p.idx,
+                    "actual": p.actual,
+                    "point": p.point,
+                    "median": p.median,
+                    "mean": p.mean,
+                    "status": p.status,
+                    "basis": p.basis,
+                    "reason": p.reason,
+                    "refitted": p.refitted,
+                    "fit_status": p.fit_status,
+                    "fit": p.fit_json,
+                }
+                for p in sorted(run.predictions, key=lambda x: x.idx)
+            ],
+        }
+    return {
+        "id": exp.id,
+        "dataset": dataset.name,
+        "dataset_sha256": exp.dataset_sha256,
+        "mode": exp.mode,
+        "spec": exp.spec_json,
+        "seed": exp.seed,
+        "git_commit": exp.git_commit,
+        "started_at": exp.started_at.replace(tzinfo=UTC),
+        "finished_at": exp.finished_at.replace(tzinfo=UTC),
+        "status": exp.status,
+        "common": exp.common_json,
+        "runs": runs,
+    }

@@ -1,0 +1,143 @@
+"""Migration and data/experiment round-trip tests for SQLite and optional MySQL."""
+
+import math
+import os
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from reliabilitylab.experiment import ExperimentSpec, run_experiment
+from reliabilitylab_api.models import Dataset, Observation
+from reliabilitylab_api.repository import (
+    import_datasets,
+    load_experiment,
+    save_experiment,
+)
+from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy.orm import Session
+
+API_ROOT = Path(__file__).resolve().parents[1]
+
+
+def migrate(connection, direction):
+    config = Config(str(API_ROOT / "alembic.ini"))
+    config.attributes["connection"] = connection
+    (command.upgrade if direction == "up" else command.downgrade)(
+        config, "head" if direction == "up" else "base"
+    )
+
+
+def test_migration_upgrade_and_downgrade():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        migrate(connection, "up")
+        assert {
+            "datasets",
+            "observations",
+            "experiments",
+            "model_runs",
+            "predictions",
+            "metrics",
+        } <= set(inspect(connection).get_table_names())
+        migrate(connection, "down")
+        assert not (
+            {
+                "datasets",
+                "observations",
+                "experiments",
+                "model_runs",
+                "predictions",
+                "metrics",
+            }
+            & set(inspect(connection).get_table_names())
+        )
+
+
+def exercise_roundtrip(engine):
+    with engine.begin() as connection:
+        migrate(connection, "up")
+    with Session(engine) as session, session.begin():
+        n = import_datasets(session)
+        count = session.scalar(select(func.count()).select_from(Observation))
+        assert import_datasets(session) == n
+        assert session.scalar(select(func.count()).select_from(Observation)) == count
+        sys1 = session.scalar(select(Dataset).where(Dataset.name == "sys1"))
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(Observation)
+                .where(Observation.dataset_id == sys1.id)
+            )
+            == 136
+        )
+        result = run_experiment(
+            ExperimentSpec("ntds", ("jm", "go", "mo"), "holdout", n_train=26, n_test=5)
+        )
+        saved = save_experiment(session, result)
+        restored = load_experiment(session, saved)
+        for name, model in result.results.items():
+            assert restored["runs"][name]["status"] == model.fit.status.value
+            for metric in ("mae", "ae", "mspe", "rmse", "r2"):
+                expected = getattr(model.metrics, metric)
+                actual = restored["runs"][name]["metrics"]["all"][metric]["value"]
+                if expected is None:
+                    assert actual is None
+                else:
+                    assert actual == pytest.approx(expected)
+            assert len(restored["runs"][name]["predictions"]) == 5
+        # Data-driven fit contains NaN likelihood/AIC: SQL NULL plus explicit marker, then NaN.
+        result = run_experiment(
+            ExperimentSpec("ntds", ("gm11",), "holdout", n_train=26, n_test=5)
+        )
+        saved = save_experiment(session, result)
+        raw = session.execute(
+            text("SELECT log_lik, aic FROM model_runs WHERE experiment_id=:id"),
+            {"id": saved},
+        ).one()
+        assert raw == (None, None)
+        restored = load_experiment(session, saved)
+        assert math.isnan(restored["runs"]["GM11"]["log_lik"])
+        assert math.isnan(restored["runs"]["GM11"]["aic"])
+        assert (
+            restored["runs"]["GM11"]["status"]
+            == result.results["GM11"].fit.status.value
+        )
+        from reliabilitylab.validation.rolling import RollingSpec
+
+        rolling = run_experiment(
+            ExperimentSpec(
+                "ntds", ("jm", "go"), "rolling", rolling=RollingSpec(26, end=28)
+            )
+        )
+        saved = save_experiment(session, rolling)
+        restored = load_experiment(session, saved)
+        assert restored["common"]["indices"] == list(rolling.common.indices)
+        for name in rolling.results:
+            assert {"all", "common", "comparable"} <= set(
+                restored["runs"][name]["metrics"]
+            )
+            assert restored["runs"][name]["predictions"][0]["fit"] is not None
+        with pytest.raises(LookupError):
+            load_experiment(session, -1)
+    with engine.begin() as connection:
+        migrate(connection, "down")
+
+
+def test_sqlite_repository():
+    exercise_roundtrip(create_engine("sqlite://"))
+
+
+@pytest.mark.slow
+def test_mysql_repository():
+    url = os.getenv("RLAB_MYSQL_URL")
+    if not url:
+        pytest.skip("RLAB_MYSQL_URL not configured")
+    engine = create_engine(url)
+    # Never destroy existing user tables: integration target must be dedicated and empty.
+    if set(inspect(engine).get_table_names()) - {"alembic_version"}:
+        pytest.fail("MySQL integration target must be an empty dedicated database")
+    try:
+        exercise_roundtrip(engine)
+    finally:
+        engine.dispose()

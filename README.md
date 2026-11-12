@@ -63,6 +63,29 @@ pytest core
 rlab version
 ```
 
+## 本机 MySQL 初始化
+
+本项目使用 MySQL 8；在授权的 MySQL 管理会话中创建数据库及专用账号（请使用自己的密码）：
+
+```sql
+CREATE DATABASE reliabilitylab CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'rlab'@'127.0.0.1' IDENTIFIED BY '请替换为实际密码';
+GRANT ALL PRIVILEGES ON reliabilitylab.* TO 'rlab'@'127.0.0.1';
+```
+
+本机服务为 `MySQL80`。在仓库根目录安装两个本地包后进入 `api`，复制 `.env.example` 到 `.env` 并填写账号密码；`.env` 不提交。密码含 URL 特殊字符时需进行百分号编码。
+
+```powershell
+pip install -e "core[dev,data]" -e "api[dev]"
+cd api
+Copy-Item .env.example .env
+# 编辑 .env，填写 DATABASE_URL
+alembic upgrade head
+python -m reliabilitylab_api.import_data
+```
+
+重复导入不会重复创建观测；数据 CSV 的 SHA-256 变化时才更新。SQLite 仅供测试。运行本机 MySQL 集成测试时将 `RLAB_MYSQL_URL` 指向**专用空测试库**，然后执行 `pytest api/tests`；未配置则跳过 MySQL 测试。测试会执行迁移和回滚，不要指向正式库。
+
 ## 仓库结构
 
 ```text

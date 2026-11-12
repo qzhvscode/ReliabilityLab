@@ -54,6 +54,7 @@ select = ["E", "F", "W", "I", "B", "UP", "NPY"]
 # 冒号分隔的同层模块之间允许互相导入。
 [tool.importlinter]
 root_package = "reliabilitylab"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "课件五层架构：上层只依赖下层"
@@ -83,3 +84,9 @@ forbidden_modules = [
     "reliabilitylab.experiment",
     "reliabilitylab.cli",
 ]
+
+[[tool.importlinter.contracts]]
+name = "核心不得依赖持久化 API"
+type = "forbidden"
+source_modules = ["reliabilitylab"]
+forbidden_modules = ["reliabilitylab_api"]
