@@ -62,11 +62,11 @@ $$\ln L=\sum_{k=1}^{K}\big[n_k\ln\Delta m_k-\Delta m_k-\ln n_k!\big]$$
 
 | 状态 | 条件 |
 |---|---|
-| `AT_BOUNDARY` | β 贴下界：ISS 退化为 GO，参数照常给出（即 GO 的 MLE），warnings 中注明 |
+| `AT_BOUNDARY` | β≤1e−6 且 warnings 标明“退化为 GO”时可预测，结果标注 `boundary_estimate: β→0，等同 GO`，拟合状态仍为 AT_BOUNDARY；其他边界不放行 |
 | `AT_BOUNDARY`（核验后） | 优化器在 β 下界处线搜索异常终止（不同平台上 L-BFGS-B 的表现不同）时，直接核验边界 KKT 条件：∂(−lnL)/∂ln a、∂(−lnL)/∂ln b 的绝对值 ≤ 10⁻³，且增大 β 不降低 −lnL。成立才判为 AT_BOUNDARY，并在 warnings 中注明；不成立则保留 NOT_CONVERGED |
 | `NOT_IDENTIFIABLE` | b → 0（a → ∞）；β → ∞（失效仍在加速，拐点未出现）；â > 1000n（远未饱和）。此时不输出参数 |
 | `FAILED` | 剖面搜索找不到有限点，或观测数少于 3 |
-| `NOT_FITTED` | 预测时尚未拟合，或拟合状态不是 OK |
+| `NOT_FITTED` | 未拟合，或状态不允许预测（上述 GO 等价边界为例外） |
 
 ## 8. 黄金测试（`core/tests/golden/test_iss.py`）
 
