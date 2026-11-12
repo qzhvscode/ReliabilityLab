@@ -107,18 +107,21 @@ class MLESolver:
                 np.isfinite(hi) and best.x[i] >= hi - 1e-8 and grad[i] < 0
             ):
                 projected[i] = 0.0
-        converged = bool(
-            best.success
-            and np.all(np.isfinite(projected))
-            and np.linalg.norm(projected) < self.gradient_tol
+        stationary = bool(
+            np.all(np.isfinite(projected)) and np.linalg.norm(projected) < self.gradient_tol
         )
+        message = str(best.message)
+        abnormal_stationary = message.upper().startswith("ABNORMAL") and stationary
+        converged = bool(stationary and (best.success or abnormal_stationary))
+        if abnormal_stationary and not best.success:
+            message += "; accepted as stationary: projected gradient below tolerance"
         return SolverResult(
             x,
             float(best.fun),
             converged,
             int(best.nit),
             at_boundary,
-            str(best.message),
+            message,
             self.method,
         )
 

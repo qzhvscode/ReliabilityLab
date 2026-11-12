@@ -193,3 +193,51 @@ def test_go_standard_errors_against_closed_form(source):
     actual = np.array([result.std_err["a"], result.std_err["b"]])
     np.testing.assert_allclose(actual, expected, rtol=1e-3)
     print(source, "numeric", actual, "analytic", expected)
+
+
+@pytest.mark.parametrize(
+    ("success", "message", "gradient", "expected"),
+    [
+        (False, "ABNORMAL: line search", 1e-8, True),
+        (False, "ABNORMAL: line search", 0.1, False),
+        (False, "STOP: iteration limit", 1e-8, False),
+        (True, "CONVERGENCE", 0.1, False),
+    ],
+)
+def test_abnormal_only_accepted_at_stationary_point(
+    monkeypatch, success, message, gradient, expected
+):
+    from scipy.optimize import OptimizeResult
+
+    import reliabilitylab.solvers.mle as module
+
+    def pretend_minimize(*args, **kwargs):
+        return OptimizeResult(
+            x=np.array([1.0]),
+            fun=0.0,
+            jac=np.array([gradient]),
+            nit=1,
+            success=success,
+            message=message,
+        )
+
+    monkeypatch.setattr(module, "minimize", pretend_minimize)
+    problem = EstimationProblem(
+        ("x",), lambda x: (x[0] - 1) ** 2, np.array([1.0]), ((0.0, 2.0),), transform="none"
+    )
+    result = MLESolver(n_starts=1).solve(problem)
+    assert result.converged is expected
+    assert ("accepted as stationary" in result.message) is (expected and not success)
+
+
+@pytest.mark.parametrize(("n", "expected"), [(102, 109.61), (119, 131.09)])
+def test_sys1_jm_profile_is_finite_and_converged(n, expected):
+    from reliabilitylab.data.contracts import from_failure_times
+    from reliabilitylab.data.registry import load_dataset
+    from reliabilitylab.models.jm import JM
+    from reliabilitylab.solvers import default_fit_config
+
+    data = load_dataset("sys1")
+    fit = JM().fit(from_failure_times(data.times[:n], unit=data.unit), default_fit_config())
+    assert fit.status is FitStatus.OK
+    assert fit.params["N0"] == pytest.approx(expected, abs=0.01)
