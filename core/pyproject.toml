@@ -41,6 +41,7 @@ packages = ["src/reliabilitylab"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["slow: computationally intensive integration test"]
 
 [tool.ruff]
 line-length = 100

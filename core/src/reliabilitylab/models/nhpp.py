@@ -29,8 +29,12 @@ class NHPP(ReliabilityModel):
         )
         return result
 
+    def _prediction_ready(self) -> bool:
+        """Whether the fitted parameter estimate permits prediction."""
+        return self.fit_result is not None and self.fit_result.status is FitStatus.OK
+
     def _params(self):
-        if self.fit_result is None or self.fit_result.status is not FitStatus.OK:
+        if not self._prediction_ready():
             raise ValueError("model not fitted")
         return self.fit_result.params
 
@@ -49,10 +53,9 @@ class NHPP(ReliabilityModel):
         if steps < 0:
             raise ValueError("steps must be nonnegative")
         n = getattr(self, "_n", 0)
-        r = self.fit_result
         out = []
         for k in range(1, steps + 1):
-            if r is None or r.status is not FitStatus.OK:
+            if not self._prediction_ready():
                 out.append(IntervalForecast(n + k, None, None, PredStatus.NOT_FITTED))
                 continue
             try:
@@ -70,7 +73,7 @@ class NHPP(ReliabilityModel):
     def predict_next(self, history: EventData) -> IntervalForecast:
         """Conditional median by m(t+x)-m(t)=ln(2)."""
         index = history.n + 1
-        if self.fit_result is None or self.fit_result.status is not FitStatus.OK:
+        if not self._prediction_ready():
             return IntervalForecast(index, None, None, PredStatus.NOT_FITTED)
         t = float(history.times[-1])
         try:

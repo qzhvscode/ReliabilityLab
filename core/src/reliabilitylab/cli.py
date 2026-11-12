@@ -179,43 +179,31 @@ def board_course(
     from dataclasses import asdict
 
     from reliabilitylab.data.contracts import EventData
+    from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
     from reliabilitylab.models.base import PredStatus
     from reliabilitylab.models.datadriven import NEGATIVE
-    from reliabilitylab.solvers import default_fit_config
-    from reliabilitylab.validation.holdout import HoldoutSpec, run_holdout
+    from reliabilitylab.validation.holdout import HoldoutSpec
     from reliabilitylab.viz.model_plots import plot_board
 
     data = load_dataset(dataset)
     if not isinstance(data, EventData):
         raise typer.BadParameter("board requires event data")
-    spec = HoldoutSpec(n_train, n_test, mode)
-    registry = _models()
+    registry = model_registry()
     chosen = [m.strip().lower() for m in models.split(",")] if models else list(registry)
-    unknown = [m for m in chosen if m not in registry]
-    if unknown:
-        raise typer.BadParameter(f"unknown models: {', '.join(unknown)}")
-    models = {}
-    grids = _grids()
-    for name in chosen:
-        if tune and name in grids:
-            from reliabilitylab.data.contracts import from_failure_times
-            from reliabilitylab.solvers.tuning import TimeSeriesTuner
-
-            train = from_failure_times(data.times[:n_train], unit=data.unit)
-            method, space = grids[name]
-            tuner = TimeSeriesTuner()
-            search = tuner.grid if method == "grid" else tuner.swarm
-            found = search(registry[name], space, train, default_fit_config())
+    experiment = run_experiment(
+        ExperimentSpec(
+            dataset, tuple(chosen), "holdout", n_train, n_test, tune=tune, holdout_mode=mode
+        )
+    )
+    spec = HoldoutSpec(n_train, n_test, mode)
+    models = experiment.models
+    results = experiment.results
+    for name, record in experiment.tuning.items():
+        if record.get("kind") == "hyperparameter_search":
             typer.echo(
-                f"{name.upper()} 寻优（仅训练段，验证尾段 {found.n_validation} 个）："
-                f"{found.best}，式6.55 适应度 {found.fitness:.4g}"
+                f"{name} 寻优（仅训练段，验证尾段 {record['n_validation']} 个）："
+                f"{record['best']}，式6.55 适应度 {record['fitness']:.4g}"
             )
-            models[name.upper()] = registry[name](**found.best)
-        else:
-            models[name.upper()] = registry[name]()
-    results = {
-        name: run_holdout(model, data, spec, default_fit_config()) for name, model in models.items()
-    }
     rows, metrics = [], []
     for name, result in results.items():
         for point in result.points:
@@ -242,6 +230,7 @@ def board_course(
                     p.forecast.status is PredStatus.NO_FINITE_MEDIAN for p in result.points
                 ),
                 n_negative=sum(p.forecast.reason == NEGATIVE for p in result.points),
+                n_boundary=sum("boundary_estimate" in p.forecast.reason for p in result.points),
                 fit_status=result.fit.status.value,
             )
         )
@@ -258,6 +247,132 @@ def board_course(
                 writer.writeheader()
                 writer.writerows(table)
         for path in plot_board(data, spec, models, results, out):
+            typer.echo(f"图: {path}")
+
+
+@board_app.command("rolling")
+def board_rolling(
+    dataset: str,
+    start: int | None = None,
+    refit_every: int = 1,
+    models: str | None = None,
+    tune: bool = False,
+    out: Path | None = None,
+) -> None:
+    """Run H1 rolling evaluation and rank on common scoring points."""
+    from dataclasses import asdict
+
+    from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+    from reliabilitylab.validation.rolling import RollingSpec
+    from reliabilitylab.viz.model_plots import plot_rolling
+
+    registry = model_registry()
+    names = tuple(m.strip().lower() for m in models.split(",")) if models else tuple(registry)
+    try:
+        result = run_experiment(
+            ExperimentSpec(
+                dataset, names, "rolling", rolling=RollingSpec(start, refit_every), tune=tune
+            )
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    rows = []
+    for name, run in result.results.items():
+        typer.echo(f"{name} 初始段: {result.tuning[name]}")
+        for p in run.points:
+            f = p.forecast
+            rows.append(
+                dict(
+                    model=name,
+                    index=p.index,
+                    actual=p.actual,
+                    point=f.point,
+                    median=f.median,
+                    mean=f.mean,
+                    status=f.status.value,
+                    basis=f.basis,
+                    reason=f.reason,
+                    refitted=p.refitted,
+                    fit_status=p.fit_status.value,
+                )
+            )
+    board = result.common
+
+    def boundary_count(name, indices):
+        wanted = set(indices)
+        return sum(
+            p.index in wanted
+            and p.forecast.status.value == "ok"
+            and "boundary_estimate" in p.forecast.reason
+            for p in result.results[name].points
+        )
+
+    individual = [
+        dict(
+            model=name,
+            n_boundary=boundary_count(name, [p.index for p in result.results[name].points]),
+            **asdict(metric),
+        )
+        for name, metric in board.individual.items()
+    ]
+    common = [
+        dict(
+            model=name,
+            rank=board.ranks[name],
+            n_boundary=boundary_count(name, board.indices),
+            **asdict(metric),
+        )
+        for name, metric in board.common.items()
+    ]
+    comparable = [
+        dict(
+            model=name,
+            rank=board.comparable_ranks[name],
+            n_boundary=boundary_count(name, board.comparable_indices),
+            **asdict(metric),
+        )
+        for name, metric in board.comparable.items()
+    ]
+    excluded = [
+        dict(model=name, coverage=coverage, reason="覆盖不足，未参与可比排名")
+        for name, coverage in board.excluded.items()
+    ]
+    for label, table in (
+        ("逐点预测", rows),
+        ("各自指标", individual),
+        ("严格共同点评分和排名（按 MAE 升序）", common),
+        ("可比共同点评分和排名（按 MAE 升序）", comparable),
+        ("覆盖不足的模型", excluded),
+    ):
+        typer.echo(label)
+        if table:
+            typer.echo(",".join(table[0]))
+            for row in table:
+                typer.echo(",".join(str(v) if v is not None else "" for v in row.values()))
+        else:
+            typer.echo("无")
+    typer.echo(
+        f"共同评分点数（严格）: {len(board.indices)}；"
+        f"可比共同点: {len(board.comparable_indices)}；{board.warning}"
+    )
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        for filename, table, fields in (
+            ("rolling_predictions.csv", rows, None),
+            ("rolling_individual.csv", individual, None),
+            ("rolling_common.csv", common, None),
+            (
+                "rolling_comparable.csv",
+                comparable,
+                list(common[0]) if common else ["model", "rank", "n_boundary"],
+            ),
+            ("rolling_excluded.csv", excluded, ["model", "coverage", "reason"]),
+        ):
+            with (out / filename).open("w", encoding="utf-8-sig", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=list(table[0]) if table else fields)
+                writer.writeheader()
+                writer.writerows(table)
+        for path in plot_rolling(result.results, out):
             typer.echo(f"图: {path}")
 
 

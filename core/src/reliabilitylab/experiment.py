@@ -1,4 +1,208 @@
-"""主流程编排：选数据 → 选模型 → fit → 预测 → 评价 → 输出（课件 P63）。
+"""Experiment orchestration: one auditable result for CLI, persistence and API."""
 
-单个模型失败不得中断其他模型，失败原因写入实验记录。将在第 2–4 周实现。
-"""
+import math
+import subprocess
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Literal
+
+from reliabilitylab.data.contracts import EventData, from_failure_times
+from reliabilitylab.data.registry import load_dataset
+from reliabilitylab.models.arima import ARIMA
+from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
+from reliabilitylab.models.bp import BP
+from reliabilitylab.models.go import GO
+from reliabilitylab.models.iss import ISS
+from reliabilitylab.models.jm import JM
+from reliabilitylab.models.mo import MO
+from reliabilitylab.models.svr import SVR
+from reliabilitylab.solvers import default_fit_config
+from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE, TimeSeriesTuner
+from reliabilitylab.validation.holdout import HoldoutPoint, HoldoutResult, HoldoutSpec, run_holdout
+from reliabilitylab.validation.metrics import compute_metrics
+from reliabilitylab.validation.rolling import (
+    CommonBoard,
+    RollingPoint,
+    RollingResult,
+    RollingSpec,
+    compare_rolling,
+    run_rolling,
+)
+
+
+def model_registry() -> dict:
+    """Return registered model constructors; GM11 is included when installed."""
+    registry = {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP, "svr": SVR}
+    try:
+        from reliabilitylab.models.gm11 import GM11
+    except ModuleNotFoundError as exc:
+        if exc.name != "reliabilitylab.models.gm11":
+            raise
+    else:
+        registry["gm11"] = GM11
+    return registry
+
+
+@dataclass(frozen=True)
+class ExperimentSpec:
+    """Dataset, ordered model names, evaluation protocol and reproducibility seed."""
+
+    dataset: str
+    models: tuple[str, ...]
+    mode: Literal["holdout", "rolling"]
+    n_train: int | None = None
+    n_test: int | None = None
+    rolling: RollingSpec | None = None
+    tune: bool = False
+    seed: int = 0
+    holdout_mode: Literal["conditional", "multistep"] = "conditional"
+
+
+@dataclass(frozen=True)
+class ExperimentResult:
+    """Persistable experiment information, model outcomes, predictions and metrics."""
+
+    spec: ExperimentSpec
+    git_commit: str | None
+    started_at: datetime
+    finished_at: datetime
+    results: dict[str, HoldoutResult | RollingResult]
+    common: CommonBoard | None
+    models: dict
+    tuning: dict[str, dict]
+
+
+def _commit() -> str | None:
+    root = Path(__file__).resolve().parents[3]
+    if not (root / ".git").exists():
+        return None
+    try:
+        return (
+            subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+                cwd=root,
+            ).stdout.strip()
+            or None
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _failed(name, data, start, end, mode, reason):
+    fit = FitResult(name, {}, None, math.nan, math.nan, start, FitStatus.FAILED, (reason,), "", 0.0)
+    forecasts = [
+        IntervalForecast(i + 1, None, None, PredStatus.FAILED, reason=reason)
+        for i in range(start, end)
+    ]
+    if mode == "rolling":
+        points = tuple(
+            RollingPoint(i, float(data.intervals[i]), f, False, FitStatus.FAILED, fit)
+            for i, f in zip(range(start, end), forecasts, strict=True)
+        )
+    else:
+        points = tuple(
+            HoldoutPoint(i + 1, float(data.intervals[i]), f, None)
+            for i, f in zip(range(start, end), forecasts, strict=True)
+        )
+    metric = compute_metrics(
+        [float(data.intervals[i]) for i in range(start, end)], [None] * (end - start)
+    )
+    return (
+        RollingResult(points, metric, fit, {})
+        if mode == "rolling"
+        else HoldoutResult(fit, points, metric, "conditional")
+    )
+
+
+def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
+    """Run each model independently; tune/order strictly within initial history."""
+    started = datetime.now(UTC)
+    data = load_dataset(spec.dataset)
+    if not isinstance(data, EventData):
+        raise ValueError("experiment requires event data")
+    registry = model_registry()
+    names = [name.lower() for name in spec.models]
+    if not names or len(names) != len(set(names)) or any(n not in registry for n in names):
+        raise ValueError("unknown, duplicate or empty models")
+    if spec.mode == "holdout":
+        if spec.n_train is None or spec.n_test is None:
+            raise ValueError("holdout requires n_train and n_test")
+        start, end = spec.n_train, spec.n_train + spec.n_test
+    elif spec.mode == "rolling":
+        rolling = spec.rolling or RollingSpec()
+        start = rolling.start if rolling.start is not None else max(math.ceil(data.n / 2), 20)
+        end = rolling.end if rolling.end is not None else data.n
+        if rolling.refit_every < 1:
+            raise ValueError("refit_every must be positive")
+    else:
+        raise ValueError("unknown experiment mode")
+    if not 1 <= start < end <= data.n:
+        raise ValueError("invalid experiment window")
+    initial = from_failure_times(data.times[:start], unit=data.unit)
+    config = default_fit_config(seed=spec.seed)
+    results, models, tuning = {}, {}, {}
+    for key in names:
+        name = key.upper()
+        try:
+            factory = registry[key]
+            record = {"start_index": 1, "end_index": start, "kind": "initial_history"}
+            if spec.tune and key in ("bp", "svr"):
+                tuner = TimeSeriesTuner()
+                found = (
+                    tuner.grid(factory, BP_GRID, initial, config)
+                    if key == "bp"
+                    else tuner.swarm(factory, SVR_SPACE, initial, config)
+                )
+                factory = partial(factory, **found.best)
+                record.update(
+                    kind="hyperparameter_search",
+                    best=found.best,
+                    fitness=found.fitness,
+                    n_fit=found.n_fit,
+                    n_validation=found.n_validation,
+                    n_zero_normalised=found.n_zero_normalized,
+                    zero_normalised_indices=list(found.zero_normalized_indices),
+                    n_zero_raw=found.n_zero_raw,
+                    zero_raw_indices=list(found.zero_raw_indices),
+                )
+            if spec.mode == "rolling" and key == "arima":
+                selection = factory()
+                selected = selection.fit(initial, config)
+                if selected.status is not FitStatus.OK:
+                    raise RuntimeError(
+                        f"initial ARIMA order selection failed: {selected.status}: "
+                        f"{selected.warnings}"
+                    )
+                order = tuple(int(selected.params[x]) for x in ("p", "d", "q"))
+                factory = partial(factory, order=order)
+                record.update(kind="order_selection", order=order)
+            if spec.mode == "rolling":
+                result = run_rolling(factory, data, rolling, config)
+                result = replace(result, tuning=record)
+            else:
+                model = factory()
+                models[name] = model
+                result = run_holdout(
+                    model, data, HoldoutSpec(start, end - start, spec.holdout_mode), config
+                )
+            results[name] = result
+            tuning[name] = record
+        except Exception as exc:
+            results[name] = _failed(
+                name, data, start, end, spec.mode, f"{type(exc).__name__}: {exc}"
+            )
+            tuning[name] = {
+                "start_index": 1,
+                "end_index": start,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+    common = compare_rolling(results) if spec.mode == "rolling" else None
+    return ExperimentResult(
+        spec, _commit(), started, datetime.now(UTC), results, common, models, tuning
+    )
