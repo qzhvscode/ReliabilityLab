@@ -56,8 +56,8 @@ def _utc_naive(value: datetime) -> datetime:
 def import_datasets(session: Session, root: str | Path | None = None) -> int:
     """Import registry datasets idempotently, updating records when SHA-256 changes.
 
-    Existing experiment observations are not deleted unless the dataset bytes change;
-    the operation is atomic when enclosed in a caller-managed transaction.
+    Observations are replaced only when CSV bytes change; metadata-only changes
+    are refreshed without replacing observations. Callers own the transaction.
     """
     base = Path(root) if root is not None else DEFAULT_ROOT
     for name in list_datasets(base):
@@ -66,25 +66,34 @@ def import_datasets(session: Session, root: str | Path | None = None) -> int:
             (base / name / "metadata.yaml").read_text(encoding="utf-8")
         )
         dataset = session.scalar(select(Dataset).where(Dataset.name == name))
-        if dataset is not None and dataset.sha256 == info["sha256"]:
+        metadata = {
+            "data_kind": info["data_kind"],
+            "unit": info["unit"],
+            "n_failures": info["n_failures"],
+            "censor_time": info.get("censor_time"),
+            "source": info["source_url"],
+            "license": info["license"],
+            "sha256": info["sha256"],
+            "notes": info.get("notes", ""),
+        }
+        same_data = dataset is not None and dataset.sha256 == info["sha256"]
+        if dataset is not None and all(
+            getattr(dataset, k) == v for k, v in metadata.items()
+        ):
             continue
         if dataset is None:
             dataset = Dataset(name=name)
             session.add(dataset)
-        else:
+        elif not same_data:
             session.execute(
                 delete(Observation).where(Observation.dataset_id == dataset.id)
             )
-        dataset.data_kind = info["data_kind"]
-        dataset.unit = info["unit"]
-        dataset.n_failures = info["n_failures"]
-        dataset.censor_time = info.get("censor_time")
-        dataset.source = info["source_url"]
-        dataset.license = info["license"]
-        dataset.sha256 = info["sha256"]
-        dataset.notes = info.get("notes", "")
+        for key, value in metadata.items():
+            setattr(dataset, key, value)
         dataset.imported_at = datetime.now(UTC).replace(tzinfo=None)
         session.flush()
+        if same_data:
+            continue
         if isinstance(data, EventData):
             for i, (end, interval) in enumerate(
                 zip(data.times, data.intervals, strict=True), 1

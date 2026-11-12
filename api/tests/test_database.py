@@ -155,3 +155,42 @@ def test_mysql_repository():
         exercise_roundtrip(engine)
     finally:
         engine.dispose()
+
+
+def test_dataset_reimport_refreshes_metadata_and_changed_bytes(tmp_path):
+    import hashlib
+    import shutil
+
+    import yaml
+    from reliabilitylab.data.registry import DEFAULT_ROOT
+
+    target = tmp_path / "ntds"
+    shutil.copytree(DEFAULT_ROOT / "ntds", target)
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        migrate(connection, "up")
+    with Session(engine) as session, session.begin():
+        assert import_datasets(session, tmp_path) == 1
+        dataset = session.scalar(select(Dataset).where(Dataset.name == "ntds"))
+        count = session.scalar(select(func.count()).select_from(Observation))
+        info_path = target / "metadata.yaml"
+        info = yaml.safe_load(info_path.read_text(encoding="utf-8"))
+        info["notes"] = "test metadata update"
+        info_path.write_text(yaml.safe_dump(info, allow_unicode=True), encoding="utf-8")
+        import_datasets(session, tmp_path)
+        assert dataset.notes == "test metadata update"
+        assert session.scalar(select(func.count()).select_from(Observation)) == count
+        # Change only the disposable fixture copy, then update its checksum.
+        csv_path = target / "data.csv"
+        raw = csv_path.read_bytes().replace(b"interval\n9\n", b"interval\n8\n", 1)
+        csv_path.write_bytes(raw)
+        info["sha256"] = hashlib.sha256(raw).hexdigest()
+        info_path.write_text(yaml.safe_dump(info, allow_unicode=True), encoding="utf-8")
+        import_datasets(session, tmp_path)
+        first = session.scalar(
+            select(Observation).where(
+                Observation.dataset_id == dataset.id, Observation.idx == 1
+            )
+        )
+        assert first.value == 8.0 and dataset.sha256 == info["sha256"]
+        assert session.scalar(select(func.count()).select_from(Observation)) == count

@@ -84,7 +84,7 @@ alembic upgrade head
 python -m reliabilitylab_api.import_data
 ```
 
-重复导入不会重复创建观测；数据 CSV 的 SHA-256 变化时才更新。SQLite 仅供测试。运行本机 MySQL 集成测试时将 `RLAB_MYSQL_URL` 指向**专用空测试库**，然后执行 `pytest api/tests`；未配置则跳过 MySQL 测试。测试会执行迁移和回滚，不要指向正式库。
+重复导入不会重复创建观测；CSV 的 SHA-256 变化时更新观测，元数据单独变更时只刷新元数据。SQLite 仅供测试。运行本机 MySQL 集成测试时将 `RLAB_MYSQL_URL` 指向**专用空测试库**，然后执行 `pytest api/tests`；未配置则跳过 MySQL 测试。测试会执行迁移和回滚，不要指向正式库。
 
 ## 仓库结构
 
