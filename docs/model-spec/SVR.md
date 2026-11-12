@@ -111,3 +111,7 @@ t_min, t_max ← min(x), max(x)；按式 6.54 归一化
 - Kennedy, J., & Eberhart, R. (1995). Particle swarm optimization. *Proc. IEEE ICNN*, 1942–1948.
 - Shi, Y., & Eberhart, R. (1998). A modified particle swarm optimizer. *Proc. IEEE ICEC*, 69–73.
 - Pai, P.-F., & Hong, W.-C. (2006). Software reliability forecasting by support vector machines with simulated annealing algorithms. *Journal of Systems and Software*, 79(6), 747–755.
+
+### 适应度中两类零值的记录
+
+训练段划分后，`TuningResult` 分别记录验证尾段中原始零间隔和归一化后分母为零的数量及在训练序列中的一基位置。原始值为零或归一化后分母为零的点均从式 6.55 的适应度中剔除；两类索引可以重叠，重叠点只剔除一次。原始零间隔未必映射为零，归一化后为零的实测值也未必是原始零间隔。若全部候选适应度不可计算，错误信息中列出两类零值位置。
