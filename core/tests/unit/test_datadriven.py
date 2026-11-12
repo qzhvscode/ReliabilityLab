@@ -81,3 +81,38 @@ def test_nonfinite_prediction_fails_explicitly():
     model.fit(data, default_fit_config())
     f = model.predict_next(data)
     assert f.status is PredStatus.FAILED and f.point is None
+
+
+def test_prediction_exception_isolated_and_recursive_stops(monkeypatch):
+    model = Drift()
+    data = from_intervals([1, 2, 3], unit="h")
+    model.fit(data, default_fit_config())
+    calls = []
+
+    def broken(series):
+        calls.append(len(series))
+        raise ValueError("invalid numerical input")
+
+    monkeypatch.setattr(model, "_one_step", broken)
+    single = model.predict_next(data)
+    assert single.status is PredStatus.FAILED and "ValueError" in single.reason
+    calls.clear()
+    results = model.predict(3)
+    assert calls == [3]
+    assert [p.index for p in results] == [4, 5, 6]
+    assert all(p.status is PredStatus.FAILED and p.point is None for p in results)
+    assert "previous recursive prediction failed" in results[-1].reason
+
+
+def test_bp_extreme_history_returns_failed():
+    from reliabilitylab.data.contracts import from_failure_times
+    from reliabilitylab.data.registry import load_dataset
+    from reliabilitylab.models.bp import BP
+
+    data = load_dataset("ntds")
+    model = BP()
+    result = model.fit(from_failure_times(data.times[:26], unit=data.unit), default_fit_config())
+    assert result.status is FitStatus.OK
+    history = from_failure_times([1, 2, 3, 4, 5, 1e308], unit="days")
+    forecast = model.predict_next(history)
+    assert forecast.status is PredStatus.FAILED and forecast.point is None and forecast.reason
