@@ -176,7 +176,7 @@ def save_experiment(session: Session, result: ExperimentResult) -> int:
         if fit is None:
             raise ValueError(f"missing fit result: {name}")
         nonfinite = {
-            key: repr(getattr(fit, key))
+            key: repr(float(getattr(fit, key)))
             for key in ("log_lik", "aic", "elapsed_s")
             if not math.isfinite(getattr(fit, key))
         }

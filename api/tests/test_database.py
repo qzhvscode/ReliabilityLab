@@ -2,6 +2,7 @@
 
 import math
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,19 @@ def exercise_roundtrip(engine):
             restored["runs"]["GM11"]["status"]
             == result.results["GM11"].fit.status.value
         )
+        model = result.results["GM11"]
+        unusual = replace(model.fit, log_lik=float("inf"), aic=float("-inf"))
+        modified = replace(result, results={"GM11": replace(model, fit=unusual)})
+        saved_inf = save_experiment(session, modified)
+        raw_inf = session.execute(
+            text("SELECT log_lik, aic FROM model_runs WHERE experiment_id=:id"),
+            {"id": saved_inf},
+        ).one()
+        assert raw_inf == (None, None)
+        restored_inf = load_experiment(session, saved_inf)["runs"]["GM11"]
+        assert restored_inf["log_lik"] == float("inf")
+        assert restored_inf["aic"] == float("-inf")
+
         from reliabilitylab.validation.rolling import RollingSpec
 
         rolling = run_experiment(
