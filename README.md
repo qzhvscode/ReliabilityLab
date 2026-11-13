@@ -97,6 +97,26 @@ Remove-Item Env:RLAB_MYSQL_URL   # 测试结束后清除
 
 Bash 下对应写法为 `export RLAB_MYSQL_URL="mysql+pymysql://..."`；CI 中的 MySQL 8 服务容器同样通过该变量提供连接串。
 
+## FastAPI 服务
+
+`api/` 通过 REST 暴露数据集、模型与实验，默认允许前端 `http://localhost:5173` 跨域。安装两个本地包并完成上一节的 `.env` 与迁移后，在仓库根目录启动：
+
+```powershell
+pip install -e "core[dev,data]" -e "api[dev]"
+uvicorn reliabilitylab_api.main:app --reload
+```
+
+浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 8 个端点：健康检查、数据集列表与详情、模型注册表、实验创建/列表/详情、逐点预测。实验同步执行，结果写入 MySQL。
+
+接口契约由代码生成，修改路由或模型后重新生成并提交：
+
+```powershell
+python -m reliabilitylab_api.openapi_export
+pytest api/tests
+```
+
+`api/tests` 会断言 `docs/api/openapi.yaml` 与代码生成的 schema 完全一致；NaN 与 inf 在 JSON 中统一为 `null`，原始 `status` 保留。
+
 ## 仓库结构
 
 ```text
