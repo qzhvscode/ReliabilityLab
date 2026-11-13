@@ -9,7 +9,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from reliabilitylab.experiment import ExperimentSpec, run_experiment
-from reliabilitylab_api.models import Dataset, Observation
+from reliabilitylab.models.base import FitStatus, PredStatus
+from reliabilitylab_api.models import Dataset, Experiment, Observation
 from reliabilitylab_api.repository import (
     import_datasets,
     load_experiment,
@@ -77,6 +78,7 @@ def exercise_roundtrip(engine):
         )
         saved = save_experiment(session, result)
         restored = load_experiment(session, saved)
+        assert restored["dataset_sha256"] == result.dataset_sha256
         for name, model in result.results.items():
             assert restored["runs"][name]["status"] == model.fit.status.value
             for metric in ("mae", "ae", "mspe", "rmse", "r2"):
@@ -194,3 +196,82 @@ def test_dataset_reimport_refreshes_metadata_and_changed_bytes(tmp_path):
         )
         assert first.value == 8.0 and dataset.sha256 == info["sha256"]
         assert session.scalar(select(func.count()).select_from(Observation)) == count
+
+
+def _small_holdout_result():
+    """One cheap, fully predicted experiment used by the status/version tests."""
+    return run_experiment(
+        ExperimentSpec("ntds", ("jm",), "holdout", n_train=26, n_test=5)
+    )
+
+
+def _with_first_forecast(result, status, point):
+    run = result.results["JM"]
+    points = tuple(
+        replace(p, forecast=replace(p.forecast, status=status, point=point))
+        if i == 0
+        else p
+        for i, p in enumerate(run.points)
+    )
+    return replace(result, results={"JM": replace(run, points=points)})
+
+
+def test_save_experiment_rejects_stale_dataset_sha256():
+    """M1: a run against updated registry data must not inherit the DB checksum."""
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        migrate(connection, "up")
+    with Session(engine) as session, session.begin():
+        import_datasets(session)
+        result = _small_holdout_result()
+        dataset = session.scalar(select(Dataset).where(Dataset.name == "ntds"))
+        expected = result.dataset_sha256
+        assert expected == dataset.sha256
+
+        # Review case: manually alter the DB row's checksum; save must be refused.
+        dataset.sha256 = "0" * 64
+        with pytest.raises(ValueError, match="数据集已更新.*import_datasets"):
+            save_experiment(session, result)
+        assert session.scalar(select(func.count()).select_from(Experiment)) == 0
+
+        dataset.sha256 = expected
+        # Realistic failure: registry CSV updated, but the DB row was not re-imported.
+        stale_result = replace(result, dataset_sha256="f" * 64)
+        with pytest.raises(ValueError, match="数据集已更新.*import_datasets"):
+            save_experiment(session, stale_result)
+        assert session.scalar(select(func.count()).select_from(Experiment)) == 0
+
+        saved = save_experiment(session, result)
+        assert load_experiment(session, saved)["dataset_sha256"] == expected
+        assert session.get(Experiment, saved).dataset_sha256 == expected
+
+
+def test_experiment_status_has_three_tiers():
+    """S1: legitimate missing forecasts are not reported as program failures."""
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        migrate(connection, "up")
+    with Session(engine) as session, session.begin():
+        import_datasets(session)
+        base = _small_holdout_result()
+        legitimate_gap = _with_first_forecast(base, PredStatus.NO_FINITE_MEDIAN, None)
+        exhausted = _with_first_forecast(base, PredStatus.EXHAUSTED, None)
+        failed_forecast = _with_first_forecast(base, PredStatus.FAILED, None)
+        failed_fit = replace(
+            base,
+            results={
+                "JM": replace(
+                    base.results["JM"],
+                    fit=replace(base.results["JM"].fit, status=FitStatus.FAILED),
+                )
+            },
+        )
+        for result, expected in (
+            (base, "ok"),
+            (legitimate_gap, "ok_with_missing"),
+            (exhausted, "ok_with_missing"),
+            (failed_forecast, "partial_failure"),
+            (failed_fit, "partial_failure"),
+        ):
+            experiment_id = save_experiment(session, result)
+            assert load_experiment(session, experiment_id)["status"] == expected

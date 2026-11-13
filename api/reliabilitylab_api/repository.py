@@ -15,7 +15,7 @@ import yaml
 from reliabilitylab.data.contracts import EventData
 from reliabilitylab.data.registry import DEFAULT_ROOT, list_datasets, load_dataset
 from reliabilitylab.experiment import ExperimentResult
-from reliabilitylab.models.base import PredStatus
+from reliabilitylab.models.base import FitStatus, PredStatus
 from reliabilitylab.validation.rolling import RollingResult
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -139,11 +139,63 @@ def _metric_rows(run: ModelRun, scope: str, metric: Any) -> None:
         )
 
 
+def _failed_status(status: Any) -> bool:
+    """Whether an explicit fit or forecast status denotes a program failure."""
+    return getattr(status, "value", status) == FitStatus.FAILED.value
+
+
+def _experiment_status(result: ExperimentResult) -> str:
+    """Classify an experiment as ok, ok_with_missing or partial_failure.
+
+    Model-declared outcomes such as NO_FINITE_MEDIAN and EXHAUSTED are legitimate
+    conclusions, not failures. Only an explicit FAILED fit or forecast makes the
+    experiment a partial failure; a missing finite point otherwise only removes
+    points from scoring.
+    """
+    has_failure = False
+    has_gap = False
+    for run in result.results.values():
+        if run.fit is not None and _failed_status(run.fit.status):
+            has_failure = True
+        for point in run.points:
+            forecast = point.forecast
+            if _failed_status(forecast.status):
+                has_failure = True
+            if _failed_status(getattr(point, "fit_status", None)):
+                has_failure = True
+            snapshot = getattr(point, "fit", None)
+            if snapshot is not None and _failed_status(snapshot.status):
+                has_failure = True
+            if (
+                getattr(forecast.status, "value", forecast.status)
+                != PredStatus.OK.value
+                or forecast.point is None
+                or not math.isfinite(forecast.point)
+            ):
+                has_gap = True
+    if has_failure:
+        return "partial_failure"
+    return "ok_with_missing" if has_gap else "ok"
+
+
 def save_experiment(session: Session, result: ExperimentResult) -> int:
-    """Persist one ExperimentResult; dataset must already be imported; return ID."""
+    """Persist one ExperimentResult; dataset must already be imported; return ID.
+
+    The checksum recorded by ``run_experiment`` must match the imported dataset
+    row. A mismatch (registry CSV updated without re-importing) raises
+    ValueError before any row is written instead of storing either value.
+    """
     dataset = session.scalar(select(Dataset).where(Dataset.name == result.spec.dataset))
     if dataset is None:
         raise ValueError(f"dataset not imported: {result.spec.dataset}")
+    if not result.dataset_sha256:
+        raise ValueError("experiment is missing dataset_sha256; use run_experiment")
+    if result.dataset_sha256 != dataset.sha256:
+        raise ValueError(
+            "数据集已更新，请先运行 import_datasets 重新导入："
+            f"{result.spec.dataset} 实验使用 {result.dataset_sha256}，"
+            f"数据库为 {dataset.sha256}"
+        )
     common = result.common
     common_meta = (
         None
@@ -160,24 +212,17 @@ def save_experiment(session: Session, result: ExperimentResult) -> int:
             }
         )
     )
-    all_predictions_valid = all(
-        p.forecast.status is PredStatus.OK
-        and p.forecast.point is not None
-        and math.isfinite(p.forecast.point)
-        for run in result.results.values()
-        for p in run.points
-    )
     exp = Experiment(
         dataset_id=dataset.id,
         mode=result.spec.mode,
-        dataset_sha256=dataset.sha256,
+        dataset_sha256=result.dataset_sha256,
         spec_json=_clean(asdict(result.spec)),
         common_json=common_meta,
         seed=result.spec.seed,
         git_commit=result.git_commit,
         started_at=_utc_naive(result.started_at),
         finished_at=_utc_naive(result.finished_at),
-        status="ok" if all_predictions_valid else "partial_failure",
+        status=_experiment_status(result),
     )
     session.add(exp)
     for name, model in result.results.items():
