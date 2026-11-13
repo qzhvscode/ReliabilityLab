@@ -4,6 +4,7 @@ import math
 from dataclasses import replace
 
 import pytest
+import yaml
 
 from reliabilitylab.data.contracts import from_failure_times, from_intervals
 from reliabilitylab.data.registry import load_dataset
@@ -178,6 +179,8 @@ def test_experiment_records_raw_and_normalized_zeros(monkeypatch):
     # Validation intervals 10 and 0 are normalized-zero and raw-zero respectively.
     data = from_intervals([20, 100, 40, 60, 50, 30, 40, 50, 60, 10, 0, 50, 60], unit="h")
     monkeypatch.setattr(module, "load_dataset", lambda name: data)
+    # Synthetic in-memory data has no registry metadata; supply its version tag.
+    monkeypatch.setattr(module, "dataset_sha256", lambda name: "0" * 64)
     monkeypatch.setattr(module, "model_registry", lambda: {"bp": Spy})
     monkeypatch.setattr(module, "TimeSeriesTuner", FakeTuner)
     result = run_experiment(
@@ -186,6 +189,16 @@ def test_experiment_records_raw_and_normalized_zeros(monkeypatch):
     record = result.tuning["BP"]
     assert (record["n_zero_raw"], record["zero_raw_indices"]) == (1, [11])
     assert (record["n_zero_normalised"], record["zero_normalised_indices"]) == (1, [10])
+
+
+def test_experiment_records_registry_dataset_sha256():
+    """M1: the checksum comes from registry metadata, never from the database row."""
+    from reliabilitylab.data.registry import DEFAULT_ROOT, dataset_sha256
+
+    result = run_experiment(ExperimentSpec("ntds", ("jm",), "holdout", n_train=26, n_test=5))
+    info = yaml.safe_load((DEFAULT_ROOT / "ntds" / "metadata.yaml").read_text(encoding="utf-8"))
+    assert result.dataset_sha256 == info["sha256"] == dataset_sha256("ntds")
+    assert len(result.dataset_sha256) == 64
 
 
 def test_two_tier_board_coverage_and_boundary_count():
