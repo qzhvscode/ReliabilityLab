@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from reliabilitylab.data.contracts import EventData, from_failure_times
-from reliabilitylab.data.registry import load_dataset
+from reliabilitylab.data.registry import dataset_sha256, load_dataset
 from reliabilitylab.models.arima import ARIMA
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
 from reliabilitylab.models.bp import BP
@@ -62,9 +62,15 @@ class ExperimentSpec:
 
 @dataclass(frozen=True)
 class ExperimentResult:
-    """Persistable experiment information, model outcomes, predictions and metrics."""
+    """Persistable experiment information, model outcomes, predictions and metrics.
+
+    ``dataset_sha256`` is the registry checksum of the exact CSV used for this
+    run, not the checksum of the database row; persistence must reject a run
+    whose checksum no longer matches the imported dataset.
+    """
 
     spec: ExperimentSpec
+    dataset_sha256: str
     git_commit: str | None
     started_at: datetime
     finished_at: datetime
@@ -124,6 +130,7 @@ def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
     """Run each model independently; tune/order strictly within initial history."""
     started = datetime.now(UTC)
     data = load_dataset(spec.dataset)
+    sha256 = dataset_sha256(spec.dataset)  # registry metadata, verified by load_dataset
     if not isinstance(data, EventData):
         raise ValueError("experiment requires event data")
     registry = model_registry()
@@ -204,5 +211,13 @@ def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
             }
     common = compare_rolling(results) if spec.mode == "rolling" else None
     return ExperimentResult(
-        spec, _commit(), started, datetime.now(UTC), results, common, models, tuning
+        spec=spec,
+        dataset_sha256=sha256,
+        git_commit=_commit(),
+        started_at=started,
+        finished_at=datetime.now(UTC),
+        results=results,
+        common=common,
+        models=models,
+        tuning=tuning,
     )

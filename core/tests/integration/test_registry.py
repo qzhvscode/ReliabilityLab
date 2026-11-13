@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 
-from reliabilitylab.data.registry import list_datasets, load_dataset
+from reliabilitylab.data.registry import dataset_sha256, list_datasets, load_dataset
 
 ROOT = Path(__file__).resolve().parents[3] / "datasets" / "processed"
 
@@ -40,6 +40,26 @@ def test_all_sets_load_and_hashes_match():
         info = yaml.safe_load((ROOT / name / "metadata.yaml").read_text(encoding="utf8"))
         assert hashlib.sha256(raw).hexdigest() == info["sha256"]
         assert data.unit == info["unit"]
+
+
+def test_dataset_sha256_comes_from_metadata_and_rejects_bad_metadata(tmp_path):
+    """M1: registry checksum is the version tag recorded on experiment results."""
+    for name in list_datasets(ROOT):
+        info = yaml.safe_load((ROOT / name / "metadata.yaml").read_text(encoding="utf8"))
+        raw = (ROOT / name / "data.csv").read_bytes()
+        assert dataset_sha256(name, ROOT) == info["sha256"]
+        assert hashlib.sha256(raw).hexdigest() == dataset_sha256(name, ROOT)
+
+    with pytest.raises(ValueError, match="Unknown dataset"):
+        dataset_sha256("missing", ROOT)
+
+    shutil.copytree(ROOT / "sys1", tmp_path / "sys1")
+    info_path = tmp_path / "sys1" / "metadata.yaml"
+    info = yaml.safe_load(info_path.read_text(encoding="utf8"))
+    info["sha256"] = "not-a-sha256"
+    info_path.write_text(yaml.safe_dump(info, allow_unicode=True), encoding="utf8")
+    with pytest.raises(ValueError, match="Invalid dataset checksum"):
+        dataset_sha256("sys1", tmp_path)
 
 
 def test_detects_tampering_and_unknown_name(tmp_path):

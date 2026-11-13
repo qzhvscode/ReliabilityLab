@@ -49,6 +49,37 @@ jobs:
       - name: 测试与覆盖率
         run: pytest core --cov=reliabilitylab --cov-report=term-missing
 
+  api:
+    name: api（SQLite 与 MySQL 8 持久化）
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: rlab_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-only-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      RLAB_MYSQL_URL: mysql+pymysql://root:ci-only-password@127.0.0.1:3306/rlab_test?charset=utf8mb4
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装核心与持久化包
+        run: pip install -e "core[dev,data]" -e "api[dev]"
+      - name: SQLite 与 MySQL 迁移和读写测试
+        run: pytest api/tests -v
+
   web:
     name: web（前端，存在 package.json 时运行）
     runs-on: ubuntu-latest

@@ -34,6 +34,29 @@ def list_datasets(root: str | Path | None = None) -> list[str]:
     )
 
 
+def dataset_sha256(name: str, root: str | Path | None = None) -> str:
+    """Return the SHA-256 recorded in the registry metadata for ``name``.
+
+    ``load_dataset`` verifies that the CSV bytes hash to this value. Experiment
+    results record it so persistence can detect a stale database import instead
+    of silently pairing an experiment with the wrong data version.
+    """
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    if name not in list_datasets(base):
+        raise ValueError(f"Unknown dataset: {name}")
+    info = yaml.safe_load((base / name / "metadata.yaml").read_text(encoding="utf-8"))
+    if not isinstance(info, dict) or info.get("name") != name:
+        raise ValueError("Invalid dataset metadata")
+    sha256 = info.get("sha256")
+    if (
+        not isinstance(sha256, str)
+        or len(sha256) != 64
+        or any(char not in "0123456789abcdef" for char in sha256)
+    ):
+        raise ValueError(f"Invalid dataset checksum in metadata: {name}")
+    return sha256
+
+
 def load_dataset(name: str, root: str | Path | None = None) -> EventData | GroupedData:
     """Load a known dataset and preserve its observations and right-censoring.
 

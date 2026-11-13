@@ -63,6 +63,40 @@ pytest core
 rlab version
 ```
 
+## 本机 MySQL 初始化
+
+本项目使用 MySQL 8；在授权的 MySQL 管理会话中创建数据库及专用账号（请使用自己的密码）：
+
+```sql
+CREATE DATABASE reliabilitylab CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'rlab'@'127.0.0.1' IDENTIFIED BY '请替换为实际密码';
+GRANT ALL PRIVILEGES ON reliabilitylab.* TO 'rlab'@'127.0.0.1';
+```
+
+本机服务为 `MySQL80`。在仓库根目录安装两个本地包后进入 `api`，复制 `.env.example` 到 `.env` 并填写账号密码；`.env` 不提交。密码含 URL 特殊字符时需进行百分号编码。
+
+```powershell
+pip install -e "core[dev,data]" -e "api[dev]"
+cd api
+Copy-Item .env.example .env
+# 编辑 .env，填写 DATABASE_URL
+alembic upgrade head
+python -m reliabilitylab_api.import_data
+```
+
+重复导入不会重复创建观测；CSV 的 SHA-256 变化时更新观测，元数据单独变更时只刷新元数据。SQLite 仅供测试。
+
+Windows（PowerShell）下运行本机 MySQL 集成测试（D4）时，用 `$env:` 设置 `RLAB_MYSQL_URL`，指向**专用空测试库**；未配置则跳过 MySQL 测试。测试会执行迁移和回滚，**不要指向正式库**，也不要把该变量写进 `.env`：
+
+```powershell
+# 在仓库根目录执行（若仍停留在 api/ 目录，先 cd ..）
+$env:RLAB_MYSQL_URL = "mysql+pymysql://rlab:请替换为实际密码@127.0.0.1:3306/rlab_test?charset=utf8mb4"
+pytest api/tests -m slow -v
+Remove-Item Env:RLAB_MYSQL_URL   # 测试结束后清除
+```
+
+Bash 下对应写法为 `export RLAB_MYSQL_URL="mysql+pymysql://..."`；CI 中的 MySQL 8 服务容器同样通过该变量提供连接串。
+
 ## 仓库结构
 
 ```text
