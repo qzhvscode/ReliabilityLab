@@ -8,3 +8,4 @@
 | W2 | [W2_GPT_任务卡.md](W2_GPT_任务卡.md) | GPT |
 | W3（一） | [W3_GPT_任务卡.md](W3_GPT_任务卡.md)：ISS、ARIMA、BP、SVR | GPT |
 | W3（二） | [W3_GPT_任务卡_二.md](W3_GPT_任务卡_二.md)：GM(1,1)、H1 滚动评测、MySQL、FastAPI | GPT |
+| W4 | [W4_GPT_任务卡.md](W4_GPT_任务卡.md)：组合模型、H5 泄漏审计、四类图、HTML 报告 | GPT |
