@@ -213,3 +213,27 @@ def test_openapi_yaml_matches_generated_schema():
         for method in item
     )
     assert operations == 8
+
+
+def test_dataset_list_caches_eda_by_checksum(client_with_data: TestClient, monkeypatch):
+    """T4.4: the second /datasets call reuses the EDA computed for the same CSV."""
+    from reliabilitylab_api import main
+
+    main.cached_summary.cache_clear()
+    calls = []
+    original = main.summarize
+
+    def counting(data):
+        calls.append(1)
+        return original(data)
+
+    monkeypatch.setattr(main, "summarize", counting)
+    first = client_with_data.get("/datasets")
+    assert first.status_code == 200
+    warm = len(calls)
+    assert warm > 0
+    second = client_with_data.get("/datasets")
+    assert second.status_code == 200
+    assert second.json() == first.json()
+    assert len(calls) == warm  # cached: no recomputation
+    main.cached_summary.cache_clear()
