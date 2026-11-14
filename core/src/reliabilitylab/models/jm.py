@@ -24,6 +24,7 @@ class JM(ReliabilityModel):
 
     name = "JM"
     family = "classical"
+    provides_predictive = True
 
     def fit(self, data: EventData | GroupedData, config: FitConfig):
         """Fit model and retain observed event count only on success."""
@@ -119,6 +120,20 @@ class JM(ReliabilityModel):
                 out.append(IntervalForecast(n + k, math.log(2) / rate, 1 / rate, PredStatus.OK))
         # JM 的期望路径即逐步的指数均值 1/[φ(N₀−i)]。
         return [replace(item, basis="expected_path", point=item.mean) for item in out]
+
+    def predictive_logpdf(self, history: EventData, x: float) -> float:
+        """Exponential next-interval log density with rate φ(N₀−i); no density when exhausted."""
+        if x < 0:
+            return -math.inf
+        rate = self.intensity(history.n)
+        return math.log(rate) - rate * x
+
+    def predictive_cdf(self, history: EventData, x: float) -> float:
+        """Exponential next-interval CDF; EXHAUSTED has no distribution and raises."""
+        if x <= 0:
+            return 0.0
+        rate = self.intensity(history.n)
+        return -math.expm1(-rate * x)
 
     def intensity(self, failures: int) -> float:
         """Piecewise constant intensity after the specified number of failures."""
