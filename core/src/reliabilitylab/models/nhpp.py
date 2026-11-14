@@ -18,6 +18,7 @@ class NHPP(ReliabilityModel):
     """NHPP model with frozen-parameter expectation-path forecasts."""
 
     family = "classical"
+    provides_predictive = True
 
     def fit(self, data: EventData | GroupedData, config: FitConfig):
         """Fit and retain the observed count only on success."""
@@ -86,6 +87,32 @@ class NHPP(ReliabilityModel):
         return IntervalForecast(
             index, median, self._conditional_mean(t), PredStatus.OK, point=median
         )
+
+    def _predictive_window(self, history: EventData, x: float) -> tuple[float, float, float]:
+        """Return ``t``, ``m(t)`` and ``m(t+x)``; bounded models keep the deficit mass."""
+        if not isinstance(history, EventData):
+            raise ValueError("predictive distribution requires event history")
+        if not self._prediction_ready():
+            raise ValueError("model not fitted")
+        t = float(history.times[-1])
+        return t, self.mean_value(t), self.mean_value(t + x)
+
+    def predictive_logpdf(self, history: EventData, x: float) -> float:
+        """NHPP next-interval density λ(t+x) exp[−(m(t+x)−m(t))] (textbook 5.4)."""
+        if x < 0:
+            return -math.inf
+        t, start, end = self._predictive_window(history, x)
+        intensity = self.intensity(t + x)
+        if intensity <= 0:
+            return -math.inf
+        return math.log(intensity) - (end - start)
+
+    def predictive_cdf(self, history: EventData, x: float) -> float:
+        """NHPP next-interval CDF; bounded models are defective, not renormalised."""
+        if x <= 0:
+            return 0.0
+        _, start, end = self._predictive_window(history, x)
+        return -math.expm1(-(end - start))
 
     def _conditional_mean(self, t: float) -> float | None:
         return None

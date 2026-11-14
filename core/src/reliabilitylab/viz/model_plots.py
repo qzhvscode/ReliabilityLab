@@ -17,6 +17,7 @@ BASIS_LABEL = {
     "expected_path": "期望路径",
     "regression_point": "回归点预测",
     "recursive_point": "递推点预测",
+    "ensemble": "组合预测",
 }
 
 

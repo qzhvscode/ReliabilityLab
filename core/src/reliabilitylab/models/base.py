@@ -125,9 +125,13 @@ class IntervalForecast:
     median: float | None
     mean: float | None
     status: PredStatus
-    basis: Literal["conditional_median", "expected_path", "regression_point", "recursive_point"] = (
-        "conditional_median"
-    )
+    basis: Literal[
+        "conditional_median",
+        "expected_path",
+        "regression_point",
+        "recursive_point",
+        "ensemble",
+    ] = "conditional_median"
     reason: str = ""
     point: float | None = None
     """Value used for scoring, filled by the model according to ``basis``."""
@@ -150,6 +154,8 @@ class ReliabilityModel(ABC):
 
     name: str
     family: Literal["classical", "ai", "timeseries"]
+    provides_predictive: bool = False
+    """Whether ``predictive_logpdf`` / ``predictive_cdf`` are implemented."""
     _metrics_backend: MetricsBackend | None = None
     fit_result: FitResult | None = None
 
@@ -292,6 +298,14 @@ class ReliabilityModel(ABC):
     @abstractmethod
     def predict_next(self, history: EventData) -> IntervalForecast:
         """Forecast the next interval conditional on history."""
+
+    def predictive_logpdf(self, history: EventData, x: float) -> float:
+        """Log density of the next interval at ``x``; models without one raise."""
+        raise NotImplementedError(f"{type(self).__name__} has no predictive distribution")
+
+    def predictive_cdf(self, history: EventData, x: float) -> float:
+        """CDF of the next interval at ``x``; models without one raise."""
+        raise NotImplementedError(f"{type(self).__name__} has no predictive distribution")
 
     @abstractmethod
     def describe(self) -> ModelCard:

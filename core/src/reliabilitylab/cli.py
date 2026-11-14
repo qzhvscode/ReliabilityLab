@@ -257,13 +257,19 @@ def board_rolling(
     refit_every: int = 1,
     models: str | None = None,
     tune: bool = False,
+    ensemble: bool = typer.Option(
+        False, "--ensemble", help="附加四种组合模型（ENS-EQ/MSE/VAR/PLR）"
+    ),
+    members: str | None = typer.Option(
+        None, "--members", help="组合成员，逗号分隔；默认全部单模型"
+    ),
     out: Path | None = None,
 ) -> None:
     """Run H1 rolling evaluation and rank on common scoring points."""
     from dataclasses import asdict
 
     from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
-    from reliabilitylab.validation.rolling import RollingSpec
+    from reliabilitylab.validation.rolling import RollingSpec, compare_rolling
     from reliabilitylab.viz.model_plots import plot_rolling
 
     registry = model_registry()
@@ -272,13 +278,30 @@ def board_rolling(
         result = run_experiment(
             ExperimentSpec(
                 dataset, names, "rolling", rolling=RollingSpec(start, refit_every), tune=tune
-            )
+            ),
+            record_logpdf=ensemble,
         )
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
+    if members and not ensemble:
+        raise typer.BadParameter("--members 需要与 --ensemble 一起使用")
+    results = dict(result.results)
+    if ensemble:
+        from reliabilitylab.ensemble.rolling import combine_all
+
+        chosen = tuple(name.strip().upper() for name in members.split(",")) if members else None
+        try:
+            combined = combine_all(results, members=chosen)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        results.update(combined)
+        for name, run in combined.items():
+            typer.echo(f"{name} 组合: {run.tuning['ensemble']}")
+    board = compare_rolling(results)
     rows = []
-    for name, run in result.results.items():
-        typer.echo(f"{name} 初始段: {result.tuning[name]}")
+    for name, run in results.items():
+        if name in result.tuning:
+            typer.echo(f"{name} 初始段: {result.tuning[name]}")
         for p in run.points:
             f = p.forecast
             rows.append(
@@ -294,9 +317,12 @@ def board_rolling(
                     reason=f.reason,
                     refitted=p.refitted,
                     fit_status=p.fit_status.value,
+                    weights=";".join(
+                        f"{key}={value:.6g}" for key, value in (p.weights or {}).items()
+                    ),
+                    members=";".join(p.members),
                 )
             )
-    board = result.common
 
     def boundary_count(name, indices):
         wanted = set(indices)
@@ -304,13 +330,13 @@ def board_rolling(
             p.index in wanted
             and p.forecast.status.value == "ok"
             and "boundary_estimate" in p.forecast.reason
-            for p in result.results[name].points
+            for p in results[name].points
         )
 
     individual = [
         dict(
             model=name,
-            n_boundary=boundary_count(name, [p.index for p in result.results[name].points]),
+            n_boundary=boundary_count(name, [p.index for p in results[name].points]),
             **asdict(metric),
         )
         for name, metric in board.individual.items()
@@ -372,7 +398,7 @@ def board_rolling(
                 writer = csv.DictWriter(f, fieldnames=list(table[0]) if table else fields)
                 writer.writeheader()
                 writer.writerows(table)
-        for path in plot_rolling(result.results, out):
+        for path in plot_rolling(results, out):
             typer.echo(f"图: {path}")
 
 
