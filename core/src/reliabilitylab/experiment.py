@@ -10,6 +10,14 @@ from typing import Literal
 
 from reliabilitylab.data.contracts import EventData, from_failure_times
 from reliabilitylab.data.registry import dataset_sha256, load_dataset
+from reliabilitylab.ensemble.audit import (
+    AuditReport,
+    AuditSpec,
+    Step,
+    audit_series,
+    predict_step,
+    ready_for_prediction,
+)
 from reliabilitylab.models.arima import ARIMA
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
 from reliabilitylab.models.bp import BP
@@ -224,3 +232,64 @@ def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> Expe
         models=models,
         tuning=tuning,
     )
+
+
+def run_audit(
+    dataset: str, spec: AuditSpec, names: list[str] | tuple[str, ...] | None = None
+) -> AuditReport:
+    """Fit once on the training segment and run the H5 weight audit.
+
+    Lives here rather than in :mod:`reliabilitylab.ensemble.audit` because model
+    fitting and the registry sit above the ensemble layer.
+    """
+    data = load_dataset(dataset)
+    if not isinstance(data, EventData):
+        raise ValueError("leakage audit requires event data")
+    if spec.n_train < 1 or spec.n_test < 1 or spec.n_train + spec.n_test > data.n:
+        raise ValueError("invalid training/test window")
+    tail = spec.resolved_tail()
+    if tail >= spec.n_train:
+        raise ValueError("validation tail must be shorter than the training segment")
+    registry = model_registry()
+    keys = [key.strip().lower() for key in names] if names else list(registry)
+    unknown = [key for key in keys if key not in registry]
+    if unknown:
+        raise ValueError(f"unknown models: {', '.join(unknown)}")
+    config = default_fit_config(spec.seed)
+    series: dict[str, list[Step]] = {}
+    tail_series: dict[str, list[Step]] = {}
+    inner = spec.n_train - tail
+    for key in keys:
+        name = key.upper()
+        model = registry[key]()
+        fit = model.fit(from_failure_times(data.times[: spec.n_train], unit=data.unit), config)
+        steps = []
+        for offset in range(spec.n_test):
+            position = spec.n_train + offset
+            steps.append(
+                predict_step(
+                    model,
+                    ready_for_prediction(model, fit),
+                    from_failure_times(data.times[:position], unit=data.unit),
+                    float(data.intervals[position]),
+                    position + 1,
+                )
+            )
+        series[name] = steps
+        tail_model = registry[key]()
+        tail_fit = tail_model.fit(from_failure_times(data.times[:inner], unit=data.unit), config)
+        tail_series[name] = [
+            predict_step(
+                tail_model,
+                ready_for_prediction(tail_model, tail_fit),
+                from_failure_times(data.times[: inner + offset], unit=data.unit),
+                float(data.intervals[inner + offset]),
+                inner + offset + 1,
+            )
+            for offset in range(tail)
+        ]
+    single = {
+        name: compute_metrics([step.actual for step in steps], [step.point for step in steps])
+        for name, steps in series.items()
+    }
+    return audit_series(dataset, spec, series, tail_series, single)

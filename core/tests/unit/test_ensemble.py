@@ -155,6 +155,39 @@ def test_plr_warmup_excludes_members_without_density():
     assert set(equal.points[0].weights) == {"A", "B", "C"}
 
 
+def test_errors_are_averaged_over_a_members_own_points():
+    """E7: missing points must not shrink a member's D and inflate its weight.
+
+    Actuals are 10, 20, 30, 40. Both members are off by 1 on every point they do
+    predict, so their mean squared error is 1 each and the weights must be 0.5/0.5.
+    B misses steps 2 and 3, so with a raw sum A would carry 3 and B only 1 and B
+    would take 1/(sqrt(1)) versus A's 1/(sqrt(3)) — about 0.63 instead of 0.5.
+    """
+    actuals = [10.0, 20.0, 30.0, 40.0]
+    a = _result([9.0, 19.0, 29.0, 39.0], actuals)
+    b = _result([9.0, 19.0, 29.0, 39.0], actuals)
+    missing = tuple(
+        RollingPoint(
+            i,
+            actuals[i],
+            IntervalForecast(i + 1, None, None, PredStatus.FAILED, reason="missing"),
+            False,
+            FitStatus.OK,
+            None,
+        )
+        if i in (1, 2)
+        else b.points[i]
+        for i in range(4)
+    )
+    b = RollingResult(missing, b.metrics, None, {})
+
+    for method in ("mse", "var"):
+        out = combine_rolling({"A": a, "B": b}, method, warmup=0)
+        assert out.points[3].weights == pytest.approx({"A": 0.5, "B": 0.5})
+        assert out.points[3].forecast.point == pytest.approx(39.0)
+        assert out.tuning["ensemble"]["n_steps_partial"] >= 1
+
+
 def test_unknown_method_and_members_are_rejected():
     results = {"A": _result([9.0, 18.0], [10.0, 20.0])}
     with pytest.raises(ValueError, match="unknown ensemble method"):
