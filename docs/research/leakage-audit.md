@@ -2,7 +2,7 @@
 
 > 状态：**初稿**（2026-11-14），对应任务卡 T4.2（Issue #44）
 > 复现：`rlab audit leakage <数据集> --n-train N --n-test M [--tail K] [--out DIR]`
-> 代码：`core/src/reliabilitylab/ensemble/audit.py`、`ensemble/weights.py`（与滚动组合共用同一套权重公式）
+> 代码：`core/src/reliabilitylab/ensemble/audit.py`（比较逻辑）、`ensemble/weights.py`（与滚动组合共用的权重公式）、`experiment.run_audit`（只用训练段拟合、逐点收集预测与密度）
 
 ## 1. 结论摘要
 

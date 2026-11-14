@@ -23,12 +23,10 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from reliabilitylab.data.contracts import EventData, from_failure_times
-from reliabilitylab.data.registry import load_dataset
+from reliabilitylab.data.contracts import EventData
 from reliabilitylab.ensemble.rolling import combine_rolling
 from reliabilitylab.ensemble.weights import equal_weights, plr_weights, static_weights
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus, ReliabilityModel
-from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 from reliabilitylab.validation.rolling import RollingPoint, RollingResult
 
@@ -61,6 +59,7 @@ class AuditSpec:
     n_test: int
     tail: int = 0
     methods: tuple[str, ...] = ("equal", "mse", "var", "plr")
+    seed: int = 0
 
     def resolved_tail(self) -> int:
         """Same split as :class:`~reliabilitylab.solvers.tuning.TimeSeriesTuner`.
@@ -293,7 +292,7 @@ def audit_series(
     )
 
 
-def _log_density(model: ReliabilityModel, history: EventData, actual: float) -> float | None:
+def log_density(model: ReliabilityModel, history: EventData, actual: float) -> float | None:
     if not getattr(model, "provides_predictive", False):
         return None
     try:
@@ -303,7 +302,7 @@ def _log_density(model: ReliabilityModel, history: EventData, actual: float) -> 
     return value if math.isfinite(value) else None
 
 
-def _predict(
+def predict_step(
     model: ReliabilityModel, fit_ok: bool, history: EventData, actual: float, index: int
 ) -> Step:
     if not fit_ok:
@@ -315,69 +314,7 @@ def _predict(
     point = forecast.point if forecast.status is PredStatus.OK else None
     if point is not None and not math.isfinite(point):
         point = None
-    return Step(index, actual, point, _log_density(model, history, actual))
-
-
-def collect(dataset: str, spec: AuditSpec, names: Sequence[str] | None = None) -> AuditReport:
-    """Fit once on the training segment and collect member forecasts and densities."""
-    data = load_dataset(dataset)
-    if not isinstance(data, EventData):
-        raise ValueError("leakage audit requires event data")
-    if spec.n_train < 1 or spec.n_test < 1 or spec.n_train + spec.n_test > data.n:
-        raise ValueError("invalid training/test window")
-    tail = spec.resolved_tail()
-    if tail >= spec.n_train:
-        raise ValueError("validation tail must be shorter than the training segment")
-    from reliabilitylab.experiment import model_registry
-
-    registry = model_registry()
-    keys = [key.strip().lower() for key in names] if names else list(registry)
-    unknown = [key for key in keys if key not in registry]
-    if unknown:
-        raise ValueError(f"unknown models: {', '.join(unknown)}")
-    config = default_fit_config()
-    series: dict[str, list[Step]] = {}
-    tail_series: dict[str, list[Step]] = {}
-    for key in keys:
-        name = key.upper()
-        model = registry[key]()
-        fit = model.fit(from_failure_times(data.times[: spec.n_train], unit=data.unit), config)
-        steps = []
-        for offset in range(spec.n_test):
-            position = spec.n_train + offset
-            history = from_failure_times(data.times[:position], unit=data.unit)
-            steps.append(
-                _predict(
-                    model,
-                    fit.status is FitStatus.OK,
-                    history,
-                    float(data.intervals[position]),
-                    position + 1,
-                )
-            )
-        series[name] = steps
-        tail_model = registry[key]()
-        inner = spec.n_train - tail
-        tail_fit = tail_model.fit(from_failure_times(data.times[:inner], unit=data.unit), config)
-        tail_steps = []
-        for offset in range(tail):
-            position = inner + offset
-            history = from_failure_times(data.times[:position], unit=data.unit)
-            tail_steps.append(
-                _predict(
-                    tail_model,
-                    tail_fit.status is FitStatus.OK,
-                    history,
-                    float(data.intervals[position]),
-                    position + 1,
-                )
-            )
-        tail_series[name] = tail_steps
-    single = {
-        name: compute_metrics([step.actual for step in steps], [step.point for step in steps])
-        for name, steps in series.items()
-    }
-    return audit_series(dataset, spec, series, tail_series, single)
+    return Step(index, actual, point, log_density(model, history, actual))
 
 
 def improvement(metrics: MetricSet, best: MetricSet) -> float | None:

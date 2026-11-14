@@ -429,12 +429,13 @@ def audit_leakage(
     """Compare leaky, static-honest and dynamic-honest combination weights."""
     from dataclasses import asdict
 
-    from reliabilitylab.ensemble.audit import AuditSpec, collect, improvement
+    from reliabilitylab.ensemble.audit import AuditSpec, improvement
+    from reliabilitylab.experiment import run_audit
 
     names = [name.strip() for name in models.split(",")] if models else None
     spec = AuditSpec(n_train, n_test, tail)
     try:
-        report = collect(dataset, spec, names)
+        report = run_audit(dataset, spec, names)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 

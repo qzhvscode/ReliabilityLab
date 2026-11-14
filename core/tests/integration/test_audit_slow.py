@@ -2,7 +2,8 @@
 
 import pytest
 
-from reliabilitylab.ensemble.audit import AuditSpec, collect, improvement
+from reliabilitylab.ensemble.audit import AuditSpec, improvement
+from reliabilitylab.experiment import run_audit
 
 
 @pytest.mark.slow
@@ -12,7 +13,7 @@ def test_three_datasets_report_a_b_c_rows():
         "ntds": AuditSpec(26, 5, tail=4),
         "sys3": AuditSpec(25, 13),
     }
-    reports = {name: collect(name, spec) for name, spec in windows.items()}
+    reports = {name: run_audit(name, spec) for name, spec in windows.items()}
     for name, report in reports.items():
         assert len(report.rows) == 12, f"{name} should report 3 approaches × 4 methods"
         assert {row.approach for row in report.rows} == {"A", "B", "C"}
