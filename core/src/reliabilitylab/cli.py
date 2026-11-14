@@ -3,6 +3,7 @@
 import csv
 import math
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import typer
@@ -400,6 +401,113 @@ def board_rolling(
                 writer.writerows(table)
         for path in plot_rolling(results, out):
             typer.echo(f"图: {path}")
+
+
+audit_app = typer.Typer(help="H5 数据泄漏审计", no_args_is_help=True)
+app.add_typer(audit_app, name="audit")
+
+APPROACH_LABELS = {
+    "A": "A 泄漏（测试段定权）",
+    "B": "B 静态无泄漏（训练段验证尾段）",
+    "C": "C 动态无泄漏（逐步滚动）",
+}
+
+METHOD_LABELS = {"equal": "等权", "mse": "均方误差倒数", "var": "方差倒数", "plr": "序列似然比"}
+
+
+@audit_app.command("leakage")
+def audit_leakage(
+    dataset: str,
+    n_train: Annotated[int, typer.Option("--n-train", help="训练段失效间隔数")],
+    n_test: Annotated[int, typer.Option("--n-test", help="测试段失效间隔数")],
+    tail: Annotated[int, typer.Option("--tail", help="验证尾段长度；0 表示按训练段的 20%")] = 0,
+    models: Annotated[
+        str | None, typer.Option("--models", help="成员，逗号分隔；默认全部模型")
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（CSV）")] = None,
+) -> None:
+    """Compare leaky, static-honest and dynamic-honest combination weights."""
+    from dataclasses import asdict
+
+    from reliabilitylab.ensemble.audit import AuditSpec, collect, improvement
+
+    names = [name.strip() for name in models.split(",")] if models else None
+    spec = AuditSpec(n_train, n_test, tail)
+    try:
+        report = collect(dataset, spec, names)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    best_name, best = report.best_single()
+    typer.echo(f"数据集: {dataset}；训练 {n_train}；测试 {n_test}；验证尾段 {spec.resolved_tail()}")
+    typer.echo(f"成员: {', '.join(report.members)}")
+    typer.echo("各模型测试段指标（按 MAE 升序）")
+    typer.echo("model,mae,ae,mspe,rmse,r2,n_used,n_missing_pred")
+    for name, metric in sorted(
+        report.single.items(),
+        key=lambda item: (item[1].mae is None, item[1].mae if item[1].mae else math.inf),
+    ):
+        typer.echo(
+            f"{name},{metric.mae},{metric.ae},{metric.mspe},{metric.rmse},{metric.r2},"
+            f"{metric.n_used},{metric.n_missing_pred}"
+        )
+    typer.echo(f"最优单模型: {best_name}（MAE {best.mae}）")
+
+    typer.echo("三种做法 × 四种权重")
+    typer.echo("approach,method,mae,ae,mspe,rmse,r2,weights,note")
+    for row in report.rows:
+        values = asdict(row.metrics)
+        weights = ";".join(f"{name}={value:.4g}" for name, value in row.weights)
+        typer.echo(
+            f"{row.approach},{row.method},{values['mae']},{values['ae']},{values['mspe']},"
+            f"{values['rmse']},{values['r2']},{weights},{row.note}"
+        )
+
+    typer.echo("泄漏带来的虚假提升（MAE，相对最优单模型）")
+    typer.echo("method,mae_A,mae_B,mae_C,impr_A,impr_B,impr_C,vanished_B,vanished_C")
+    for method in spec.methods:
+        leaky = report.row("A", method).metrics
+        if leaky.mae is None:
+            continue
+        honest_b = report.row("B", method).metrics
+        honest_c = report.row("C", method).metrics
+        impr_a = improvement(leaky, best)
+        impr_b = improvement(honest_b, best)
+        impr_c = improvement(honest_c, best)
+        vanished_b = impr_a - impr_b if impr_a is not None and impr_b is not None else None
+        vanished_c = impr_a - impr_c if impr_a is not None and impr_c is not None else None
+        typer.echo(
+            f"{method},{leaky.mae},{honest_b.mae},{honest_c.mae},"
+            f"{impr_a},{impr_b},{impr_c},{vanished_b},{vanished_c}"
+        )
+    typer.echo(
+        "说明：impr_X = (最优单模型 MAE − X 的 MAE) / 最优单模型 MAE；"
+        "vanished_X = impr_A − impr_X，即无泄漏做法中消失的那部分优势。"
+    )
+
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        with (out / "leakage_audit.csv").open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(
+                ["approach", "method", "mae", "ae", "mspe", "rmse", "r2", "weights", "note"]
+            )
+            for row in report.rows:
+                values = asdict(row.metrics)
+                writer.writerow(
+                    [
+                        row.approach,
+                        row.method,
+                        values["mae"],
+                        values["ae"],
+                        values["mspe"],
+                        values["rmse"],
+                        values["r2"],
+                        ";".join(f"{name}={value:.6g}" for name, value in row.weights),
+                        row.note,
+                    ]
+                )
+        typer.echo(f"表: {out / 'leakage_audit.csv'}")
 
 
 if __name__ == "__main__":
