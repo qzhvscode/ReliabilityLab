@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator
 from datetime import UTC
+from functools import lru_cache
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -17,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from reliabilitylab.data.contracts import EventData
 from reliabilitylab.data.eda import summarize
-from reliabilitylab.data.registry import list_datasets, load_dataset
+from reliabilitylab.data.registry import dataset_sha256, list_datasets, load_dataset
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
 from reliabilitylab.validation.rolling import RollingSpec
 from sqlalchemy import create_engine, select, text
@@ -52,6 +53,12 @@ def _finite(value: Any) -> float | None:
         return None
     number = float(value)
     return number if math.isfinite(number) else None
+
+
+@lru_cache(maxsize=128)
+def cached_summary(name: str, sha256: str) -> Any:
+    """EDA summary keyed by (name, checksum); a registry update changes the key."""
+    return summarize(load_dataset(name))
 
 
 def _finite_map(values: dict[str, Any] | None) -> dict[str, float | None] | None:
@@ -238,7 +245,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         """List registry datasets with sample size, unit and trend category."""
         rows = []
         for name in list_datasets():
-            report = summarize(load_dataset(name))
+            report = cached_summary(name, dataset_sha256(name))
             rows.append(
                 DatasetSummary(
                     name=name,

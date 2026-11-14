@@ -75,6 +75,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 安装中文字体
+        # 报告测试会调用 rlab run 生成带中文标签的图，缺少字体会显式报错
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && \
+               sudo apt-get install -y -o Acquire::Retries=3 fonts-noto-cjk; then
+              exit 0
+            fi
+            echo "第 ${attempt} 次安装失败，30 秒后重试"
+            sleep 30
+          done
+          exit 1
       - name: 安装核心与持久化包
         run: pip install -e "core[dev,data]" -e "api[dev]"
       - name: SQLite 与 MySQL 迁移和读写测试
