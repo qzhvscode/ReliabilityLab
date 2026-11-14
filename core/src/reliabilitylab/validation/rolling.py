@@ -28,6 +28,12 @@ class RollingPoint:
     refitted: bool
     fit_status: FitStatus
     fit: FitResult | None
+    logpdf: float | None = None
+    """Predictive log density at the observed interval; used by ensemble PLR weights."""
+    weights: dict[str, float] | None = None
+    """Per-member weights for an ensemble point; ``None`` for a single model."""
+    members: tuple[str, ...] = ()
+    """Members that actually contributed to an ensemble point."""
 
     @property
     def index(self) -> int:
@@ -62,9 +68,18 @@ class CommonBoard:
 
 
 def run_rolling(
-    model_factory: Callable, data: EventData, spec: RollingSpec, config: FitConfig
+    model_factory: Callable,
+    data: EventData,
+    spec: RollingSpec,
+    config: FitConfig,
+    *,
+    record_logpdf: bool = False,
 ) -> RollingResult:
-    """Refit on history only; failed fits or predictions remain explicit and isolated."""
+    """Refit on history only; failed fits or predictions remain explicit and isolated.
+
+    ``record_logpdf`` stores the predictive log density at each observed interval;
+    ensembles need it for PLR weights, other evaluations skip the extra work.
+    """
     if not isinstance(data, EventData):
         raise ValueError("rolling requires event data")
     start = spec.start if spec.start is not None else max(math.ceil(data.n / 2), 20)
@@ -121,8 +136,18 @@ def run_rolling(
                 basis=forecast.basis,
                 reason="missing or non-finite point",
             )
+        logpdf = None
+        if record_logpdf and getattr(model, "provides_predictive", False):
+            try:
+                value = model.predictive_logpdf(history, float(data.intervals[i]))
+            except Exception:  # not fitted, EXHAUSTED, or no finite density
+                value = None
+            if value is not None and math.isfinite(value):
+                logpdf = float(value)
         points.append(
-            RollingPoint(i, float(data.intervals[i]), forecast, refitted, fit.status, fit)
+            RollingPoint(
+                i, float(data.intervals[i]), forecast, refitted, fit.status, fit, logpdf=logpdf
+            )
         )
     metrics = compute_metrics(
         [p.actual for p in points],

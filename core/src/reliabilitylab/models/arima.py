@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from reliabilitylab.data.contracts import EventData
 from reliabilitylab.data.stationarity import adf_test, runs_test
 from reliabilitylab.models.base import (
     EstimationIssue,
@@ -37,6 +38,7 @@ class ARIMA(DataDrivenModel):
 
     name = "ARIMA"
     family = "timeseries"
+    provides_predictive = True
 
     def __init__(
         self,
@@ -55,6 +57,7 @@ class ARIMA(DataDrivenModel):
         self.acf: np.ndarray | None = None
         self.pacf: np.ndarray | None = None
         self._results = None
+        self._last_applied: tuple[bytes, object] | None = None
 
     def _choose_d(self, series: np.ndarray, notes: list[str]) -> tuple[int, float, float]:
         """Smallest d whose differenced series rejects a unit root (ADF p < 0.05)."""
@@ -119,6 +122,7 @@ class ARIMA(DataDrivenModel):
             )
         res, converged = fitted[(best.p, best.q)]
         self._results = res
+        self._last_applied = None
 
         ar_ok = bool(np.all(np.abs(res.arroots) > 1)) if best.p else True
         ma_ok = bool(np.all(np.abs(res.maroots) > 1)) if best.q else True
@@ -153,10 +157,59 @@ class ARIMA(DataDrivenModel):
             )
         return TrainOutcome(params, status, notes, float(res.llf), float(res.aic))
 
+    def _apply(self, series: np.ndarray):
+        """Filter a history with frozen parameters, reusing the last identical series."""
+        values = np.asarray(series, dtype=float)
+        key = values.tobytes()
+        if self._last_applied is not None and self._last_applied[0] == key:
+            return self._last_applied[1]
+        applied = self._results.apply(values, refit=False)
+        self._last_applied = (key, applied)
+        return applied
+
     def _one_step(self, series: np.ndarray) -> float:
         """Filter the given history with the frozen parameters, then forecast one step."""
-        applied = self._results.apply(np.asarray(series, dtype=float), refit=False)
-        return float(applied.forecast(1)[0])
+        return float(self._apply(series).forecast(1)[0])
+
+    def _predictive_normal(self, history: EventData) -> tuple[float, float]:
+        """One-step normal approximation: mean and standard deviation from statsmodels."""
+        if not self._ready():
+            raise ValueError("model not fitted")
+        if not isinstance(history, EventData):
+            raise ValueError("predictive distribution requires event history")
+        applied = self._apply(np.asarray(history.intervals, dtype=float))
+        forecast = applied.get_forecast(1)
+        mean = float(np.asarray(forecast.predicted_mean)[0])
+        # statsmodels 0.14 exposes var_pred_mean only; add sigma2 for the new observation.
+        variance = getattr(forecast, "var_pred", None)
+        if variance is not None:
+            variance = float(np.asarray(variance)[0])
+        else:
+            params = dict(
+                zip(
+                    self._results.param_names,
+                    np.asarray(self._results.params),
+                    strict=True,
+                )
+            )
+            variance = float(np.asarray(forecast.var_pred_mean)[0]) + float(params["sigma2"])
+        if not (math.isfinite(mean) and math.isfinite(variance) and variance > 0):
+            raise ValueError("ARIMA predictive variance is not positive and finite")
+        return mean, math.sqrt(variance)
+
+    def predictive_logpdf(self, history: EventData, x: float) -> float:
+        """Normal-approximation log density of the next interval (see ARIMA model-spec)."""
+        from scipy.stats import norm
+
+        mean, sd = self._predictive_normal(history)
+        return float(norm.logpdf(x, loc=mean, scale=sd))
+
+    def predictive_cdf(self, history: EventData, x: float) -> float:
+        """Normal-approximation CDF of the next interval."""
+        from scipy.stats import norm
+
+        mean, sd = self._predictive_normal(history)
+        return float(norm.cdf(x, loc=mean, scale=sd))
 
     def predict(self, steps: int) -> list[IntervalForecast]:
         """Multi-step forecast from the training series (statsmodels ``forecast``)."""

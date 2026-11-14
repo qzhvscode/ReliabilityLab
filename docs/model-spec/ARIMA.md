@@ -60,6 +60,14 @@ E[R]=\frac{2n_1n_2}{n_1+n_2}+1,\quad
 
 点预测是条件期望，可能为负。**负值不截断**，`reason = "negative_interval"`，评测表的 `n_negative` 列计数。
 
+### 预测分布（正态近似）
+
+`predictive_logpdf(history, x)` / `predictive_cdf(history, x)` 用正态分布近似下一间隔：
+
+- 均值：`results.apply(history.intervals, refit=False).get_forecast(1).predicted_mean`；
+- 方差：statsmodels 0.14 只提供 `var_pred_mean`（预测均值的方差），代码加上模型参数 `sigma2` 作为含新息的一步预测总方差；若未来版本提供 `var_pred`，优先使用 `var_pred`；
+- 这是**近似**，不是 ARIMA 的精确预测分布；正态分布允许负值，代码不截断。该接口只用于组合模型的序列似然比和第 5 周的预测质量诊断，不改变点预测与指标。
+
 ## 7. 失败状态
 
 | 状态 | 条件 |
