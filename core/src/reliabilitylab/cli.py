@@ -442,17 +442,22 @@ def audit_leakage(
     best_name, best = report.best_single()
     typer.echo(f"数据集: {dataset}；训练 {n_train}；测试 {n_test}；验证尾段 {spec.resolved_tail()}")
     typer.echo(f"成员: {', '.join(report.members)}")
-    typer.echo("各模型测试段指标（按 MAE 升序）")
-    typer.echo("model,mae,ae,mspe,rmse,r2,n_used,n_missing_pred")
+    typer.echo("各模型测试段指标（按 MAE 升序；coverage 为有效点占测试段的比例）")
+    typer.echo("model,mae,ae,mspe,rmse,r2,n_used,coverage,n_missing_pred")
     for name, metric in sorted(
         report.single.items(),
         key=lambda item: (item[1].mae is None, item[1].mae if item[1].mae else math.inf),
     ):
+        coverage = report.coverage(name)
         typer.echo(
             f"{name},{metric.mae},{metric.ae},{metric.mspe},{metric.rmse},{metric.r2},"
-            f"{metric.n_used},{metric.n_missing_pred}"
+            f"{metric.n_used},{'' if coverage is None else f'{coverage:.2f}'},"
+            f"{metric.n_missing_pred}"
         )
-    typer.echo(f"最优单模型: {best_name}（MAE {best.mae}）")
+    typer.echo(
+        f"最优单模型（覆盖率 ≥ 50%）: {best_name}（MAE {best.mae}，"
+        f"覆盖 {report.coverage(best_name):.2f}）"
+    )
 
     typer.echo("三种做法 × 四种权重")
     typer.echo("approach,method,mae,ae,mspe,rmse,r2,weights,note")
