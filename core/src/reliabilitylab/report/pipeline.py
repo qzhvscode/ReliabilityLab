@@ -33,7 +33,15 @@ from reliabilitylab.viz.eda_plots import plot_eda
 from reliabilitylab.viz.model_plots import plot_board, plot_rolling
 
 GROUPED_MODELS = ("go", "iss")
-PACKAGES = ("numpy", "scipy", "statsmodels", "matplotlib", "pandas", "reliabilitylab")
+PACKAGES = (
+    "numpy",
+    "scipy",
+    "statsmodels",
+    "matplotlib",
+    "pandas",
+    "scikit-learn",
+    "reliabilitylab",
+)
 
 
 @dataclass(frozen=True)
@@ -78,7 +86,8 @@ class RunReport:
     csv: list[Path] = field(default_factory=list)
 
     def versions(self) -> dict[str, str]:
-        values = {"python": platform.python_version()}
+        """Runtime versions plus the OS, which changes BP/SVR convergence."""
+        values = {"python": platform.python_version(), "os": platform.platform()}
         for name in PACKAGES:
             try:
                 values[name] = metadata.version(name)
@@ -282,6 +291,27 @@ def _export_tables(report: RunReport, out: Path) -> list[Path]:
                 )
             paths.append(out / filename)
             _write_csv(paths[-1], METRIC_HEADERS, rows)
+    if report.residuals:
+        rows = [
+            [
+                name,
+                test.n,
+                test.mean,
+                test.std,
+                test.skewness,
+                test.ljung_box_p,
+                test.ljung_box_lag,
+                test.runs_z,
+                test.note,
+            ]
+            for name, test in report.residuals.items()
+        ]
+        paths.append(out / "residual_tests.csv")
+        _write_csv(
+            paths[-1],
+            ["model", "n", "mean", "std", "skewness", "ljung_box_p", "lag", "runs_z", "note"],
+            rows,
+        )
     if report.audit is not None:
         rows = [
             [
