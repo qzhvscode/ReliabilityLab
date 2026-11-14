@@ -26,7 +26,13 @@ from dataclasses import dataclass
 from reliabilitylab.data.contracts import EventData
 from reliabilitylab.ensemble.rolling import combine_rolling
 from reliabilitylab.ensemble.weights import equal_weights, plr_weights, static_weights
-from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus, ReliabilityModel
+from reliabilitylab.models.base import (
+    FitResult,
+    FitStatus,
+    IntervalForecast,
+    PredStatus,
+    ReliabilityModel,
+)
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 from reliabilitylab.validation.rolling import RollingPoint, RollingResult
 
@@ -98,12 +104,30 @@ class AuditReport:
     single: Mapping[str, MetricSet]
     rows: tuple[AuditRow, ...]
 
-    def best_single(self) -> tuple[str, MetricSet]:
-        """Best member by MAE; missing MAE sorts last."""
+    def best_single(self, min_coverage: float = 0.5) -> tuple[str, MetricSet]:
+        """Best member by MAE among those covering enough test points.
+
+        A member that predicts one of eight points cannot be the benchmark for a
+        combination scored on all of them, so members below ``min_coverage`` are
+        skipped (falling back to every member if none qualifies).
+        """
+        eligible = {
+            name: metrics
+            for name, metrics in self.single.items()
+            if (self.coverage(name) or 0.0) >= min_coverage
+        }
+        pool = eligible or dict(self.single)
         return min(
-            self.single.items(),
+            pool.items(),
             key=lambda item: (item[1].mae is None, item[1].mae if item[1].mae else math.inf),
         )
+
+    def coverage(self, name: str) -> float | None:
+        """Share of test points on which this member produced a usable prediction."""
+        if not self.spec.n_test:
+            return None
+        metrics = self.single.get(name)
+        return None if metrics is None else metrics.n_used / self.spec.n_test
 
     def row(self, approach: str, method: str) -> AuditRow:
         for row in self.rows:
@@ -302,10 +326,23 @@ def log_density(model: ReliabilityModel, history: EventData, actual: float) -> f
     return value if math.isfinite(value) else None
 
 
+def ready_for_prediction(model: ReliabilityModel, fit: FitResult | None) -> bool:
+    """Whether the fitted state may be used for prediction.
+
+    H1 deliberately keeps boundary estimates that a model declares predictable
+    (ISS with beta to 0 is the GO-equivalent closed-boundary estimate), so the
+    audit must use the same rule instead of requiring ``FitStatus.OK``.
+    """
+    readiness = getattr(model, "_prediction_ready", None)
+    if callable(readiness):
+        return bool(readiness())
+    return fit is not None and fit.status is FitStatus.OK
+
+
 def predict_step(
-    model: ReliabilityModel, fit_ok: bool, history: EventData, actual: float, index: int
+    model: ReliabilityModel, ready: bool, history: EventData, actual: float, index: int
 ) -> Step:
-    if not fit_ok:
+    if not ready:
         return Step(index, actual, None)
     try:
         forecast = model.predict_next(history)

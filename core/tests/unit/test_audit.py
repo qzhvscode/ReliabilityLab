@@ -106,3 +106,42 @@ def test_dynamic_weights_at_step_k_ignore_later_test_values():
     for earlier, later in zip(before[:4], after[:4], strict=True):
         assert later == pytest.approx(earlier)
     assert before[4] != pytest.approx(after[4])
+
+
+def test_boundary_estimate_stays_predictable():
+    """ISS with beta to 0 is a boundary fit that H1 still predicts with."""
+    from reliabilitylab.ensemble.audit import ready_for_prediction
+    from reliabilitylab.models.base import FitResult, FitStatus
+
+    class Boundary:
+        def _prediction_ready(self) -> bool:
+            return True
+
+    class Plain:
+        pass
+
+    fit = FitResult("ISS", {"beta": 0.0}, None, -1.0, 2.0, 25, FitStatus.AT_BOUNDARY, (), "", 0.0)
+    assert ready_for_prediction(Boundary(), fit) is True
+    assert ready_for_prediction(Plain(), fit) is False
+    failed = FitResult("JM", {}, None, -1.0, 2.0, 25, FitStatus.FAILED, (), "", 0.0)
+    assert ready_for_prediction(Plain(), failed) is False
+
+
+def test_best_single_skips_low_coverage_members():
+    """A member with one point cannot be the benchmark for the whole segment."""
+    series = {
+        "FULL": [Step(i + 1, 100.0, 120.0) for i in range(8)],  # MAE 20, 8/8
+        "SHORT": [Step(i + 1, 100.0, 101.0) for i in range(8)],  # MAE 1 but one point
+    }
+    series["SHORT"] = [
+        series["SHORT"][0],
+        *[Step(i + 1, 100.0, None) for i in range(1, 8)],
+    ]
+    tail = {
+        "FULL": [Step(i + 1, 100.0, 100.0) for i in range(3)],
+        "SHORT": [Step(i + 1, 100.0, 100.0) for i in range(3)],
+    }
+    report = _report(series, tail)
+    assert report.best_single()[0] == "FULL"
+    assert report.best_single(min_coverage=0.0)[0] == "SHORT"
+    assert report.coverage("SHORT") == pytest.approx(1 / 8)

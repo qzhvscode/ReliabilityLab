@@ -16,6 +16,7 @@ from reliabilitylab.ensemble.audit import (
     Step,
     audit_series,
     predict_step,
+    ready_for_prediction,
 )
 from reliabilitylab.models.arima import ARIMA
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
@@ -268,7 +269,7 @@ def run_audit(
             steps.append(
                 predict_step(
                     model,
-                    fit.status is FitStatus.OK,
+                    ready_for_prediction(model, fit),
                     from_failure_times(data.times[:position], unit=data.unit),
                     float(data.intervals[position]),
                     position + 1,
@@ -280,7 +281,7 @@ def run_audit(
         tail_series[name] = [
             predict_step(
                 tail_model,
-                tail_fit.status is FitStatus.OK,
+                ready_for_prediction(tail_model, tail_fit),
                 from_failure_times(data.times[: inner + offset], unit=data.unit),
                 float(data.intervals[inner + offset]),
                 inner + offset + 1,
