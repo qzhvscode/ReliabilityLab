@@ -10,16 +10,15 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
+from reliabilitylab.ensemble.weights import (
+    ENSEMBLE_METHODS,
+    equal_weights,
+    plr_weights,
+    static_weights,
+)
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
 from reliabilitylab.validation.metrics import compute_metrics
 from reliabilitylab.validation.rolling import RollingPoint, RollingResult
-
-ENSEMBLE_METHODS = {
-    "equal": "ENS-EQ",
-    "mse": "ENS-MSE",
-    "var": "ENS-VAR",
-    "plr": "ENS-PLR",
-}
 
 
 def _aligned(
@@ -48,29 +47,18 @@ def _is_valid(point: RollingPoint | None) -> bool:
     )
 
 
-def _equal(members: Sequence[str]) -> dict[str, float]:
-    if not members:
-        return {}
-    weight = 1.0 / len(members)
-    return {member: weight for member in members}
-
-
-def _normalise(scores: Mapping[str, float]) -> dict[str, float]:
-    """Log-sum-exp normalisation; avoids underflow for long likelihood products."""
-    if not scores:
-        return {}
-    top = max(scores.values())
-    weights = {name: math.exp(value - top) for name, value in scores.items()}
-    total = sum(weights.values())
-    return {name: value / total for name, value in weights.items()}
-
-
-def _error_sums(
+def _mean_squared_errors(
     maps: dict[str, dict[int, RollingPoint]],
     members: Sequence[str],
     prior: Sequence[int],
 ) -> dict[str, float]:
-    sums = {}
+    """Mean squared one-step error per member over its own usable prior points.
+
+    Averaging (rather than summing) keeps a member with few usable points from
+    looking better than it is: a sum over two points is always smaller than a sum
+    over four, so the raw sum would silently favour the sparser member.
+    """
+    means = {}
     for member in members:
         total = 0.0
         count = 0
@@ -80,8 +68,8 @@ def _error_sums(
                 total += (point.actual - point.forecast.point) ** 2
                 count += 1
         if count:
-            sums[member] = total
-    return sums
+            means[member] = total / count
+    return means
 
 
 def _static_weights(
@@ -93,18 +81,11 @@ def _static_weights(
 ) -> dict[str, float]:
     prior = [item for item in indices if item < index]
     if not prior:
-        return _equal(valid)
-    sums = _error_sums(maps, valid, prior)
-    if not sums:
-        return _equal(valid)
-    zeros = [name for name, value in sums.items() if value <= 0]
-    if zeros:  # perfect prior predictions dominate; ties share equally
-        return _equal(zeros)
-    if method == "mse":
-        scores = {name: -0.5 * math.log(value) for name, value in sums.items()}
-    else:  # variance inverse, equation 6.62
-        scores = {name: -math.log(value) for name, value in sums.items()}
-    return _normalise(scores)
+        return equal_weights(valid)
+    means = _mean_squared_errors(maps, valid, prior)
+    if not means:
+        return equal_weights(valid)
+    return static_weights(method, means)
 
 
 def _plr_weights(
@@ -116,7 +97,7 @@ def _plr_weights(
     """Sequential likelihood weights; every member already provides a log density."""
     prior = [item for item in indices if item < index]
     if not prior:
-        return _equal(valid)
+        return equal_weights(valid)
     scores: dict[str, float] = {}
     for member in valid:
         logs = [maps[member][item].logpdf for item in prior]
@@ -124,8 +105,8 @@ def _plr_weights(
             continue
         scores[member] = float(sum(logs))
     if not scores:
-        return _equal(valid)
-    return _normalise(scores)
+        return equal_weights(valid)
+    return plr_weights(scores)
 
 
 def combine_rolling(
@@ -186,7 +167,7 @@ def combine_rolling(
             partial_steps += 1
         else:
             if method == "equal" or step < warmup:
-                weights = _equal(valid)
+                weights = equal_weights(valid)
             elif method == "plr":
                 weights = _plr_weights(maps, indices, index, valid)
             else:
