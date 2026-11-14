@@ -511,5 +511,54 @@ def audit_leakage(
         typer.echo(f"表: {out / 'leakage_audit.csv'}")
 
 
+def _saver():
+    """Return an optional persistence hook without importing the API package directly."""
+    from importlib.metadata import entry_points
+
+    for entry in entry_points(group="reliabilitylab.savers"):
+        return entry.load()
+    try:
+        from reliabilitylab_api.save_hook import save_run  # optional integration
+    except ModuleNotFoundError:
+        return None
+    return save_run
+
+
+@app.command("run")
+def run_report(
+    dataset: Annotated[str, typer.Option("--dataset", help="数据集名称，例如 sys1 或 ntds")],
+    models: Annotated[str, typer.Option("--models", help="模型，逗号分隔或 all")] = "all",
+    n_train: Annotated[int | None, typer.Option("--n-train", help="留出训练段长度")] = None,
+    n_test: Annotated[int | None, typer.Option("--n-test", help="留出测试段长度")] = None,
+    start: Annotated[int | None, typer.Option("--start", help="滚动起点 n₀")] = None,
+    tune: Annotated[
+        bool, typer.Option("--tune", help="对 BP 与 SVR 做训练段内的超参数搜索")
+    ] = False,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="输出目录，默认 reports/<数据集>")
+    ] = None,
+    save: Annotated[bool, typer.Option("--save", help="写入数据库；未配置时提示并跳过")] = False,
+) -> None:
+    """Run every stage once and write a single-file HTML report."""
+    from reliabilitylab.report import RunSpec, run, write
+
+    chosen = (
+        None
+        if models.strip().lower() in ("", "all")
+        else tuple(name.strip() for name in models.split(","))
+    )
+    target = out if out is not None else Path("reports") / dataset
+    spec = RunSpec(dataset, chosen, n_train, n_test, start, tune, 0, target, save)
+    try:
+        report = run(spec, saver=_saver() if save else None)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    path = write(report, target / "report.html")
+    typer.echo(f"报告: {path}")
+    typer.echo(f"用时: {report.seconds:.1f} 秒；图: {target / 'figures'}")
+    if save:
+        typer.echo(f"数据库: {report.database}")
+
+
 if __name__ == "__main__":
     app()
