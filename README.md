@@ -117,6 +117,20 @@ pytest api/tests
 
 `api/tests` 会断言 `docs/api/openapi.yaml` 与代码生成的 schema 完全一致；NaN 与 inf 在 JSON 中统一为 `null`，原始 `status` 保留。
 
+## 一键生成报告
+
+一条命令跑完数据摘要、趋势检验、模型拟合、留出评测、H1 滚动评测、四种组合、泄漏审计、残差检验与绘图，输出单文件 HTML（图片以 base64 内嵌，可离线打开或打印成 PDF）：
+
+```bash
+rlab run --dataset ntds                    # 默认全部模型，输出 reports/ntds/report.html
+rlab run --dataset sys1 --tune             # BP/SVR 做训练段内的超参数搜索
+rlab run --dataset sys1 --n-train 100 --n-test 36 --start 68
+```
+
+默认留出取前 75% 作训练，滚动起点 `n₀ = max(⌈n/2⌉, 20)`。输出目录含 `report.html`、`figures/`、三张指标 CSV（留出、严格层、可比层）与 `leakage_audit.csv`。分组数据（如 tohma）只做趋势检验与 GO/ISS 拟合，报告中写明“分组数据不做间隔预测评测”。
+
+`--save` 在配置了 `DATABASE_URL` 时写入数据库；未配置或未安装 `api` 时只提示并跳过，不中断运行。示例报告见 `docs/examples/`。
+
 ## 仓库结构
 
 ```text
