@@ -36,6 +36,7 @@ def plot_board(
         label="实测",
     )
     ax.axvline(data.times[spec.n_train - 1], color="gray", linestyle=":", label="训练/测试分界")
+    skipped = []
     for name, model in models.items():
         if results[name].fit.status is not FitStatus.OK:
             continue
@@ -55,11 +56,22 @@ def plot_board(
         elif hasattr(model, "mean_value"):
             curve = [model.mean_value(float(t)) for t in times]
         else:  # data-driven models predict intervals only; no mean value function
+            skipped.append(name)
             continue
         ax.plot(times, curve, label=name)
     ax.set(xlabel="时间 / " + data.unit, ylabel="累计失效数")
     ax.legend()
     fig.tight_layout()
+    if skipped:
+        fig.subplots_adjust(bottom=0.18)
+        fig.text(
+            0.5,
+            0.01,
+            "未画均值曲线（无均值函数）：" + "、".join(skipped),
+            ha="center",
+            va="bottom",
+            fontsize=8,
+        )
     cumulative = out / "cumulative.png"
     fig.savefig(cumulative, dpi=150)
     plt.close(fig)
@@ -140,4 +152,17 @@ def plot_rolling(results: dict, out: Path) -> list[Path]:
     errors = out / "rolling_absolute_errors.png"
     fig.savefig(errors, dpi=150)
     plt.close(fig)
-    return [forecast, errors]
+
+    from reliabilitylab.viz.diagnostics import plot_accuracy_bars, plot_residual_distributions
+
+    order = sorted(
+        results,
+        key=lambda name: (
+            board.ranks.get(name) is None,
+            board.ranks.get(name) or 10**6,
+            name,
+        ),
+    )
+    bars = plot_accuracy_bars(board.common, out, order=order)
+    residuals = plot_residual_distributions(results, out, order=order)
+    return [forecast, errors, bars, residuals]

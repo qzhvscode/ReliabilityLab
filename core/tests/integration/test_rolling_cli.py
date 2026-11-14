@@ -1,11 +1,48 @@
 """Rolling CLI exports the same model/point data used for scoring."""
 
 import csv
+import math
 
 import pytest
 from typer.testing import CliRunner
 
 from reliabilitylab.cli import app
+from reliabilitylab.validation.metrics import MetricSet
+from reliabilitylab.viz.diagnostics import LABELS, METRICS, build_accuracy_figure
+
+
+def test_accuracy_bars_match_common_csv(tmp_path):
+    """P2: every bar height equals the value written to ``rolling_common.csv``."""
+    result = CliRunner().invoke(
+        app,
+        ["board", "rolling", "ntds", "--start", "26", "--models", "jm,go", "--out", str(tmp_path)],
+    )
+    assert result.exit_code == 0, result.output
+    with (tmp_path / "rolling_common.csv").open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    metrics = {
+        row["model"]: MetricSet(
+            *(float(row[name]) for name in ("mae", "ae", "mspe", "rmse", "r2")),
+            int(row["n_total"]),
+            int(row["n_used"]),
+            int(row["n_missing_pred"]),
+            int(row["n_ae_undefined"]),
+        )
+        for row in rows
+    }
+    order = [row["model"] for row in rows]
+    fig, _ = build_accuracy_figure(metrics, order=order)
+    axes = {axis.get_title(): axis for axis in fig.axes}
+    assert set(axes) == {LABELS[metric] for metric in METRICS}
+    for metric in METRICS:
+        heights = [patch.get_height() for patch in axes[LABELS[metric]].patches]
+        expected = [float(row[metric]) for row in rows]
+        assert heights == pytest.approx(expected, nan_ok=True)
+        assert all(
+            math.isclose(height, value, rel_tol=1e-12, abs_tol=1e-12)
+            for height, value in zip(heights, expected, strict=True)
+            if not math.isnan(value)
+        )
 
 
 def test_rolling_cli_and_exports(tmp_path):
@@ -27,6 +64,8 @@ def test_rolling_cli_and_exports(tmp_path):
         assert csv.DictReader(f).fieldnames == ["model", "coverage", "reason"]
     assert (tmp_path / "rolling_forecasts.png").stat().st_size > 0
     assert (tmp_path / "rolling_absolute_errors.png").stat().st_size > 0
+    assert (tmp_path / "accuracy_bars.png").stat().st_size > 0
+    assert (tmp_path / "residual_distributions.png").stat().st_size > 0
 
 
 def test_rolling_cli_with_ensembles(tmp_path):
