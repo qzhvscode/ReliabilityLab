@@ -180,10 +180,21 @@ def _section_4(report: RunReport) -> str:
             "因此本节与滚动评测、组合模型、泄漏审计均不适用。</div>"
         )
     spec = report.holdout_spec
+    total = spec.n_test if spec.n_test else 1
+
+    def coverage(name: str) -> float:
+        return report.holdout[name].metrics.n_used / total
+
     rows = []
+    # Members that cover less than half the test segment go last: their MAE is a
+    # score on a handful of points and must not head the table.
     for name, result in sorted(
         report.holdout.items(),
-        key=lambda item: (item[1].metrics.mae is None, item[1].metrics.mae or float("inf")),
+        key=lambda item: (
+            item[1].metrics.n_used / total < 0.5,
+            item[1].metrics.mae is None,
+            item[1].metrics.mae or float("inf"),
+        ),
     ):
         row = metric_row(result.metrics)
         rows.append(
@@ -196,9 +207,20 @@ def _section_4(report: RunReport) -> str:
                 row["RMSE"],
                 row["R²"],
                 row["n_used"],
+                f"{coverage(name):.2f}",
                 row["n_missing"],
             ]
         )
+    low = [name for name in report.holdout if coverage(name) < 0.5]
+    low_note = (
+        '<div class="note">覆盖率低于 50% 的模型排在表尾，其指标只代表少数测试点：'
+        + _esc(
+            "、".join(f"{name}（{report.holdout[name].metrics.n_used}/{total}）" for name in low)
+        )
+        + "。跨模型比较请看覆盖率。</div>"
+        if low
+        else ""
+    )
     caption = (
         f"训练 {spec.n_train} / 测试 {spec.n_test}；口径：条件一步预测（"
         if spec.mode == "conditional"
@@ -207,7 +229,11 @@ def _section_4(report: RunReport) -> str:
     return (
         "<h2>4 留出评测</h2>"
         f'<p class="meta">{_esc(caption)}{_esc(spec.mode)}）</p>'
-        + _table(["模型", "状态", "MAE", "AE", "MSPE", "RMSE", "R²", "n_used", "缺预测"], rows)
+        f"{low_note}"
+        + _table(
+            ["模型", "状态", "MAE", "AE", "MSPE", "RMSE", "R²", "n_used", "覆盖率", "缺预测"],
+            rows,
+        )
         + _figures(report, "holdout")
     )
 
@@ -268,9 +294,13 @@ def _section_6(report: RunReport) -> str:
         return "<h2>6 组合模型</h2>" + '<div class="note">分组数据不做组合模型。</div>'
     rows = []
     notes = []
+    board = report.board
     for name, result in report.ensembles.items():
         info = result.tuning.get("ensemble", {})
-        row = metric_row(result.metrics)
+        # Same scoring points as section 5, otherwise the two tables show two MAEs
+        # for the same combination and look contradictory.
+        scored = board.common.get(name, result.metrics) if board else result.metrics
+        row = metric_row(scored)
         rows.append(
             [
                 name,
@@ -291,7 +321,9 @@ def _section_6(report: RunReport) -> str:
     note = f'<p class="meta">{_esc("；".join(notes))}。</p>' if notes else ""
     return (
         "<h2>6 组合模型</h2>"
-        '<p class="meta">权重只用第 i 步之前的信息；前 warmup 步用等权。</p>'
+        '<p class="meta">权重只用第 i 步之前的信息；前 warmup 步用等权。'
+        "指标口径与第 5 节一致（严格共同点），不是各组合在自己全部点上的成绩；"
+        "后者见 metrics_rolling_strict.csv 与逐点 CSV。</p>"
         + _table(["组合", "权重方法", "MAE", "AE", "MSPE", "RMSE", "R²", "成员", "warmup"], rows)
         + note
     )
@@ -335,11 +367,22 @@ def _section_7(report: RunReport) -> str:
                 improvement(honest_c, best),
             ]
         )
+    coverage_rows = [
+        [name, metrics.n_used, audit.spec.n_test, f"{audit.coverage(name) or 0:.2f}"]
+        for name, metrics in sorted(
+            audit.single.items(), key=lambda item: -(audit.coverage(item[0]) or 0)
+        )
+    ]
     return (
         "<h2>7 泄漏审计</h2>"
         f'<p class="meta">同一组成员、同一测试段；最优单模型 {_esc(best_name)}'
-        f"（MAE {number(best.mae)}）。验证尾段 {audit.spec.resolved_tail()} 个点。</p>"
+        f"（覆盖率 {audit.coverage(best_name) or 0:.2f}，MAE {number(best.mae)}）。"
+        f"验证尾段 {audit.spec.resolved_tail()} 个点。</p>"
+        '<p class="meta">最优单模型只在覆盖率 ≥ 50% 的成员里选：覆盖率低的成员只在少数点上'
+        "有预测，其 MAE 不能当作基准。</p>"
         + _table(["做法", "权重方法", "MAE", "AE", "MSPE", "RMSE", "R²", "末步权重"], rows)
+        + "<h3>成员有效点数</h3>"
+        + _table(["模型", "有效点", "测试段", "覆盖率"], coverage_rows)
         + "<h3>相对最优单模型的 MAE 改进</h3>"
         + _table(
             ["权重方法", "MAE(A)", "MAE(B)", "MAE(C)", "impr(A)", "impr(B)", "impr(C)"],
