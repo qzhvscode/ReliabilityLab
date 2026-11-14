@@ -126,8 +126,11 @@ def _failed(name, data, start, end, mode, reason):
     )
 
 
-def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
-    """Run each model independently; tune/order strictly within initial history."""
+def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> ExperimentResult:
+    """Run each model independently; tune/order strictly within initial history.
+
+    ``record_logpdf`` records per-step predictive densities for ensemble PLR weights.
+    """
     started = datetime.now(UTC)
     data = load_dataset(spec.dataset)
     sha256 = dataset_sha256(spec.dataset)  # registry metadata, verified by load_dataset
@@ -190,7 +193,7 @@ def run_experiment(spec: ExperimentSpec) -> ExperimentResult:
                 factory = partial(factory, order=order)
                 record.update(kind="order_selection", order=order)
             if spec.mode == "rolling":
-                result = run_rolling(factory, data, rolling, config)
+                result = run_rolling(factory, data, rolling, config, record_logpdf=record_logpdf)
                 result = replace(result, tuning=record)
             else:
                 model = factory()
