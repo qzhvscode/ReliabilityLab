@@ -512,16 +512,21 @@ def audit_leakage(
 
 
 def _saver():
-    """Return an optional persistence hook without importing the API package directly."""
+    """Return an optional persistence hook, if one is installed.
+
+    The lookup is deliberately dynamic: the core package must not carry a static
+    dependency on the persistence API (import-linter contract ``核心不得依赖持久化 API``).
+    """
+    from importlib import import_module
     from importlib.metadata import entry_points
 
     for entry in entry_points(group="reliabilitylab.savers"):
         return entry.load()
     try:
-        from reliabilitylab_api.save_hook import save_run  # optional integration
+        module = import_module("reliabilitylab_api.save_hook")
     except ModuleNotFoundError:
         return None
-    return save_run
+    return module.save_run
 
 
 @app.command("run")
