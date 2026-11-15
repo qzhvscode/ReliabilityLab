@@ -355,19 +355,26 @@ def recommend(
                 )
             )
 
-    rejected_models = [
-        RejectedModel(
-            model_name,
-            (
-                "S 型失效强度先增后减，与单调递减的假设不符"
-                if category is TrendKind.S_SHAPED
-                else "没有增长证据，增长模型的假设不成立"
-                if category is TrendKind.STABLE
-                else "可靠性在退化，增长模型不适用",
-            ),
+    rejected_models = []
+    for model_name in rejected:
+        if grouped and model_name not in GROUPED_ALLOWED:
+            # 分组数据缺少失效间隔，这个限制比趋势形状更根本，先说它。
+            rejected_models.append(
+                RejectedModel(model_name, ("分组数据不能构造失效间隔，该模型不可用",))
+            )
+            continue
+        rejected_models.append(
+            RejectedModel(
+                model_name,
+                (
+                    "S 型失效强度先增后减，与单调递减的假设不符"
+                    if category is TrendKind.S_SHAPED
+                    else "没有增长证据，增长模型的假设不成立"
+                    if category is TrendKind.STABLE
+                    else "可靠性在退化，增长模型不适用",
+                ),
+            )
         )
-        for model_name in rejected
-    ]
     if not grouped and n_used < BP_MIN_INTERVALS and "BP" in secondary:
         secondary = tuple(model for model in secondary if model != "BP")
         rejected_models.append(
