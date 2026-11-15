@@ -103,6 +103,26 @@ def test_failed_primary_is_demoted_with_its_status(monkeypatch):
     assert advice.confidence != "high"
 
 
+def test_no_model_appears_in_both_columns():
+    """Regression: BP was listed as both a fallback and a rejected model.
+
+    On sys3 (38 intervals) and NTDS (34) the sample-size rule removed BP from
+    ``secondary`` only after it had already been ranked, so the same model showed
+    up twice.
+    """
+    for name in ("sys1", "ntds", "sys3", "tohma", "sys1g"):
+        advice = recommend(load_dataset(name), scope="full_data")
+        recommended = set(advice.primary()) | set(advice.secondary())
+        rejected = {item.model for item in advice.not_recommended}
+        assert not recommended & rejected, (name, sorted(recommended & rejected))
+
+    for name in ("sys3", "ntds"):
+        advice = recommend(load_dataset(name), scope="full_data")
+        recommended = set(advice.primary()) | set(advice.secondary())
+        assert "BP" in {item.model for item in advice.not_recommended}
+        assert "BP" not in recommended
+
+
 def test_cli_prints_evidence_and_roles():
     result = CliRunner().invoke(app, ["recommend", "sys1"])
     assert result.exit_code == 0, result.output
