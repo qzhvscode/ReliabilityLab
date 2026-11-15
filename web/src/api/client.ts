@@ -30,6 +30,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   if (!isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
 
   const response = await fetch(url, {
     ...options,
