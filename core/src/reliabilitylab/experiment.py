@@ -115,7 +115,12 @@ def _failed(name, data, start, end, mode, reason):
     )
 
 
-def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> ExperimentResult:
+def run_experiment(
+    spec: ExperimentSpec,
+    *,
+    record_logpdf: bool = False,
+    record_prequential: bool = False,
+) -> ExperimentResult:
     """Run each model independently; tune/order strictly within initial history.
 
     ``record_logpdf`` records per-step predictive densities for ensemble PLR weights.
@@ -182,7 +187,14 @@ def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> Expe
                 factory = partial(factory, order=order)
                 record.update(kind="order_selection", order=order)
             if spec.mode == "rolling":
-                result = run_rolling(factory, data, rolling, config, record_logpdf=record_logpdf)
+                result = run_rolling(
+                    factory,
+                    data,
+                    rolling,
+                    config,
+                    record_logpdf=record_logpdf,
+                    record_prequential=record_prequential,
+                )
                 result = replace(result, tuning=record)
             else:
                 model = factory()

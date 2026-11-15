@@ -627,5 +627,91 @@ def recommend_models(
         typer.echo(f"表: {target}")
 
 
+@app.command("diagnose")
+def diagnose(
+    dataset: str,
+    start: Annotated[int | None, typer.Option("--start", help="滚动起点 n₀")] = None,
+    models: Annotated[str | None, typer.Option("--models", help="模型，逗号分隔")] = None,
+    ref: Annotated[str, typer.Option("--ref", help="PLR 参考模型")] = "GO",
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（图）")] = None,
+) -> None:
+    """H3 prequential diagnostics: u-plot, y-plot and sequential likelihood ratio."""
+    from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+    from reliabilitylab.validation.prequential import plr, prequential_table, u_plot, y_plot
+    from reliabilitylab.validation.rolling import RollingSpec
+    from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
+
+    registry = model_registry()
+    names = [name.strip().lower() for name in models.split(",")] if models else list(registry)
+    unknown = [name for name in names if name not in registry]
+    if unknown:
+        raise typer.BadParameter(f"未知模型：{'、'.join(unknown)}")
+    reference = ref.strip().upper()
+    if reference.lower() not in names:
+        raise typer.BadParameter(f"参考模型 {ref} 不在 --models 中")
+
+    data = load_dataset(dataset)
+    n0 = start if start is not None else max(math.ceil(data.n / 2), 20)
+    experiment = run_experiment(
+        ExperimentSpec(dataset, tuple(names), "rolling", rolling=RollingSpec(n0)),
+        record_logpdf=True,
+        record_prequential=True,
+    )
+    results = {name.upper(): result for name, result in experiment.results.items()}
+    rows, matrix = prequential_table(results)
+
+    typer.echo(f"数据集: {dataset}；起点 n₀ = {n0}；参考模型 {reference}")
+    typer.echo("model,n,loglik,u_D,u_direction,y_D")
+    for row in rows:
+        typer.echo(
+            f"{row.model},{row.n},{row.log_likelihood:.4f},"
+            f"{'' if row.u_d is None else f'{row.u_d:.4f}'},{row.u_direction or ''},"
+            f"{'' if row.y_d is None else f'{row.y_d:.4f}'}"
+        )
+    typer.echo("PLR 终值（正表示行模型更好）")
+    typer.echo("model,vs,plr_final")
+    for (left, right), value in sorted(matrix.items()):
+        if right == reference:
+            typer.echo(f"{left},{right},{value:.4f}")
+
+    if out is not None:
+        curves = []
+        for name, result in results.items():
+            if name == reference:
+                continue
+            right = [point.logpdf for point in results[reference].points]
+            usable = [
+                (index, a, b)
+                for index, a, b in zip(
+                    [point.index for point in result.points],
+                    [point.logpdf for point in result.points],
+                    right,
+                    strict=True,
+                )
+                if a is not None and b is not None
+            ]
+            if len(usable) < 3:
+                continue
+            curves.append(
+                plr(
+                    [a for _, a, _ in usable],
+                    [b for _, _, b in usable],
+                    [index for index, _, _ in usable],
+                    (name, reference),
+                )
+            )
+        if curves:
+            typer.echo(f"图: {plot_plr(curves, out, reference)}")
+        for name in (reference, next(iter(results))):
+            values = [point.u for point in results[name].points if point.u is not None]
+            if len(values) < 3:
+                continue
+            typer.echo(f"图: {plot_u_values(values, u_plot(values), out, name)}")
+            try:
+                typer.echo(f"图: {plot_y_plot(y_plot(values), out, name)}")
+            except ValueError:
+                pass
+
+
 if __name__ == "__main__":
     app()

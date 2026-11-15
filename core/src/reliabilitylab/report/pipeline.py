@@ -21,6 +21,7 @@ from reliabilitylab.models.base import FitResult, FitStatus
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
+from reliabilitylab.validation.prequential import ModelQuality, plr, prequential_table
 from reliabilitylab.validation.recommend import Recommendation, recommend, training_slice
 from reliabilitylab.validation.residuals import ResidualTest, residual_tests
 from reliabilitylab.validation.rolling import (
@@ -32,6 +33,7 @@ from reliabilitylab.validation.rolling import (
 from reliabilitylab.viz.diagnostics import plot_accuracy_bars, plot_residual_distributions
 from reliabilitylab.viz.eda_plots import plot_eda
 from reliabilitylab.viz.model_plots import plot_board, plot_rolling
+from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
 
 GROUPED_MODELS = ("go", "iss")
 PACKAGES = (
@@ -76,6 +78,9 @@ class RunReport:
     board: CommonBoard | None = None
     audit: AuditReport | None = None
     residuals: dict[str, ResidualTest] = field(default_factory=dict)
+    prequential: list[ModelQuality] = field(default_factory=list)
+    plr_matrix: dict[tuple[str, str], float] = field(default_factory=dict)
+    prequential_reference: str = ""
     figures: dict[str, list[Path]] = field(default_factory=dict)
     holdout_spec: HoldoutSpec | None = None
     rolling_start: int | None = None
@@ -186,6 +191,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
                 seed=spec.seed,
             ),
             record_logpdf=True,
+            record_prequential=True,
         )
         report.rolling_start = start
         report.rolling = dict(rolling.results)
@@ -194,6 +200,50 @@ def run(spec: RunSpec, saver=None) -> RunReport:
         report.board = compare_rolling(report.rolling)
         report.audit = run_audit(spec.dataset, AuditSpec(n_train, n_test, seed=spec.seed), names)
         report.residuals = residual_tests(report.rolling)
+        report.prequential, report.plr_matrix = prequential_table(rolling.results)
+        reference = "GO" if "GO" in rolling.results else next(iter(rolling.results))
+        report.prequential_reference = reference
+        curves = []
+        for name, result in rolling.results.items():
+            if name == reference:
+                continue
+            right = [point.logpdf for point in rolling.results[reference].points]
+            left = [point.logpdf for point in result.points]
+            steps = [point.index for point in result.points]
+            usable = [
+                (index, a, b)
+                for index, a, b in zip(steps, left, right, strict=True)
+                if a is not None and b is not None
+            ]
+            if len(usable) < 3:
+                continue
+            curves.append(
+                plr(
+                    [a for _, a, _ in usable],
+                    [b for _, _, b in usable],
+                    [index for index, _, _ in usable],
+                    (name, reference),
+                )
+            )
+        prequential_figures = []
+        if curves:
+            prequential_figures.append(plot_plr(curves, out / "figures", reference))
+        reference_u = [
+            point.u for point in rolling.results[reference].points if point.u is not None
+        ]
+        if len(reference_u) >= 3:
+            from reliabilitylab.validation.prequential import u_plot, y_plot
+
+            prequential_figures.append(
+                plot_u_values(reference_u, u_plot(reference_u), out / "figures", reference)
+            )
+            try:
+                prequential_figures.append(
+                    plot_y_plot(y_plot(reference_u), out / "figures", reference)
+                )
+            except ValueError:
+                pass
+        figures["prequential"] = prequential_figures
         order = sorted(
             report.rolling,
             key=lambda name: (

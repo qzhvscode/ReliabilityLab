@@ -342,6 +342,36 @@ def _body_5(report: RunReport) -> str:
     )
 
 
+def _body_prequential(report: RunReport) -> str:
+    if report.grouped or not report.prequential:
+        return '<div class="note">分组数据不做间隔预测质量诊断。</div>'
+    reference = report.prequential_reference
+    rows = []
+    for row in report.prequential:
+        final = report.plr_matrix.get((row.model, reference))
+        rows.append(
+            [
+                row.model,
+                row.n,
+                row.log_likelihood,
+                row.u_d,
+                row.u_direction or "—",
+                row.y_d,
+                "—" if final is None else final,
+            ]
+        )
+    return (
+        f'<p class="meta">u = F(x) 是一步预测分布在实测值处的取值；参考模型 {_esc(reference)}。'
+        "PLR 终值为正表示该模型的预测密度好于参考模型。GO、ISS 的预测分布是亏损分布，"
+        "u 不会超过 F(∞)，按原值使用；ARIMA 为正态近似。</p>"
+        + _table(
+            ["模型", "n", "对数似然和", "u-plot D", "方向", "y-plot D", f"PLR vs {reference}"],
+            rows,
+        )
+        + _figures(report, "prequential")
+    )
+
+
 def _body_6(report: RunReport) -> str:
     if report.grouped or not report.ensembles:
         return '<div class="note">分组数据不做组合模型。</div>'
@@ -508,6 +538,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("models", "模型与参数", _body_3),
     Section("holdout", "留出评测", _body_4),
     Section("h1", "H1 滚动评测", _body_5),
+    Section("prequential", "预测质量诊断（H3）", _body_prequential),
     Section("ensemble", "组合模型", _body_6),
     Section("audit", "泄漏审计", _body_7),
     Section("residual", "残差检验", _body_8),
