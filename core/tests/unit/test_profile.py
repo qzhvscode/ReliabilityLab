@@ -77,6 +77,42 @@ def test_go_wald_and_profile_differ_in_shape():
     assert upper_span > 2 * lower_span
 
 
+def test_curve_stays_finite_when_the_fit_fails(monkeypatch):
+    """S5: a failed GO fit used to produce 121 NaN points.
+
+    The profile is one-dimensional once ``a`` is eliminated, so it can be located
+    without the two-dimensional optimiser; the note must say where the MLE came from.
+    """
+    from reliabilitylab.models.base import FitResult, FitStatus
+
+    data = _ntds_26()
+
+    def failing(self, *args, **kwargs):
+        return FitResult(
+            "GO",
+            {},
+            None,
+            float("nan"),
+            float("nan"),
+            data.n,
+            FitStatus.FAILED,
+            ("构造：拟合失败",),
+            "",
+            0.0,
+        )
+
+    monkeypatch.setattr("reliabilitylab.validation.profile.GO.fit", failing)
+    a, b, surface = go_profile(data)
+    for profile in (a, b):
+        assert len(profile.curve.values) == 121
+        assert all(math.isfinite(value) for value in profile.curve.values)
+        assert all(math.isfinite(value) for value in profile.curve.loglik)
+        assert profile.mle is not None and math.isfinite(profile.mle)
+        assert any("一维有界搜索" in note for note in profile.notes)
+        assert profile.interval.lower is not None
+    assert surface.mle is not None
+
+
 def test_grouped_data_is_rejected():
     from reliabilitylab.data.registry import load_dataset as load
 

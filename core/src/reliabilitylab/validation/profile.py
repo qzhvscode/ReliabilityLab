@@ -141,16 +141,26 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
     def ell_any(a: float, b: float) -> float:
         return -float(nll(np.array([a, b])))
 
-    ok = fit.status is FitStatus.OK and fit.params
-    b_mle = float(fit.params.get("b", math.nan)) if ok else math.nan
-    a_mle = float(fit.params.get("a", math.nan)) if ok else math.nan
-    loglik_max = float(fit.log_lik) if ok else float("nan")
-    if not ok:
-        # Supremum may sit at b→0; still show the ridge but no interval.
-        b_mle, a_mle = math.nan, math.nan
-        loglik_max = max(ell_b(b) for b in np.geomspace(1e-6 / total, 10 / total, 60))
+    ok = fit.status is FitStatus.OK and bool(fit.params)
+    if ok:
+        b_mle = float(fit.params["b"])
+        a_mle = float(fit.params["a"])
+        loglik_max = float(fit.log_lik)
+    else:
+        # The profile does not need the two-dimensional optimiser: with ``a``
+        # eliminated in closed form, ℓ_p(b) is a smooth one-dimensional function.
+        # Locating its maximum here keeps the curve and the interval well defined
+        # instead of returning 121 NaN points when the fitter gives up.
+        search = minimize_scalar(
+            lambda log_b: -ell_b(math.exp(log_b)),
+            bounds=(math.log(1e-9 / total), math.log(10.0 / total)),
+            method="bounded",
+        )
+        b_mle = math.exp(float(search.x))
+        a_mle = a_hat(b_mle)
+        loglik_max = -float(search.fun)
 
-    b_values = tuple(np.geomspace(max(b_mle / 8, 1e-6 / total), b_mle * 8, 121))
+    b_values = tuple(np.geomspace(max(b_mle / 8, 1e-9 / total), b_mle * 8, 121))
     b_curve = Curve("b", b_values, tuple(ell_b(b) for b in b_values))
 
     def profile_a(a: float) -> float:
@@ -165,42 +175,10 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
     a_curve = Curve("a", a_values, tuple(profile_a(a) for a in a_values))
 
     target = loglik_max - THRESHOLD
-    b_lower = _crossing(ell_b, b_mle, 1e-9 / total, target, upper=False) if ok else None
-    b_upper = _crossing(ell_b, b_mle, 1e3 / total, target, upper=True) if ok else None
-    a_lower = (
-        _crossing(
-            lambda x: (
-                -minimize_scalar(
-                    lambda log_b: -ell_any(x, math.exp(log_b)),
-                    bounds=(math.log(1e-10 / total), math.log(50 / total)),
-                    method="bounded",
-                ).fun
-            ),
-            a_mle,
-            1e-9,
-            target,
-            upper=False,
-        )
-        if ok
-        else None
-    )
-    a_upper = (
-        _crossing(
-            lambda x: (
-                -minimize_scalar(
-                    lambda log_b: -ell_any(x, math.exp(log_b)),
-                    bounds=(math.log(1e-10 / total), math.log(50 / total)),
-                    method="bounded",
-                ).fun
-            ),
-            a_mle,
-            1e7,
-            target,
-            upper=True,
-        )
-        if ok
-        else None
-    )
+    b_lower = _crossing(ell_b, b_mle, 1e-9 / total, target, upper=False)
+    b_upper = _crossing(ell_b, b_mle, 1e3 / total, target, upper=True)
+    a_lower = _crossing(profile_a, a_mle, 1e-9, target, upper=False)
+    a_upper = _crossing(profile_a, a_mle, 1e7, target, upper=True)
 
     def wald(name: str) -> tuple[float | None, float | None]:
         if not ok or not fit.std_err or name not in fit.std_err:
@@ -211,11 +189,11 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
 
     notes = []
     if not ok:
-        notes.append("拟合状态不是 OK：只画剖面，不形成区间")
+        notes.append(f"拟合状态 {fit.status.value}：MLE 与区间由剖面对 b 的一维有界搜索得到")
     b_profile = Profile(
         "GO",
         "b",
-        b_mle if ok else None,
+        b_mle,
         loglik_max,
         THRESHOLD,
         b_curve,
@@ -232,7 +210,7 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
     a_profile = Profile(
         "GO",
         "a",
-        a_mle if ok else None,
+        a_mle,
         loglik_max,
         THRESHOLD,
         a_curve,
@@ -247,7 +225,7 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
         tuple(notes),
     )
 
-    surface = _go_surface(a_mle if ok else None, b_mle if ok else None, ell_any, total, n)
+    surface = _go_surface(a_mle, b_mle, ell_any, total, n)
     return a_profile, b_profile, surface, fit
 
 
