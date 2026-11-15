@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, type ApiError } from '../../api/client';
 
 interface UploadDialogProps {
   isOpen: boolean;
@@ -65,9 +65,14 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ isOpen, onClose, onS
       navigate(`/datasets/${encodeURIComponent(res.name)}`);
     } catch (err: unknown) {
       setIsSubmitting(false);
-      // 原样展示后端给出的具体错误原因
-      const msg = err instanceof Error ? err.message : '上传处理失败';
-      setErrorMessage(msg);
+      const apiErr = err as ApiError;
+      if (apiErr.code === 'duplicate_name') {
+        setErrorMessage(`名称重复：${apiErr.message}，请更换一个唯一的数据集名称。`);
+      } else if (apiErr.code === 'file_too_large' || apiErr.code === 'too_many_rows') {
+        setErrorMessage(`文件超限：${apiErr.message}（单文件限制 1 MB 且行数不超过 10000 行）。`);
+      } else {
+        setErrorMessage(apiErr.message || '上传处理失败');
+      }
     }
   };
 

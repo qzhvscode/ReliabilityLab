@@ -77,39 +77,84 @@ export const handlers = [
 
     if (!name || !name.match(/^[a-z0-9_-]{1,40}$/)) {
       return HttpResponse.json(
-        { detail: '名称格式不合法，须为 1-40 位小写字母、数字、下划线或短横线' },
+        {
+          error: {
+            code: 'invalid_name',
+            message: '名称格式不合法，须为 1-40 位小写字母、数字、下划线或短横线',
+            field: 'name',
+            detail: 'regex validation failed',
+          },
+        },
         { status: 422 }
       );
     }
 
     if (name === 'sys1' || name === 'tohma' || name === 'sys1g' || name === 'sys3') {
       return HttpResponse.json(
-        { detail: `数据集名称 "${name}" 与内置数据集重名` },
+        {
+          error: {
+            code: 'duplicate_name',
+            message: `数据集名称 "${name}" 与内置数据集重名`,
+            field: 'name',
+            detail: 'name collision with builtin dataset',
+          },
+        },
         { status: 409 }
       );
     }
 
     if (uploadedDatasets.has(name)) {
       return HttpResponse.json(
-        { detail: `数据集 "${name}" 已存在` },
+        {
+          error: {
+            code: 'duplicate_name',
+            message: `数据集 "${name}" 已存在`,
+            field: 'name',
+            detail: 'dataset already exists in storage',
+          },
+        },
         { status: 409 }
       );
     }
 
     if (!hasFile) {
-      return HttpResponse.json({ detail: '上传文件不能为空' }, { status: 422 });
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'empty_file',
+            message: '上传文件不能为空',
+            field: 'file',
+            detail: 'no file provided in multipart payload',
+          },
+        },
+        { status: 422 }
+      );
     }
 
     if (isInvalid) {
       return HttpResponse.json(
-        { detail: '数据解析失败：第 4 行包含非数字或负数字符' },
+        {
+          error: {
+            code: 'invalid_number',
+            message: '数据解析失败：第 4 行包含非数字或负数字符',
+            field: 'file',
+            detail: 'row 4 value negative or not a number',
+          },
+        },
         { status: 422 }
       );
     }
 
     if (name === 'large_file') {
       return HttpResponse.json(
-        { detail: '文件大小超出 1MB 限制' },
+        {
+          error: {
+            code: 'file_too_large',
+            message: '文件大小超出 1MB 限制',
+            field: 'file',
+            detail: 'file exceeds 1MB limit',
+          },
+        },
         { status: 413 }
       );
     }

@@ -17,8 +17,18 @@ import type {
   PredictionOut,
 } from '../types/api';
 
+export interface ApiErrorDetail {
+  code?: string;
+  message: string;
+  field?: string | null;
+  detail?: string;
+}
+
 export interface ApiError extends Error {
   status?: number;
+  code?: string;
+  field?: string | null;
+  detailRaw?: string;
   bodyData?: unknown;
 }
 
@@ -46,14 +56,36 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     let errorDetail = `请求失败 (${response.status})`;
+    let errorCode: string | undefined;
+    let errorField: string | null = null;
+    let detailRaw: string | undefined;
     let bodyData: Record<string, unknown> | null = null;
+
     try {
       bodyData = (await response.json()) as Record<string, unknown>;
       // 后端 /health 在数据库不可用时返回 503 及 HealthResponse JSON
       if (endpoint === '/health' && bodyData && bodyData.database) {
         return bodyData as unknown as T;
       }
-      if (typeof bodyData.detail === 'string') {
+      // 新规范（T5.4 契约）：{ error: { code, message, field, detail } }
+      if (bodyData.error && typeof bodyData.error === 'object') {
+        const errObj = bodyData.error as Record<string, unknown>;
+        if (typeof errObj.message === 'string') {
+          errorDetail = errObj.message;
+        } else if (typeof errObj.detail === 'string') {
+          errorDetail = errObj.detail;
+        }
+        if (typeof errObj.code === 'string') {
+          errorCode = errObj.code;
+        }
+        if (typeof errObj.field === 'string') {
+          errorField = errObj.field;
+        }
+        if (typeof errObj.detail === 'string') {
+          detailRaw = errObj.detail;
+        }
+      } else if (typeof bodyData.detail === 'string') {
+        // 兼容原 FastAPI 格式 {"detail": "..."}
         errorDetail = bodyData.detail;
       } else if (Array.isArray(bodyData.detail)) {
         errorDetail = (bodyData.detail as Array<{ msg?: string }>)
@@ -63,8 +95,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     } catch {
       errorDetail = response.statusText || errorDetail;
     }
+
     const error = new Error(errorDetail) as ApiError;
     error.status = response.status;
+    error.code = errorCode;
+    error.field = errorField;
+    error.detailRaw = detailRaw;
     error.bodyData = bodyData;
     throw error;
   }
