@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import html
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -95,7 +97,7 @@ def _figures(report: RunReport, key: str, captions: dict[str, str] | None = None
     return "".join(parts)
 
 
-def _section_1(report: RunReport) -> str:
+def _body_1(report: RunReport) -> str:
     data = report.data
     eda = report.eda
     meta = data.meta
@@ -115,15 +117,14 @@ def _section_1(report: RunReport) -> str:
         ["备注", meta.notes or "无"],
     ]
     table = _table(["项目", "值"], rows)
-    return (
-        "<h2>1 数据</h2>"
-        f'<p class="lead">{_esc(meta.name)} · {_esc(eda.kind)}</p>'
-        f"{table}" + _figures(report, "eda")
+    return f'<p class="lead">{_esc(meta.name)} · {_esc(eda.kind)}</p>{table}' + _figures(
+        report, "eda"
     )
 
 
-def _section_2(report: RunReport) -> str:
+def _body_2(report: RunReport) -> str:
     verdict = report.eda.verdict
+    advice = report.recommendation
     reasons = "".join(f"<li>{_esc(reason)}</li>" for reason in verdict.reasons)
     extra = []
     if verdict.peak_u is not None:
@@ -145,10 +146,42 @@ def _section_2(report: RunReport) -> str:
             f"共 {len(values)} 个有定义值，范围 {number(min(values))} ~ {number(max(values))}，"
             f"末值 {number(values[-1])}。</p>"
         )
-    return "<h2>2 趋势与模型选择依据</h2>" + text
+    if advice is None:
+        return text
+
+    scope = "训练段" if advice.scope == "training_segment" else "全部数据（探索性）"
+    confidence = {"high": "高", "medium": "中", "low": "低", "none": "无"}[advice.confidence]
+    evidence = "".join(
+        f"<li><strong>{_esc(step.step)} · {_esc(step.title)}</strong>"
+        f"<div>{_esc(step.finding)}</div>"
+        f'<div class="meta">结论：{_esc(step.conclusion)}</div></li>'
+        for step in advice.evidence
+    )
+    recommended = [
+        [item.model, "首选" if item.role == "primary" else "备选", "；".join(item.reasons)]
+        for item in advice.recommended
+    ]
+    rejected = [[item.model, "；".join(item.reasons)] for item in advice.not_recommended]
+    aic_rows = [[row.model, row.status, row.aic, row.log_lik] for row in advice.aic]
+    notes = "".join(f"<li>{_esc(note)}</li>" for note in advice.notes)
+    return (
+        text + f'<p class="meta">推理范围：{_esc(scope)}，使用 {advice.n_used} 个观测；'
+        f"置信度 <strong>{_esc(confidence)}</strong>。</p>"
+        f"<ol>{evidence}</ol>"
+        + "<h3>推荐</h3>"
+        + _table(["模型", "角色", "理由"], recommended)
+        + ("<h3>不推荐</h3>" + _table(["模型", "理由"], rejected) if rejected else "")
+        + (
+            "<h3>同族似然模型的 AIC（辅助证据，不是预测能力）</h3>"
+            + _table(["模型", "状态", "AIC", "ln L"], aic_rows)
+            if aic_rows
+            else ""
+        )
+        + (f"<ul>{notes}</ul>" if notes else "")
+    )
 
 
-def _section_3(report: RunReport) -> str:
+def _body_3(report: RunReport) -> str:
     rows = []
     for name in sorted(report.fits):
         fit = report.fits[name]
@@ -166,16 +199,15 @@ def _section_3(report: RunReport) -> str:
                 "；".join(fit.warnings) or "无",
             ]
         )
-    return "<h2>3 模型与参数</h2>" + _table(
+    return _table(
         ["模型", "状态", "参数", "标准误", "ln L", "AIC", "warnings"],
         rows,
     )
 
 
-def _section_4(report: RunReport) -> str:
+def _body_4(report: RunReport) -> str:
     if report.grouped or not report.holdout:
         return (
-            "<h2>4 留出评测</h2>"
             '<div class="note">分组数据不做间隔预测评测：观测按区间分组，无法还原失效间隔，'
             "因此本节与滚动评测、组合模型、泄漏审计均不适用。</div>"
         )
@@ -227,7 +259,6 @@ def _section_4(report: RunReport) -> str:
         else "多步外推（"
     )
     return (
-        "<h2>4 留出评测</h2>"
         f'<p class="meta">{_esc(caption)}{_esc(spec.mode)}）</p>'
         f"{low_note}"
         + _table(
@@ -238,9 +269,9 @@ def _section_4(report: RunReport) -> str:
     )
 
 
-def _section_5(report: RunReport) -> str:
+def _body_5(report: RunReport) -> str:
     if report.grouped or report.board is None:
-        return "<h2>5 H1 滚动评测</h2>" + '<div class="note">分组数据不做滚动评测。</div>'
+        return '<div class="note">分组数据不做滚动评测。</div>'
     board = report.board
     strict = [
         [name, board.ranks[name], *metric_row(metrics).values()]
@@ -269,8 +300,29 @@ def _section_5(report: RunReport) -> str:
         else '<p class="meta">没有覆盖不足的模型。</p>'
     )
     warning = f'<div class="note">{_esc(board.warning)}</div>' if board.warning else ""
+    advice = report.recommendation
+    posthoc = ""
+    if advice is not None and advice.recommended:
+        rows = []
+        for item in advice.recommended:
+            rank = board.ranks.get(item.model)
+            metrics = board.common.get(item.model)
+            rows.append(
+                [
+                    item.model,
+                    "首选" if item.role == "primary" else "备选",
+                    "未参与" if rank is None else rank,
+                    "—" if metrics is None else metrics.mae,
+                    "—" if metrics is None else metrics.r2,
+                ]
+            )
+        posthoc = (
+            "<h3>推荐与实际表现对照（事后检查，不参与选择）</h3>"
+            + _table(["模型", "推荐角色", "严格层名次", "严格层 MAE", "R²"], rows)
+            + '<p class="meta">这张表只用于事后核对推荐是否站得住，'
+            "推荐本身在建模前完成、不使用测试段。</p>"
+        )
     return (
-        "<h2>5 H1 滚动评测</h2>"
         f'<p class="meta">起点 n₀ = {report.rolling_start}；严格共同点 {len(board.indices)} 个，'
         f"可比共同点 {len(board.comparable_indices)} 个。</p>"
         f"{warning}<h3>严格层（同点、所有模型参与）</h3>"
@@ -286,12 +338,13 @@ def _section_5(report: RunReport) -> str:
                 "rolling_absolute_errors.png": "累计绝对误差（严格共同点）",
             },
         )
+        + posthoc
     )
 
 
-def _section_6(report: RunReport) -> str:
+def _body_6(report: RunReport) -> str:
     if report.grouped or not report.ensembles:
-        return "<h2>6 组合模型</h2>" + '<div class="note">分组数据不做组合模型。</div>'
+        return '<div class="note">分组数据不做组合模型。</div>'
     rows = []
     notes = []
     board = report.board
@@ -320,7 +373,6 @@ def _section_6(report: RunReport) -> str:
             notes.append(f"{name} 有 {info['n_steps_partial']} 步为部分成员参与")
     note = f'<p class="meta">{_esc("；".join(notes))}。</p>' if notes else ""
     return (
-        "<h2>6 组合模型</h2>"
         '<p class="meta">权重只用第 i 步之前的信息；前 warmup 步用等权。'
         "指标口径与第 5 节一致（严格共同点），不是各组合在自己全部点上的成绩；"
         "后者见 metrics_rolling_strict.csv 与逐点 CSV。</p>"
@@ -329,9 +381,9 @@ def _section_6(report: RunReport) -> str:
     )
 
 
-def _section_7(report: RunReport) -> str:
+def _body_7(report: RunReport) -> str:
     if report.grouped or report.audit is None:
-        return "<h2>7 泄漏审计</h2>" + '<div class="note">分组数据不做泄漏审计。</div>'
+        return '<div class="note">分组数据不做泄漏审计。</div>'
     audit: AuditReport = report.audit
     best_name, best = audit.best_single()
     rows = []
@@ -374,7 +426,6 @@ def _section_7(report: RunReport) -> str:
         )
     ]
     return (
-        "<h2>7 泄漏审计</h2>"
         f'<p class="meta">同一组成员、同一测试段；最优单模型 {_esc(best_name)}'
         f"（覆盖率 {audit.coverage(best_name) or 0:.2f}，MAE {number(best.mae)}）。"
         f"验证尾段 {audit.spec.resolved_tail()} 个点。</p>"
@@ -393,9 +444,9 @@ def _section_7(report: RunReport) -> str:
     )
 
 
-def _section_8(report: RunReport) -> str:
+def _body_8(report: RunReport) -> str:
     if report.grouped:
-        return "<h2>8 残差检验</h2>" + '<div class="note">分组数据不做残差检验。</div>'
+        return '<div class="note">分组数据不做残差检验。</div>'
     rows = []
     for name, test in sorted(report.residuals.items()):
         rows.append(
@@ -412,7 +463,6 @@ def _section_8(report: RunReport) -> str:
             ]
         )
     return (
-        "<h2>8 残差检验</h2>"
         '<p class="meta">残差 = 实测 − 点预测；Ljung–Box 滞后 min(10, n/5)；'
         "有效点少于 10 个时只给描述统计。</p>"
         + _table(
@@ -424,7 +474,7 @@ def _section_8(report: RunReport) -> str:
     )
 
 
-def _section_9(report: RunReport) -> str:
+def _body_9(report: RunReport) -> str:
     versions = report.versions()
     rows = [
         ["git commit", report.commit or "不可用（非 git 工作区）"],
@@ -440,24 +490,45 @@ def _section_9(report: RunReport) -> str:
         ["生成时间", datetime.now(UTC).isoformat(timespec="seconds")],
     ]
     rows += [[f"依赖 {name}", versions[name]] for name in versions]
-    return "<h2>9 可复现信息</h2>" + _table(["项目", "值"], rows)
+    return _table(["项目", "值"], rows)
+
+
+@dataclass(frozen=True)
+class Section:
+    """One numbered report section."""
+
+    key: str
+    title: str
+    build: Callable[[RunReport], str]
+
+
+SECTIONS: tuple[Section, ...] = (
+    Section("data", "数据", _body_1),
+    Section("trend", "趋势与模型选择依据", _body_2),
+    Section("models", "模型与参数", _body_3),
+    Section("holdout", "留出评测", _body_4),
+    Section("h1", "H1 滚动评测", _body_5),
+    Section("ensemble", "组合模型", _body_6),
+    Section("audit", "泄漏审计", _body_7),
+    Section("residual", "残差检验", _body_8),
+    Section("repro", "可复现信息", _body_9),
+)
+
+
+def section_index(key: str) -> int:
+    """1-based number of a section, so text references survive inserted sections."""
+    for index, section in enumerate(SECTIONS, 1):
+        if section.key == key:
+            return index
+    raise KeyError(key)
 
 
 def render(report: RunReport) -> str:
     """Render the whole report; every number comes from ``report``."""
     title = f"{report.data.meta.name} 可靠性评测报告"
     body = "".join(
-        [
-            _section_1(report),
-            _section_2(report),
-            _section_3(report),
-            _section_4(report),
-            _section_5(report),
-            _section_6(report),
-            _section_7(report),
-            _section_8(report),
-            _section_9(report),
-        ]
+        f"<h2>{index} {_esc(section.title)}</h2>" + section.build(report)
+        for index, section in enumerate(SECTIONS, 1)
     )
     return (
         '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
