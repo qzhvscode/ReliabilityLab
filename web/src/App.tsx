@@ -1,0 +1,24 @@
+import React from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { AppLayout } from './components/layout/AppLayout';
+import { DatasetListPage } from './pages/datasets/DatasetListPage';
+import { DatasetDetailPage } from './pages/datasets/DatasetDetailPage';
+import { ModelingPage } from './pages/modeling/ModelingPage';
+import { ExperimentListPage } from './pages/experiments/ExperimentListPage';
+import { ExperimentDetailPage } from './pages/experiments/ExperimentDetailPage';
+
+export const App: React.FC = () => {
+  return (
+    <Routes>
+      <Route path="/" element={<AppLayout />}>
+        <Route index element={<Navigate to="/datasets" replace />} />
+        <Route path="datasets" element={<DatasetListPage />} />
+        <Route path="datasets/:name" element={<DatasetDetailPage />} />
+        <Route path="modeling" element={<ModelingPage />} />
+        <Route path="experiments" element={<ExperimentListPage />} />
+        <Route path="experiments/:id" element={<ExperimentDetailPage />} />
+        <Route path="*" element={<Navigate to="/datasets" replace />} />
+      </Route>
+    </Routes>
+  );
+};
