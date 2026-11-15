@@ -77,8 +77,35 @@ def test_table_covers_every_model_and_pair():
     rows, matrix = prequential_table(result)
     assert [row.model for row in rows] == ["A", "B"]
     assert rows[0].log_likelihood == pytest.approx(-4.2)
+    assert rows[0].log_lik_steps == 4
     assert matrix[("A", "B")] > 0
     assert matrix[("A", "B")] == pytest.approx(-matrix[("B", "A")], abs=1e-12)
+
+
+def test_log_likelihood_is_none_without_a_predictive_distribution():
+    """BP/SVR/GM11 have no density: the column must read None, not 0."""
+    result = {
+        "A": _fake_result([0.2, 0.3, 0.6, 0.8], [-1.0, -1.1, -0.9, -1.2]),
+        "BP": _fake_result([0.4, 0.5, 0.7, 0.9], [None, None, None, None]),
+    }
+    rows, _matrix = prequential_table(result)
+    by_name = {row.model: row for row in rows}
+    assert by_name["BP"].log_likelihood is None
+    assert by_name["BP"].log_lik_steps == 0
+
+
+def test_log_likelihood_sums_over_common_steps_only():
+    """Different step sets must not be compared by summing different numbers of terms."""
+    result = {
+        "A": _fake_result([0.2, 0.3, 0.6, 0.8], [-1.0, -2.0, -3.0, -4.0]),
+        "B": _fake_result([0.4, 0.5, 0.7, 0.9], [None, -10.0, None, -20.0]),
+    }
+    rows, _matrix = prequential_table(result)
+    by_name = {row.model: row for row in rows}
+    # Common steps are 1 and 3: A = -2 + -4, B = -10 + -20.
+    assert by_name["A"].log_lik_steps == 2
+    assert by_name["A"].log_likelihood == pytest.approx(-6.0)
+    assert by_name["B"].log_likelihood == pytest.approx(-30.0)
 
 
 def _fake_result(us, logpdfs):
