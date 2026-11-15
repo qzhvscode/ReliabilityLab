@@ -739,8 +739,10 @@ def profile_likelihood(
         profiles = [a, b]
         typer.echo(f"GO：a={a.mle}，b={b.mle}；ℓ_max={a.loglik_max:.6f}")
         if out is not None:
-            typer.echo(f"图: {plot_surface(surface, out)}")
-        if out is not None:
+            if surface.a_values:
+                typer.echo(f"图: {plot_surface(surface, out)}")
+            else:
+                typer.echo(f"曲面未绘制：{surface.note or '无可用网格'}")
             for item in (a, b):
                 typer.echo(f"图: {plot_profile(item, out)}")
     elif key == "jm":
