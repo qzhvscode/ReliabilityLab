@@ -72,11 +72,6 @@ export const DatasetDetailPage: React.FC = () => {
     }
 
     return {
-      title: {
-        text: '累计失效阶梯图 N(t)',
-        subtext: `横轴：时间 (${observations.unit})；纵轴：累计失效次数`,
-        left: 0,
-      },
       tooltip: {
         trigger: 'axis',
         formatter: (params: any) => {
@@ -85,12 +80,12 @@ export const DatasetDetailPage: React.FC = () => {
           return `时刻: ${pt[0]} ${observations.unit}<br/>累计失效: ${pt[1]} 次`;
         },
       },
-      grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+      grid: { left: 65, right: 30, bottom: 45, top: 25 },
       xAxis: {
         type: 'value',
         name: `时间 (${observations.unit})`,
         nameLocation: 'middle',
-        nameGap: 28,
+        nameGap: 26,
       },
       yAxis: {
         type: 'value',
@@ -117,11 +112,6 @@ export const DatasetDetailPage: React.FC = () => {
     if (observations.events && observations.events.length > 0) {
       const data = observations.events.map((ev) => [ev.index, ev.interval]);
       return {
-        title: {
-          text: '失效间隔散点图 (Interfailure Times)',
-          subtext: `横轴：失效序号；纵轴：单次失效间隔时间 (${observations.unit})`,
-          left: 0,
-        },
         tooltip: {
           trigger: 'item',
           formatter: (params: any) => {
@@ -129,12 +119,12 @@ export const DatasetDetailPage: React.FC = () => {
             return `第 ${pt[0]} 次失效<br/>间隔时长: ${pt[1]} ${observations.unit}`;
           },
         },
-        grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+        grid: { left: 65, right: 30, bottom: 45, top: 25 },
         xAxis: {
           type: 'value',
           name: '失效序号 i',
           nameLocation: 'middle',
-          nameGap: 28,
+          nameGap: 26,
         },
         yAxis: {
           type: 'value',
@@ -158,11 +148,6 @@ export const DatasetDetailPage: React.FC = () => {
       );
       const counts = observations.groups.map((g) => g.count);
       return {
-        title: {
-          text: '分组失效计数柱状图 (Grouped Counts)',
-          subtext: `横轴：时间区间 (${observations.unit})；纵轴：区间内失效频数`,
-          left: 0,
-        },
         tooltip: {
           trigger: 'axis',
           formatter: (params: any) => {
@@ -170,7 +155,7 @@ export const DatasetDetailPage: React.FC = () => {
             return `区间: ${p.name} ${observations.unit}<br/>失效频数: ${p.value} 次`;
           },
         },
-        grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+        grid: { left: 65, right: 30, bottom: 45, top: 25 },
         xAxis: {
           type: 'category',
           data: xLabels,
@@ -207,16 +192,14 @@ export const DatasetDetailPage: React.FC = () => {
         name: '峰值点',
         coord: [detail.trend.peak_k, detail.trend.peak_u],
         value: `峰值 u=${detail.trend.peak_u}`,
+        symbol: 'diamond',
+        symbolSize: 10,
         itemStyle: { color: '#8C2B1D' },
+        label: { show: true, position: 'top', formatter: '峰值' },
       });
     }
 
     return {
-      title: {
-        text: '滚动 Laplace 因子曲线 u(k)',
-        subtext: `横轴：历史失效数 k；水平虚线：±${threshold} 临界阈值`,
-        left: 0,
-      },
       tooltip: {
         trigger: 'axis',
         formatter: (params: any) => {
@@ -225,12 +208,12 @@ export const DatasetDetailPage: React.FC = () => {
           return `k = ${pt[0]}<br/>Laplace u(k) = ${pt[1]?.toFixed(3) ?? '无'}`;
         },
       },
-      grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+      grid: { left: 65, right: 30, bottom: 45, top: 25 },
       xAxis: {
         type: 'value',
         name: '历史长度 k',
         nameLocation: 'middle',
-        nameGap: 28,
+        nameGap: 26,
       },
       yAxis: {
         type: 'value',
@@ -272,11 +255,6 @@ export const DatasetDetailPage: React.FC = () => {
     const data = detail.running_mean.map((val, idx) => [idx + 1, val]);
 
     return {
-      title: {
-        text: '算术平均失效间隔曲线 τ(k)',
-        subtext: 'τ(k) = (1/k) ∑ x_i；单调递增表明平均寿命延长（增长）',
-        left: 0,
-      },
       tooltip: {
         trigger: 'axis',
         formatter: (params: any) => {
@@ -285,12 +263,12 @@ export const DatasetDetailPage: React.FC = () => {
           return `序号 k = ${pt[0]}<br/>平均间隔: ${pt[1] != null ? pt[1].toFixed(2) : '无'} ${detail.unit}`;
         },
       },
-      grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+      grid: { left: 65, right: 30, bottom: 45, top: 25 },
       xAxis: {
         type: 'value',
         name: '失效序号 k',
         nameLocation: 'middle',
-        nameGap: 28,
+        nameGap: 26,
       },
       yAxis: {
         type: 'value',

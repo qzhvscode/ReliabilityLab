@@ -121,25 +121,22 @@ export const ExperimentDetailPage: React.FC = () => {
     });
 
     return {
-      title: {
-        text: '累计失效均值拟合图 m(t)',
-        subtext: '实线：观测累计阶梯；虚线：各模型均值函数',
-        left: 0,
-      },
       tooltip: {
         trigger: 'axis',
       },
       legend: {
         data: legendData,
-        top: '6%',
-        right: '4%',
+        top: 6,
+        right: 10,
+        type: 'scroll',
+        textStyle: { fontSize: 12 },
       },
-      grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+      grid: { left: 65, right: 30, bottom: 45, top: 45 },
       xAxis: {
         type: 'value',
         name: `时间 (${observations.unit})`,
         nameLocation: 'middle',
-        nameGap: 28,
+        nameGap: 26,
       },
       yAxis: {
         type: 'value',
@@ -230,22 +227,28 @@ export const ExperimentDetailPage: React.FC = () => {
         markPoint: {
           data: abnormalPoints,
           symbol: 'pin',
-          symbolSize: 30,
+          symbolSize: 26,
+          label: {
+            show: true,
+            formatter: '!',
+            color: '#FFFFFF',
+            fontWeight: 'bold',
+            fontSize: 11,
+          },
         },
       });
     });
 
     return {
-      title: {
-        text: '失效间隔预测对比图 (Prediction Comparison)',
-        subtext: '实线：实测间隔；虚线：各模型预测（注：异常未收敛点在横轴以红色图钉标示，不计入数值）',
-        left: 0,
-      },
       tooltip: {
         trigger: 'item',
         formatter: (params: any) => {
           if (params.componentType === 'markPoint') {
-            return `<b>预测失效标记</b><br/>${params.data.value}`;
+            return `<div style="font-size:12.5px; line-height:1.6;">
+              <b style="color:#8C2B1D;">◆ 预测点无解 / 异常</b><br/>
+              <b>序号：</b>第 ${params.data.coord[0]} 次失效<br/>
+              <b>原因：</b>${params.data.value}
+            </div>`;
           }
           const pt = params.data;
           if (!pt || pt[1] == null) return `${params.seriesName}<br/>序号 ${pt?.[0]}: 预测无有限数值`;
@@ -254,15 +257,18 @@ export const ExperimentDetailPage: React.FC = () => {
       },
       legend: {
         data: legendData,
-        top: '6%',
-        right: '4%',
+        top: 6,
+        right: 10,
+        type: 'scroll',
+        textStyle: { fontSize: 12 },
       },
-      grid: { left: '8%', right: '5%', bottom: '12%', top: '22%' },
+      grid: { left: 65, right: 35, bottom: 45, top: 45 },
       xAxis: {
         type: 'value',
         name: '失效序号',
         nameLocation: 'middle',
-        nameGap: 28,
+        nameGap: 26,
+        scale: true,
       },
       yAxis: {
         type: 'value',
