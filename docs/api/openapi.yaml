@@ -342,7 +342,11 @@ components:
       required:
       - error
       title: ErrorResponse
-      description: 所有失败响应的固定外层；前端只读 error.message 与 error.code。
+      description: |
+        上传与三个新增数据集接口的失败响应用此形状，前端只读 `error.message` 与 `error.code`。
+
+        既有接口（`/experiments` 的 409、`/health` 的 503 等）仍返回 FastAPI 默认的
+        `{"detail": ...}`，本版不改动；前端需按路径区分两种形状。
     ErrorDetail:
       properties:
         code:
@@ -551,6 +555,12 @@ components:
             $ref: '#/components/schemas/AicRow'
           type: array
           title: Aic
+        notes:
+          items:
+            type: string
+          type: array
+          title: Notes
+          description: 不构成推荐或拒绝的补充提示（如样本量偏小、右删失），与 reasons 分开。
       type: object
       required:
       - dataset
@@ -563,6 +573,7 @@ components:
       - not_recommended
       - evidence
       - aic
+      - notes
       title: Recommendation
       description: GET /datasets/{name}/recommendation 返回的 scope 恒为 full_data（探索性）；
         training_segment 仅出现在报告与 rlab run 的内部结果里。
@@ -696,7 +707,12 @@ components:
       - t
       - m
       title: Curve
-      description: 均值函数在 [0, 1.2×截止时间] 上的 200 个采样点。
+      description: |
+        均值函数在 [0, 1.2×观测截止时间] 上的 200 个等距采样点。
+
+        拟合来源：留出评测用训练段（前 n_train 个观测）的拟合；滚动评测用该窗口
+        最后一次重新拟合的参数。`t` 与 `Observations.events[].time` 同单位、同原点
+        （累计失效时刻），可直接叠加。
     DatasetDetail:
       properties:
         name:
@@ -760,6 +776,13 @@ components:
             type: array
           - type: 'null'
           title: Running Mean
+        source:
+          type: string
+          enum:
+          - builtin
+          - upload
+          title: Source
+          description: builtin 为随仓库发布的数据集，upload 为经 POST /datasets 上传的数据集。
       type: object
       required:
       - name
@@ -776,6 +799,7 @@ components:
       - trend
       - laplace
       - running_mean
+      - source
       title: DatasetDetail
       description: Dataset metadata plus the exploratory summary used by the workbench.
     DatasetSummary:
@@ -1301,7 +1325,8 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Curve'
           - type: 'null'
-          description: 有均值函数的模型返回 200 个点，覆盖 [0, 1.2×观测截止时间]
+          description: 有均值函数的模型返回 200 个点，覆盖 [0, 1.2×观测截止时间]；
+            来源与时间轴见 Curve。无解析均值函数时返回 null，原因写在 curve_note。
         curve_note:
           anyOf:
           - type: string
