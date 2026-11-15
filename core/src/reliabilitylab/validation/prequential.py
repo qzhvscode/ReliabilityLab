@@ -15,6 +15,12 @@ distribution of the next interval evaluated at the observed value.
   A's predictive distribution is better. The value and direction are reported;
   no significance test is attached.
 
+``prequential_table`` sums the predictive log densities on the **common steps**
+only — every step where all models that have a predictive distribution recorded
+one. Summing each model over its own steps would compare different numbers of
+terms and make the column meaningless. Models without a predictive distribution
+(GM11, BP, SVR) get ``log_likelihood = None``, not 0.
+
 GO and ISS have defective predictive distributions (mass escapes to infinity), so
 ``u`` never exceeds ``F(∞)``; the values are used as they are. ARIMA's predictive
 distribution is a normal approximation. GM11, BP and SVR have none.
@@ -68,11 +74,16 @@ class PLR:
 
 @dataclass(frozen=True)
 class ModelQuality:
-    """One row of :func:`prequential_table`."""
+    """One row of :func:`prequential_table`.
+
+    ``log_likelihood`` is summed over ``log_lik_steps`` common steps and is ``None``
+    when the model provides no predictive distribution.
+    """
 
     model: str
     n: int
-    log_likelihood: float
+    log_likelihood: float | None
+    log_lik_steps: int
     u_d: float | None
     u_direction: str | None
     y_d: float | None
@@ -162,14 +173,27 @@ def prequential_table(
     rows = []
     logs: dict[str, dict[int, float]] = {}
     for name, result in results.items():
-        points = [point for point in result.points if getattr(point, "u", None) is not None]
-        us = [point.u for point in points]
         logs[name] = {
             point.index: point.logpdf
             for point in result.points
             if getattr(point, "logpdf", None) is not None
         }
-        total = sum(logs[name].values())
+
+    names = list(results)
+    # The column is only comparable if every sum covers the same steps.
+    predictive = [name for name in names if logs[name]]
+    common_steps = (
+        sorted(set.intersection(*(set(logs[name]) for name in predictive))) if predictive else []
+    )
+
+    for name, result in results.items():
+        points = [point for point in result.points if getattr(point, "u", None) is not None]
+        us = [point.u for point in points]
+        if logs[name] and common_steps:
+            total = float(sum(logs[name][step] for step in common_steps))
+            steps = len(common_steps)
+        else:
+            total, steps = None, 0
         try:
             u_result = u_plot(us)
             u_d, direction = u_result.d, u_result.direction
@@ -180,10 +204,9 @@ def prequential_table(
             y_d = y_result.d
         except ValueError:
             y_d = None
-        rows.append(ModelQuality(name, len(us), total, u_d, direction, y_d))
+        rows.append(ModelQuality(name, len(us), total, steps, u_d, direction, y_d))
 
     matrix: dict[tuple[str, str], float] = {}
-    names = list(results)
     for left in names:
         for right in names:
             if left == right:

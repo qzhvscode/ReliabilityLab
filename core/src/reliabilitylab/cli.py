@@ -661,10 +661,11 @@ def diagnose(
     rows, matrix = prequential_table(results)
 
     typer.echo(f"数据集: {dataset}；起点 n₀ = {n0}；参考模型 {reference}")
-    typer.echo("model,n,loglik,u_D,u_direction,y_D")
+    typer.echo("model,n,loglik,loglik_steps,u_D,u_direction,y_D")
     for row in rows:
+        loglik = "" if row.log_likelihood is None else f"{row.log_likelihood:.4f}"
         typer.echo(
-            f"{row.model},{row.n},{row.log_likelihood:.4f},"
+            f"{row.model},{row.n},{loglik},{row.log_lik_steps},"
             f"{'' if row.u_d is None else f'{row.u_d:.4f}'},{row.u_direction or ''},"
             f"{'' if row.y_d is None else f'{row.y_d:.4f}'}"
         )

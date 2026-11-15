@@ -347,25 +347,41 @@ def _body_prequential(report: RunReport) -> str:
         return '<div class="note">分组数据不做间隔预测质量诊断。</div>'
     reference = report.prequential_reference
     rows = []
+    steps = 0
     for row in report.prequential:
         final = report.plr_matrix.get((row.model, reference))
+        steps = steps or row.log_lik_steps
         rows.append(
             [
                 row.model,
                 row.n,
-                row.log_likelihood,
+                "无" if row.log_likelihood is None else row.log_likelihood,
                 row.u_d,
                 row.u_direction or "—",
                 row.y_d,
                 "—" if final is None else final,
             ]
         )
+    basis = (
+        f"对数似然和在 {steps} 个共同步上求和（各模型都有预测分布的步），可以横向比较；"
+        if steps
+        else ""
+    )
     return (
         f'<p class="meta">u = F(x) 是一步预测分布在实测值处的取值；参考模型 {_esc(reference)}。'
+        f"{_esc(basis)}没有预测分布的模型（GM11、BP、SVR）显示「无」，不是 0。"
         "PLR 终值为正表示该模型的预测密度好于参考模型。GO、ISS 的预测分布是亏损分布，"
         "u 不会超过 F(∞)，按原值使用；ARIMA 为正态近似。</p>"
         + _table(
-            ["模型", "n", "对数似然和", "u-plot D", "方向", "y-plot D", f"PLR vs {reference}"],
+            [
+                "模型",
+                "n",
+                "对数似然和（共同步）",
+                "u-plot D",
+                "方向",
+                "y-plot D",
+                f"PLR vs {reference}",
+            ],
             rows,
         )
         + _figures(report, "prequential")
