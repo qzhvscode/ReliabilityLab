@@ -703,15 +703,15 @@ def diagnose(
             )
         if curves:
             typer.echo(f"图: {plot_plr(curves, out, reference)}")
-        for name in (reference, next(iter(results))):
-            values = [point.u for point in results[name].points if point.u is not None]
+        for name, result in results.items():
+            values = [point.u for point in result.points if point.u is not None]
             if len(values) < 3:
                 continue
             typer.echo(f"图: {plot_u_values(values, u_plot(values), out, name)}")
             try:
                 typer.echo(f"图: {plot_y_plot(y_plot(values), out, name)}")
             except ValueError:
-                pass
+                continue
 
 
 @app.command("profile")

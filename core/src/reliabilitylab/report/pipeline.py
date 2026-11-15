@@ -232,21 +232,17 @@ def run(spec: RunSpec, saver=None) -> RunReport:
         prequential_figures = []
         if curves:
             prequential_figures.append(plot_plr(curves, out / "figures", reference))
-        reference_u = [
-            point.u for point in rolling.results[reference].points if point.u is not None
-        ]
-        if len(reference_u) >= 3:
-            from reliabilitylab.validation.prequential import u_plot, y_plot
+        from reliabilitylab.validation.prequential import u_plot, y_plot
 
-            prequential_figures.append(
-                plot_u_values(reference_u, u_plot(reference_u), out / "figures", reference)
-            )
+        for name, result in rolling.results.items():
+            values = [point.u for point in result.points if point.u is not None]
+            if len(values) < 3:
+                continue
+            prequential_figures.append(plot_u_values(values, u_plot(values), out / "figures", name))
             try:
-                prequential_figures.append(
-                    plot_y_plot(y_plot(reference_u), out / "figures", reference)
-                )
+                prequential_figures.append(plot_y_plot(y_plot(values), out / "figures", name))
             except ValueError:
-                pass
+                continue
         figures["prequential"] = prequential_figures
         try:
             go_a, go_b, surface = go_profile(data, n_train)

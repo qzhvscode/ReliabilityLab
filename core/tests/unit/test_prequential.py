@@ -55,6 +55,19 @@ def test_plr_is_antisymmetric_and_matches_the_likelihood_difference():
     assert forward.direction == "A 更好"
 
 
+def test_direction_follows_the_larger_one_sided_distance():
+    """Direction comes from max(D+, D−); the KS distance is that maximum."""
+    values = _uniform_from_rate(1.0, 300, seed=1)
+    result = u_plot(values)
+    assert result.d == pytest.approx(max(result.d_plus, result.d_minus))
+    if result.d_plus > result.d_minus:
+        assert result.direction == "偏乐观" and result.deviation > 0
+    elif result.d_minus > result.d_plus:
+        assert result.direction == "偏悲观" and result.deviation < 0
+    else:
+        assert result.direction == "无明显偏差" and result.deviation == 0
+
+
 def test_impossible_values_are_excluded_and_counted():
     """Q5: u = 1 and NaN/invalid entries are dropped, not clipped."""
     values = [0.1, 0.4, 0.7, 1.0, float("nan"), float("inf"), 0.9]
