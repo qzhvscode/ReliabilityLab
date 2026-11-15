@@ -2,6 +2,24 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+const createProxyOption = () => ({
+  target: 'http://127.0.0.1:8000',
+  changeOrigin: true,
+  bypass(req: any) {
+    if (req.headers.accept?.includes('text/html')) {
+      return '/index.html';
+    }
+  },
+  configure(proxy: any) {
+    proxy.on('error', (_err: any, _req: any, res: any) => {
+      if (!res.headersSent && typeof res.writeHead === 'function') {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ detail: 'Backend service offline' }));
+      }
+    });
+  },
+});
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -22,10 +40,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/health': 'http://127.0.0.1:8000',
-      '/datasets': 'http://127.0.0.1:8000',
-      '/models': 'http://127.0.0.1:8000',
-      '/experiments': 'http://127.0.0.1:8000',
+      '/health': createProxyOption(),
+      '/datasets': createProxyOption(),
+      '/models': createProxyOption(),
+      '/experiments': createProxyOption(),
     },
   },
 });
