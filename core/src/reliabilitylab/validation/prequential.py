@@ -39,13 +39,20 @@ ALPHA = 0.05
 
 @dataclass(frozen=True)
 class UPlot:
-    """KS distance and the direction read off the maximum deviation."""
+    """KS distance and the direction read off the two one-sided distances.
+
+    ``d_plus = max(F_n(u) − u)`` and ``d_minus = max(u − F_n(u))``; the larger side
+    names the direction and the KS distance is their maximum. ``deviation`` keeps
+    the signed value of that larger side.
+    """
 
     n: int
     d: float
     p_value: float
     direction: str
     deviation: float
+    d_plus: float
+    d_minus: float
     excluded: int = 0
 
 
@@ -105,16 +112,25 @@ def u_plot(us: Sequence[float]) -> UPlot:
     n = len(ordered)
     empirical = np.arange(1, n + 1) / n
     deviation = empirical - ordered
-    worst = int(np.argmax(np.abs(deviation)))
-    d = float(deviation[worst])
-    ks = kstest(ordered, "uniform")
-    if d > 0:
-        direction = "偏乐观"
-    elif d < 0:
-        direction = "偏悲观"
+    d_plus = float(np.max(deviation))
+    d_minus = float(-np.min(deviation))
+    if d_plus > d_minus:
+        direction, signed = "偏乐观", d_plus
+    elif d_minus > d_plus:
+        direction, signed = "偏悲观", -d_minus
     else:
-        direction = "无明显偏差"
-    return UPlot(n, float(ks.statistic), float(ks.pvalue), direction, d, excluded)
+        direction, signed = "无明显偏差", 0.0
+    ks = kstest(ordered, "uniform")
+    return UPlot(
+        n,
+        float(ks.statistic),
+        float(ks.pvalue),
+        direction,
+        signed,
+        d_plus,
+        d_minus,
+        excluded,
+    )
 
 
 def y_plot(us: Sequence[float]) -> YPlot:
