@@ -302,11 +302,13 @@ def recommend(
         )
 
     laplace = np.asarray(report.laplace, dtype=float)
-    decisive = (
-        trend.segment_u
-        if trend.segment_u is not None
-        else (float(laplace[-1]) if laplace.size and np.isfinite(laplace[-1]) else None)
-    )
+    # The peak-segment statistic only exists for S-shaped data. Growth, stable and
+    # decaying series are decided by the final Laplace value; using a segment
+    # statistic there would compare a number that the verdict never used.
+    if category is TrendKind.S_SHAPED and trend.segment_u is not None:
+        decisive = trend.segment_u
+    else:
+        decisive = float(laplace[-1]) if laplace.size and np.isfinite(laplace[-1]) else None
 
     notes: list[str] = []
     if grouped:
