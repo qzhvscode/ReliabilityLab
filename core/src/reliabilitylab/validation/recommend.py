@@ -285,6 +285,22 @@ def recommend(
     primary = tuple(model for model in primary if not allowed or model in allowed)
     secondary = tuple(model for model in secondary if not allowed or model in allowed)
 
+    # A model must not appear in both columns. The sample-size rule is therefore
+    # applied to the candidate pool *before* ranking, not afterwards: dropping BP
+    # from `secondary` after it had already been ranked left it in both lists.
+    early_rejects: list[RejectedModel] = []
+    if not grouped and n_used < BP_MIN_INTERVALS and "BP" in secondary:
+        secondary = tuple(model for model in secondary if model != "BP")
+        early_rejects.append(
+            RejectedModel(
+                "BP",
+                (
+                    f"间隔数 {n_used} < {BP_MIN_INTERVALS}：样本少时 BP 难以稳定收敛，"
+                    "课件 P39 建议优先 SVR",
+                ),
+            )
+        )
+
     laplace = np.asarray(report.laplace, dtype=float)
     decisive = (
         trend.segment_u
@@ -375,17 +391,7 @@ def recommend(
                 ),
             )
         )
-    if not grouped and n_used < BP_MIN_INTERVALS and "BP" in secondary:
-        secondary = tuple(model for model in secondary if model != "BP")
-        rejected_models.append(
-            RejectedModel(
-                "BP",
-                (
-                    f"间隔数 {n_used} < {BP_MIN_INTERVALS}：样本少时 BP 难以稳定收敛，"
-                    "课件 P39 建议优先 SVR",
-                ),
-            )
-        )
+    rejected_models.extend(early_rejects)
     if grouped:
         rejected_models.extend(
             RejectedModel(model_name, ("分组数据不能构造失效间隔，该模型不可用",))
