@@ -26,7 +26,10 @@ def test_a1_ar1_recovered():
     assert result.status is FitStatus.OK
     assert result.params["d"] == 0 and result.params["p"] >= 1
     assert result.params["coef_ar.L1"] == pytest.approx(0.6, abs=0.1)
-    assert model.candidates[0].aic == result.params["aic"]  # 选中的是 AIC 最小者
+    # AIC 最小的候选未必收敛；选中的是「已收敛候选里 AIC 最小」的那个。
+    converged = [item for item in model.candidates if item.converged]
+    pool = converged or list(model.candidates)
+    assert result.params["aic"] == min(item.aic for item in pool)
 
 
 def test_a2_random_walk_needs_one_difference():
@@ -76,3 +79,36 @@ def test_a6_sys1_holdout_window_runs():
     assert result.status in (FitStatus.OK, FitStatus.NOT_CONVERGED)
     for key in ("p", "d", "q", "aic", "adf_p", "runs_z", "ljungbox_p"):
         assert np.isfinite(result.params[key])
+
+
+def test_order_selection_never_prefers_an_unconverged_fit():
+    """A smaller AIC from a non-converged fit is not a comparable AIC."""
+    from reliabilitylab.models.arima import Candidate, _select_best
+
+    items = [
+        Candidate(2, 1, 10.0, 20.0, False),
+        Candidate(1, 0, 12.0, 18.0, True),
+    ]
+    best, by_bic, any_converged = _select_best(items)
+    assert (best.p, best.q) == (1, 0)
+    assert (by_bic.p, by_bic.q) == (1, 0)
+    assert any_converged is True
+
+    all_bad = [
+        Candidate(2, 1, 10.0, 20.0, False),
+        Candidate(1, 0, 12.0, 18.0, False),
+    ]
+    best, _by_bic, any_converged = _select_best(all_bad)
+    assert (best.p, best.q) == (2, 1)  # 全都不收敛时退回 AIC 最小值
+    assert any_converged is False
+
+
+def test_geometric_decay_series_is_reported_as_converged():
+    """Regression: this series used to converge on Windows and not on Linux.
+
+    The default optimiser reports ConvergenceWarning on near-deterministic decay;
+    the Nelder-Mead retry must recover a converged fit instead of demoting ARIMA.
+    """
+    intervals = np.geomspace(500.0, 1.0, 40)
+    result = ARIMA().fit(from_intervals(intervals, unit="h"), default_fit_config())
+    assert result.status is FitStatus.OK, result.warnings
