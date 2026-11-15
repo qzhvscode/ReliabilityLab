@@ -70,11 +70,23 @@ paths:
               schema:
                 $ref: '#/components/schemas/DatasetDetail'
         '409':
-          description: 名称与已有数据集重复
+          description: 名称与已有数据集重复（code = duplicate_name）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '413':
-          description: 文件超过 1 MB 或行数超过 10000
+          description: 文件超过 1 MB 或行数超过 10000（code = file_too_large / too_many_rows）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: 校验失败（非数字、负数、失效时刻不单调、空文件等）
+          description: 校验失败：非数字、负数、失效时刻不单调、空文件、编码错误等
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}:
     get:
       tags:
@@ -97,7 +109,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/DatasetDetail'
         '422':
-          description: 未知数据集或数据无法读取
+          description: 未知数据集或数据无法读取（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}/observations:
     get:
       tags:
@@ -128,7 +144,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Observations'
         '422':
-          description: 未知数据集或数据无法读取
+          description: 未知数据集或数据无法读取（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}/recommendation:
     get:
       tags:
@@ -156,7 +176,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Recommendation'
         '422':
-          description: 未知数据集或数据无法读取
+          description: 未知数据集或数据无法读取（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /models:
     get:
       tags:
@@ -310,15 +334,70 @@ paths:
           description: 未知模型
 components:
   schemas:
+    ErrorResponse:
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      required:
+      - error
+      title: ErrorResponse
+      description: 所有失败响应的固定外层；前端只读 error.message 与 error.code。
+    ErrorDetail:
+      properties:
+        code:
+          type: string
+          enum:
+          - invalid_name
+          - duplicate_name
+          - file_too_large
+          - too_many_rows
+          - invalid_encoding
+          - empty_file
+          - invalid_number
+          - negative_value
+          - non_monotonic_times
+          - missing_end_time
+          - unsupported_data_kind
+          - unknown_dataset
+          title: Code
+          description: 机器可判别的错误码；前端分支用它，展示用 message。
+        message:
+          type: string
+          title: Message
+          description: 面向用户的可读原因，直接展示，不再拼接英文前缀。
+        field:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Field
+          description: 出错的字段名（如 name、file、end_time）；整体失败时为 null。
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+          description: 核心库给出的原始原因（如第几行、哪个值），便于排查；可为 null。
+      type: object
+      required:
+      - code
+      - message
+      - field
+      - detail
+      title: ErrorDetail
     DatasetUpload:
       properties:
         file:
           type: string
           format: binary
           title: File
+          description: UTF-8 编码的 CSV，≤ 1 MB、≤ 10000 行；首行不是数字时视为表头。
         name:
           type: string
+          maxLength: 40
+          pattern: ^[a-z0-9_-]{1,40}$
           title: Name
+          description: 小写字母、数字、下划线或连字符；与内置或已上传数据集重名返回 409。
         data_kind:
           type: string
           enum:
@@ -326,14 +405,19 @@ components:
           - failure_times
           - grouped_counts
           title: Data Kind
+          description: interfailure_times 每行一个间隔；failure_times 为累计时刻（可配 end_time）；
+            grouped_counts 每行一个分组失效数，各组时长相等、按 1 个单位处理。
         unit:
           type: string
+          maxLength: 20
           title: Unit
+          description: 时间单位标签，仅用于展示与坐标轴，不做换算。
         end_time:
           anyOf:
           - type: number
           - type: 'null'
           title: End Time
+          description: 右删失的观测截止时刻，仅 failure_times 使用；其余类型忽略。可省略或传 null。
       type: object
       required:
       - file
@@ -377,8 +461,12 @@ components:
       - dataset
       - data_kind
       - unit
+      - end_time
+      - events
+      - groups
       title: Observations
-      description: 绘图所需的原始观测；事件型给 events，分组型给 groups。
+      description: 绘图所需的原始观测。events 与 groups 恰有一个非 null：事件型给 events，
+        分组型给 groups；end_time 仅在右删失时非 null。
     EventObservation:
       properties:
         index:
@@ -476,6 +564,8 @@ components:
       - evidence
       - aic
       title: Recommendation
+      description: GET /datasets/{name}/recommendation 返回的 scope 恒为 full_data（探索性）；
+        training_segment 仅出现在报告与 rlab run 的内部结果里。
     MeanTest:
       properties:
         direction:
@@ -502,6 +592,8 @@ components:
       type: object
       required:
       - direction
+      - relative_change
+      - consistent
       - note
       title: MeanTest
     RecommendedModel:
@@ -584,6 +676,8 @@ components:
       required:
       - model
       - status
+      - aic
+      - log_lik
       title: AicRow
     Curve:
       properties:
@@ -1238,6 +1332,8 @@ components:
       - tuning
       - metrics
       - n_predictions
+      - curve
+      - curve_note
       title: RunDetail
       description: Persisted fit outcome and metrics for one model.
     TrendInfo:
