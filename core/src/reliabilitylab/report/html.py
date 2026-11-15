@@ -342,6 +342,37 @@ def _body_5(report: RunReport) -> str:
     )
 
 
+def _body_profile(report: RunReport) -> str:
+    if not report.profiles:
+        return '<div class="note">分组数据不做间隔似然剖面。</div>'
+    rows = []
+    for item in report.profiles:
+        rows.append(
+            [
+                item.model,
+                item.parameter,
+                item.mle,
+                item.interval.lower,
+                item.interval.upper,
+                item.wald_lower,
+                item.wald_upper,
+            ]
+        )
+    notes = "".join(
+        f"<li>{_esc(item.model)} {_esc(item.parameter)}：{_esc(item.interval.note)}</li>"
+        for item in report.profiles
+        if item.interval.note
+    )
+    return (
+        '<p class="meta">剖面区间为 {θ : ℓ_p(θ) ≥ ℓ_max − 1.920729}；'
+        "Wald 区间为 θ̂ ± 1.96·se，对称。上限不存在时留空并写明原因，"
+        "不用搜索边界代替端点。</p>"
+        + _table(["模型", "参数", "MLE", "剖面下限", "剖面上限", "Wald 下限", "Wald 上限"], rows)
+        + (f"<ul>{notes}</ul>" if notes else "")
+        + _figures(report, "profile")
+    )
+
+
 def _body_prequential(report: RunReport) -> str:
     if report.grouped or not report.prequential:
         return '<div class="note">分组数据不做间隔预测质量诊断。</div>'
@@ -542,6 +573,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("ensemble", "组合模型", _body_6),
     Section("audit", "泄漏审计", _body_7),
     Section("residual", "残差检验", _body_8),
+    Section("profile", "似然曲面与剖面区间", _body_profile),
     Section("repro", "可复现信息", _body_9),
 )
 
