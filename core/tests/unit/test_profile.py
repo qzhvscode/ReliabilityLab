@@ -113,6 +113,32 @@ def test_curve_stays_finite_when_the_fit_fails(monkeypatch):
     assert surface.mle is not None
 
 
+def test_hpp_data_reports_a_boundary_supremum():
+    """S6: no trend → GO degenerates to HPP; the boundary is not a point estimate."""
+    rng = np.random.default_rng(0)
+    data = from_failure_times(np.cumsum(rng.exponential(10.0, size=60)), unit="h")
+    a, b, surface = go_profile(data)
+    assert a.mle is None and b.mle is None
+    assert any("边界" in note and "齐次泊松" in note for note in a.notes)
+    assert a.interval.upper is None  # ridge along a
+    assert b.interval.lower == 0.0  # the boundary itself, not a root
+    assert b.interval.upper is not None
+    assert surface.mle is None and "边界" in surface.note
+    for profile in (a, b):
+        assert all(math.isfinite(value) for value in profile.curve.loglik)
+
+
+def test_jm_interval_note_follows_the_branch():
+    """S7: the interval note must agree with the branch that was actually taken."""
+    profile = jm_profile(load_dataset("sys3"))
+    if profile.mle is None:
+        if any("单调上升" in note for note in profile.notes):
+            assert "单调上升" in profile.interval.note
+        else:
+            assert "拟合状态" in profile.interval.note
+            assert "单调上升" not in profile.interval.note
+
+
 def test_grouped_data_is_rejected():
     from reliabilitylab.data.registry import load_dataset as load
 

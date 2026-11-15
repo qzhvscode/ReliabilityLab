@@ -79,6 +79,7 @@ class Surface:
     delta: tuple[tuple[float, ...], ...]
     ridge: tuple[tuple[float, float], ...]
     mle: tuple[float, float] | None
+    note: str = ""
 
 
 def _event_data(data: EventData, n: int | None) -> EventData:
@@ -142,25 +143,45 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
         return -float(nll(np.array([a, b])))
 
     ok = fit.status is FitStatus.OK and bool(fit.params)
+    log_lo = math.log(1e-9 / total)
+    log_hi = math.log(10.0 / total)
+    boundary: str | None = None
     if ok:
-        b_mle = float(fit.params["b"])
-        a_mle = float(fit.params["a"])
+        b_anchor = float(fit.params["b"])
+        a_anchor = float(fit.params["a"])
         loglik_max = float(fit.log_lik)
     else:
         # The profile does not need the two-dimensional optimiser: with ``a``
-        # eliminated in closed form, ℓ_p(b) is a smooth one-dimensional function.
-        # Locating its maximum here keeps the curve and the interval well defined
-        # instead of returning 121 NaN points when the fitter gives up.
+        # eliminated in closed form, ℓ_p(b) is smooth in one dimension. Locating
+        # its maximum here keeps the curve and the interval well defined instead
+        # of returning 121 NaN points when the fitter gives up.
         search = minimize_scalar(
             lambda log_b: -ell_b(math.exp(log_b)),
-            bounds=(math.log(1e-9 / total), math.log(10.0 / total)),
+            bounds=(log_lo, log_hi),
             method="bounded",
+            options={"xatol": 1e-12},
         )
-        b_mle = math.exp(float(search.x))
-        a_mle = a_hat(b_mle)
+        span = log_hi - log_lo
+        if float(search.x) - log_lo <= 0.01 * span:
+            boundary = "lower"
+        elif log_hi - float(search.x) <= 0.01 * span:
+            boundary = "upper"
+        b_anchor = math.exp(float(search.x))
+        a_anchor = a_hat(b_anchor)
         loglik_max = -float(search.fun)
 
-    b_values = tuple(np.geomspace(max(b_mle / 8, 1e-9 / total), b_mle * 8, 121))
+    # A supremum on the boundary is not a point estimate: b→0 with a→∞ keeps a·b
+    # at the constant empirical rate, i.e. GO degenerates to a homogeneous Poisson
+    # process. Reporting the search edge as ``mle`` would invent an estimate.
+    b_mle = None if boundary else b_anchor
+    a_mle = None if boundary else a_anchor
+
+    if boundary:
+        b_values = tuple(np.geomspace(1e-6 / total, 10.0 / total, 121))
+        a_values = tuple(np.geomspace(max(0.01 * n, 1e-6), 1e3 * n, 121))
+    else:
+        b_values = tuple(np.geomspace(max(b_anchor / 8, 1e-9 / total), b_anchor * 8, 121))
+        a_values = tuple(np.geomspace(max(a_anchor / 8, 1e-6), a_anchor * 8, 121))
     b_curve = Curve("b", b_values, tuple(ell_b(b) for b in b_values))
 
     def profile_a(a: float) -> float:
@@ -168,17 +189,31 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
             lambda log_b: -ell_any(a, math.exp(log_b)),
             bounds=(math.log(1e-8 / total), math.log(50 / total)),
             method="bounded",
+            options={"xatol": 1e-10},
         )
         return -float(result.fun)
 
-    a_values = tuple(np.geomspace(max(a_mle / 8, 1e-6), a_mle * 8, 121))
     a_curve = Curve("a", a_values, tuple(profile_a(a) for a in a_values))
 
     target = loglik_max - THRESHOLD
-    b_lower = _crossing(ell_b, b_mle, 1e-9 / total, target, upper=False)
-    b_upper = _crossing(ell_b, b_mle, 1e3 / total, target, upper=True)
-    a_lower = _crossing(profile_a, a_mle, 1e-9, target, upper=False)
-    a_upper = _crossing(profile_a, a_mle, 1e7, target, upper=True)
+    if boundary == "lower":
+        # The profile falls away as b grows, so only the upper limit exists;
+        # the lower side is the boundary itself, not a root.
+        b_lower = 0.0
+        # Walking *up* from the boundary anchor, so the limit is the upper end.
+        b_upper = _crossing(ell_b, b_anchor, 1e3 / total, target, upper=True)
+        a_lower = _crossing(profile_a, a_anchor, 1e-9, target, upper=False)
+        a_upper = None
+    elif boundary == "upper":
+        b_lower = _crossing(ell_b, b_anchor, 1e-9 / total, target, upper=False)
+        b_upper = None
+        a_lower = None
+        a_upper = _crossing(profile_a, a_anchor, 1e7, target, upper=True)
+    else:
+        b_lower = _crossing(ell_b, b_anchor, 1e-9 / total, target, upper=False)
+        b_upper = _crossing(ell_b, b_anchor, 1e3 / total, target, upper=True)
+        a_lower = _crossing(profile_a, a_anchor, 1e-9, target, upper=False)
+        a_upper = _crossing(profile_a, a_anchor, 1e7, target, upper=True)
 
     def wald(name: str) -> tuple[float | None, float | None]:
         if not ok or not fit.std_err or name not in fit.std_err:
@@ -188,8 +223,22 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
         return value - half, value + half
 
     notes = []
-    if not ok:
+    if boundary == "lower":
+        notes.append("似然上确界在 b→0、a→∞ 的边界上，GO 退化为齐次泊松过程，参数不可辨识")
+    elif boundary == "upper":
+        notes.append("似然上确界在 b 的搜索上界，参数不可辨识")
+    elif not ok:
         notes.append(f"拟合状态 {fit.status.value}：MLE 与区间由剖面对 b 的一维有界搜索得到")
+
+    if boundary == "lower":
+        b_note = "下限为边界 b→0（GO 退化为齐次泊松过程，参数不可辨识）"
+        if b_upper is None:
+            b_note += "；上限不存在：剖面在上界仍高于阈值"
+    elif boundary == "upper":
+        b_note = "上限为搜索上界，参数不可辨识"
+    else:
+        b_note = "" if b_upper is not None else "上限不存在：剖面在搜索上限仍高于阈值"
+
     b_profile = Profile(
         "GO",
         "b",
@@ -200,8 +249,8 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
         Interval(
             b_lower,
             b_upper,
-            "" if b_upper is not None else "上限不存在：剖面在搜索上限仍高于阈值",
-            ell_b(b_lower) if b_lower is not None else None,
+            b_note,
+            ell_b(b_lower) if b_lower else None,
             ell_b(b_upper) if b_upper is not None else None,
         ),
         *wald("b"),
@@ -225,7 +274,10 @@ def _go_profiles(data: EventData) -> tuple[Profile, Profile, Surface, FitResult]
         tuple(notes),
     )
 
-    surface = _go_surface(a_mle, b_mle, ell_any, total, n)
+    if boundary:
+        surface = Surface((), (), (), (), None, "似然上确界在边界上，二维曲面没有意义")
+    else:
+        surface = _go_surface(a_anchor, b_anchor, ell_any, total, n)
     return a_profile, b_profile, surface, fit
 
 
@@ -299,8 +351,10 @@ def _jm_profile(data: EventData) -> Profile:
     # No finite interior MLE: W/S ≤ (n−1)/2, the profile keeps rising with N₀.
     if weighted / total <= (n - 1) / 2:
         notes.append("W/S ≤ (n−1)/2：JM 的似然在 N₀→∞ 上单调上升，没有有限内点极大值")
+        interval_note = "上限不存在：没有有限内点极大值，剖面在 N₀→∞ 上单调上升"
     else:
         notes.append(f"拟合状态 {fit.status.value}：只画剖面，不形成区间")
+        interval_note = f"不形成区间：拟合状态 {fit.status.value}"
     cap = n * 1e6
     values = tuple(np.geomspace(lower_boundary + 1e-3, cap, 200))
     loglik = tuple(ell(v) for v in values)
@@ -312,7 +366,7 @@ def _jm_profile(data: EventData) -> Profile:
         float(loglik[best]),
         THRESHOLD,
         Curve("N0", values, loglik),
-        Interval(None, None, "上限不存在：没有有限内点极大值，剖面在 N₀→∞ 上单调上升"),
+        Interval(None, None, interval_note),
         None,
         None,
         tuple(notes),

@@ -363,6 +363,8 @@ def _body_profile(report: RunReport) -> str:
         for item in report.profiles
         if item.interval.note
     )
+    if report.surface is not None and report.surface.note:
+        notes += f"<li>曲面：{_esc(report.surface.note)}</li>"
     return (
         '<p class="meta">剖面区间为 {θ : ℓ_p(θ) ≥ ℓ_max − 1.920729}；'
         "Wald 区间为 θ̂ ± 1.96·se，对称。上限不存在时留空并写明原因，"
