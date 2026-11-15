@@ -62,11 +62,12 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ isOpen, onClose, onS
       if (onSuccess) {
         onSuccess(res.name);
       }
-      navigate(`/datasets/${res.name}`);
-    } catch (err: any) {
+      navigate(`/datasets/${encodeURIComponent(res.name)}`);
+    } catch (err: unknown) {
       setIsSubmitting(false);
       // 原样展示后端给出的具体错误原因
-      setErrorMessage(err.message || '上传处理失败');
+      const msg = err instanceof Error ? err.message : '上传处理失败';
+      setErrorMessage(msg);
     }
   };
 
@@ -138,7 +139,11 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ isOpen, onClose, onS
               id="upload-kind"
               className="form-control"
               value={dataKind}
-              onChange={(e) => setDataKind(e.target.value as any)}
+              onChange={(e) =>
+                setDataKind(
+                  e.target.value as 'interfailure_times' | 'failure_times' | 'grouped_counts'
+                )
+              }
             >
               <option value="interfailure_times">连续失效间隔时间 (interfailure_times)</option>
               <option value="failure_times">累计失效发生时刻 (failure_times)</option>

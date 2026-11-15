@@ -14,14 +14,52 @@ afterAll(() => {
   server.close();
 });
 
-// Ensure native FormData and File from Node 22 are used in jsdom to avoid undici stream hanging
-if (typeof globalThis.FormData !== 'undefined') {
-  (global as any).FormData = globalThis.FormData;
-  window.FormData = globalThis.FormData;
+// Polyfill modern web stream methods on JSDOM's Blob and File prototypes so undici and MSW can parse multipart streams
+interface JSDOMBlobImpl {
+  _buffer?: Buffer;
 }
-if (typeof globalThis.File !== 'undefined') {
-  (global as any).File = globalThis.File;
-  window.File = globalThis.File;
+
+const JSDOMBlob = window.Blob;
+if (JSDOMBlob && !JSDOMBlob.prototype.stream) {
+  JSDOMBlob.prototype.arrayBuffer = async function (): Promise<ArrayBuffer> {
+    const syms = Object.getOwnPropertySymbols(this);
+    const implSym = syms.find((s) => s.toString().includes('impl'));
+    const buf = implSym
+      ? (this as unknown as Record<symbol, JSDOMBlobImpl>)[implSym]?._buffer
+      : null;
+    if (buf) {
+      const ab = new ArrayBuffer(buf.byteLength);
+      new Uint8Array(ab).set(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      return ab;
+    }
+    return new ArrayBuffer(0);
+  };
+
+  JSDOMBlob.prototype.text = async function (): Promise<string> {
+    const syms = Object.getOwnPropertySymbols(this);
+    const implSym = syms.find((s) => s.toString().includes('impl'));
+    const buf = implSym
+      ? (this as unknown as Record<symbol, JSDOMBlobImpl>)[implSym]?._buffer
+      : null;
+    return buf ? buf.toString('utf-8') : '';
+  };
+
+  JSDOMBlob.prototype.stream = function () {
+    const syms = Object.getOwnPropertySymbols(this);
+    const implSym = syms.find((s) => s.toString().includes('impl'));
+    const buf: Buffer | null = implSym
+      ? (this as unknown as Record<symbol, JSDOMBlobImpl>)[implSym]?._buffer || null
+      : null;
+    const uint8 = buf ? new Uint8Array(buf) : new Uint8Array(0);
+    return new ReadableStream({
+      start(controller) {
+        if (uint8.length > 0) {
+          controller.enqueue(uint8);
+        }
+        controller.close();
+      },
+    });
+  };
 }
 
 // Mock window.matchMedia
@@ -86,4 +124,4 @@ HTMLCanvasElement.prototype.getContext = vi.fn().mockImplementation((contextId) 
     return createMockContext2D();
   }
   return null;
-}) as any;
+}) as unknown as typeof HTMLCanvasElement.prototype.getContext;

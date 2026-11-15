@@ -130,6 +130,8 @@ export const EChart: React.FC<EChartProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const onChartReadyRef = useRef(onChartReady);
+  onChartReadyRef.current = onChartReady;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -148,9 +150,8 @@ export const EChart: React.FC<EChartProps> = ({
         renderer: 'canvas',
       });
       chartRef.current = chart;
-      chart.setOption(options, true);
-      if (onChartReady) {
-        onChartReady(chart);
+      if (onChartReadyRef.current) {
+        onChartReadyRef.current(chart);
       }
 
       const handleResize = () => {

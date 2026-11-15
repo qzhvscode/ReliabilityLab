@@ -17,6 +17,11 @@ import type {
   PredictionOut,
 } from '../types/api';
 
+export interface ApiError extends Error {
+  status?: number;
+  bodyData?: unknown;
+}
+
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -41,24 +46,26 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     let errorDetail = `请求失败 (${response.status})`;
-    let bodyData: any = null;
+    let bodyData: Record<string, unknown> | null = null;
     try {
-      bodyData = await response.json();
+      bodyData = (await response.json()) as Record<string, unknown>;
       // 后端 /health 在数据库不可用时返回 503 及 HealthResponse JSON
       if (endpoint === '/health' && bodyData && bodyData.database) {
-        return bodyData as T;
+        return bodyData as unknown as T;
       }
       if (typeof bodyData.detail === 'string') {
         errorDetail = bodyData.detail;
       } else if (Array.isArray(bodyData.detail)) {
-        errorDetail = bodyData.detail.map((d: any) => d.msg || JSON.stringify(d)).join('; ');
+        errorDetail = (bodyData.detail as Array<{ msg?: string }>)
+          .map((d) => d.msg || JSON.stringify(d))
+          .join('; ');
       }
     } catch {
       errorDetail = response.statusText || errorDetail;
     }
-    const error = new Error(errorDetail);
-    (error as any).status = response.status;
-    (error as any).bodyData = bodyData;
+    const error = new Error(errorDetail) as ApiError;
+    error.status = response.status;
+    error.bodyData = bodyData;
     throw error;
   }
 
@@ -71,29 +78,18 @@ export const api = {
 
   // 数据集
   getDatasets: () => request<DatasetSummary[]>('/datasets'),
-  getDatasetDetail: (name: string) => request<DatasetDetail>(`/datasets/${name}`),
+  getDatasetDetail: (name: string) => request<DatasetDetail>(`/datasets/${encodeURIComponent(name)}`),
   getDatasetObservations: (name: string) =>
-    request<DatasetObservations>(`/datasets/${name}/observations`),
+    request<DatasetObservations>(`/datasets/${encodeURIComponent(name)}/observations`),
   getDatasetRecommendation: (name: string) =>
-    request<DatasetRecommendation>(`/datasets/${name}/recommendation`),
+    request<DatasetRecommendation>(`/datasets/${encodeURIComponent(name)}/recommendation`),
 
   // 数据集上传
-  uploadDataset: (formData: FormData) => {
-    const headers: Record<string, string> = {};
-    const name = formData.get('name');
-    if (typeof name === 'string') {
-      headers['x-dataset-name'] = name;
-    }
-    const file = formData.get('file') as any;
-    if (file && typeof file.name === 'string') {
-      headers['x-file-name'] = file.name;
-    }
-    return request<DatasetDetail>('/datasets', {
+  uploadDataset: (formData: FormData) =>
+    request<DatasetDetail>('/datasets', {
       method: 'POST',
       body: formData,
-      headers,
-    });
-  },
+    }),
 
   // 模型注册表
   getModels: () => request<ModelInfo[]>('/models'),

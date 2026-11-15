@@ -138,7 +138,7 @@ export const DatasetListPage: React.FC = () => {
                     <tr
                       key={d.name}
                       style={{ cursor: 'pointer' }}
-                      onClick={() => navigate(`/datasets/${d.name}`)}
+                      onClick={() => navigate(`/datasets/${encodeURIComponent(d.name)}`)}
                     >
                       <td style={{ fontWeight: 700, color: 'var(--rubric)' }}>
                         {d.name}
@@ -168,7 +168,7 @@ export const DatasetListPage: React.FC = () => {
                           className="btn btn-sm"
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigate(`/datasets/${d.name}`);
+                            navigate(`/datasets/${encodeURIComponent(d.name)}`);
                           }}
                         >
                           详情 →

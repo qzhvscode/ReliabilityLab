@@ -9,6 +9,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { EChart } from '../../components/common/EChart';
+import { formatScientific } from '../../utils/format';
 import type { EChartsOption } from 'echarts';
 
 const CONFIDENCE_BADGES: Record<string, { label: string; badgeClass: string }> = {
@@ -74,8 +75,9 @@ export const DatasetDetailPage: React.FC = () => {
     return {
       tooltip: {
         trigger: 'axis',
-        formatter: (params: any) => {
-          const pt = params[0]?.data;
+        formatter: (params: unknown) => {
+          const pList = params as Array<{ data?: [number, number] }>;
+          const pt = pList[0]?.data;
           if (!pt) return '';
           return `时刻: ${pt[0]} ${observations.unit}<br/>累计失效: ${pt[1]} 次`;
         },
@@ -114,9 +116,11 @@ export const DatasetDetailPage: React.FC = () => {
       return {
         tooltip: {
           trigger: 'item',
-          formatter: (params: any) => {
-            const pt = params.data;
-            return `第 ${pt[0]} 次失效<br/>间隔时长: ${pt[1]} ${observations.unit}`;
+          formatter: (params: unknown) => {
+            const p = params as { data?: [number, number] };
+            const pt = p.data;
+            if (!pt) return '';
+            return `第 ${pt[0]} 次失效<br/>间隔时长: ${formatScientific(pt[1])} ${observations.unit}`;
           },
         },
         grid: { left: 65, right: 30, bottom: 45, top: 25 },
@@ -150,8 +154,10 @@ export const DatasetDetailPage: React.FC = () => {
       return {
         tooltip: {
           trigger: 'axis',
-          formatter: (params: any) => {
-            const p = params[0];
+          formatter: (params: unknown) => {
+            const pList = params as Array<{ name?: string; value?: number }>;
+            const p = pList[0];
+            if (!p) return '';
             return `区间: ${p.name} ${observations.unit}<br/>失效频数: ${p.value} 次`;
           },
         },
@@ -186,26 +192,27 @@ export const DatasetDetailPage: React.FC = () => {
     const threshold = detail.trend.threshold || 1.96;
     const data = detail.laplace.map((p) => [p.k, p.u]);
 
-    const markPoints: any[] = [];
+    const markPoints = [];
     if (detail.trend.peak_k != null && detail.trend.peak_u != null) {
       markPoints.push({
         name: '峰值点',
-        coord: [detail.trend.peak_k, detail.trend.peak_u],
-        value: `峰值 u=${detail.trend.peak_u}`,
+        coord: [detail.trend.peak_k, detail.trend.peak_u] as [number, number],
+        value: `峰值 u=${formatScientific(detail.trend.peak_u)}`,
         symbol: 'diamond',
         symbolSize: 10,
         itemStyle: { color: '#8C2B1D' },
-        label: { show: true, position: 'top', formatter: '峰值' },
+        label: { show: true, position: 'top' as const, formatter: '峰值' },
       });
     }
 
     return {
       tooltip: {
         trigger: 'axis',
-        formatter: (params: any) => {
-          const pt = params[0]?.data;
+        formatter: (params: unknown) => {
+          const pList = params as Array<{ data?: [number, number] }>;
+          const pt = pList[0]?.data;
           if (!pt) return '';
-          return `k = ${pt[0]}<br/>Laplace u(k) = ${pt[1]?.toFixed(3) ?? '无'}`;
+          return `k = ${pt[0]}<br/>Laplace u(k) = ${formatScientific(pt[1])}`;
         },
       },
       grid: { left: 65, right: 30, bottom: 45, top: 25 },
@@ -257,10 +264,11 @@ export const DatasetDetailPage: React.FC = () => {
     return {
       tooltip: {
         trigger: 'axis',
-        formatter: (params: any) => {
-          const pt = params[0]?.data;
+        formatter: (params: unknown) => {
+          const pList = params as Array<{ data?: [number, number] }>;
+          const pt = pList[0]?.data;
           if (!pt) return '';
-          return `序号 k = ${pt[0]}<br/>平均间隔: ${pt[1] != null ? pt[1].toFixed(2) : '无'} ${detail.unit}`;
+          return `序号 k = ${pt[0]}<br/>平均间隔: ${formatScientific(pt[1])} ${detail.unit}`;
         },
       },
       grid: { left: 65, right: 30, bottom: 45, top: 25 },
@@ -370,7 +378,7 @@ export const DatasetDetailPage: React.FC = () => {
           <div>
             <span style={{ color: 'var(--ink-soft)' }}>平均间隔 (Mean)：</span>
             {detail.mean != null ? (
-              <b className="font-mono">{detail.mean.toFixed(2)}</b>
+              <b className="font-mono">{formatScientific(detail.mean)}</b>
             ) : (
               <span className="null-text">无 (分组数据不适用)</span>
             )}
@@ -378,7 +386,7 @@ export const DatasetDetailPage: React.FC = () => {
           <div>
             <span style={{ color: 'var(--ink-soft)' }}>中位数 (Median)：</span>
             {detail.median != null ? (
-              <b className="font-mono">{detail.median.toFixed(2)}</b>
+              <b className="font-mono">{formatScientific(detail.median)}</b>
             ) : (
               <span className="null-text">无</span>
             )}
@@ -386,7 +394,7 @@ export const DatasetDetailPage: React.FC = () => {
           <div>
             <span style={{ color: 'var(--ink-soft)' }}>变异系数 (CV)：</span>
             {detail.cv != null ? (
-              <b className="font-mono">{detail.cv.toFixed(3)}</b>
+              <b className="font-mono">{formatScientific(detail.cv)}</b>
             ) : (
               <span className="null-text">无</span>
             )}
@@ -710,10 +718,10 @@ export const DatasetDetailPage: React.FC = () => {
                             </span>
                           </td>
                           <td className="text-right font-mono">
-                            {row.aic != null ? row.aic.toFixed(2) : <span className="null-text">无</span>}
+                            {row.aic != null ? formatScientific(row.aic) : <span className="null-text">无</span>}
                           </td>
                           <td className="text-right font-mono">
-                            {row.log_lik != null ? row.log_lik.toFixed(2) : <span className="null-text">无</span>}
+                            {row.log_lik != null ? formatScientific(row.log_lik) : <span className="null-text">无</span>}
                           </td>
                         </tr>
                       ))}

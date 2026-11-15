@@ -50,35 +50,29 @@ export const handlers = [
 
   // POST /datasets (上传)
   http.post('/datasets', async ({ request }) => {
-    let name = request.headers.get('x-dataset-name');
-    const headerFileName = request.headers.get('x-file-name') || '';
+    let name: string | null = null;
     let dataKind = 'interfailure_times';
     let unit = 'seconds';
     let isInvalid = false;
     let hasFile = true;
 
-    if (name) {
-      if (headerFileName.includes('invalid') || name === 'invalid_data') {
-        isInvalid = true;
-      }
-    } else {
-      try {
-        const formData = await request.formData();
-        name = formData.get('name') as string | null;
-        dataKind = (formData.get('data_kind') as string | null) || 'interfailure_times';
-        unit = (formData.get('unit') as string | null) || 'seconds';
-        const file = formData.get('file') as any;
-        if (!file) {
-          hasFile = false;
-        } else {
-          const fname = typeof file === 'object' && 'name' in file ? file.name : String(file);
-          if (fname.includes('invalid') || name === 'invalid_data') {
-            isInvalid = true;
-          }
-        }
-      } catch {
+    try {
+      const formData = await request.formData();
+      name = formData.get('name') as string | null;
+      dataKind = (formData.get('data_kind') as string | null) || 'interfailure_times';
+      unit = (formData.get('unit') as string | null) || 'seconds';
+      const file = formData.get('file');
+      if (!file) {
         hasFile = false;
+      } else {
+        const fname = typeof file === 'object' && file && 'name' in file ? (file as File).name : String(file);
+        const text = file instanceof Blob ? await file.text() : '';
+        if (fname.includes('invalid') || name === 'invalid_data' || text.includes('invalid')) {
+          isInvalid = true;
+        }
       }
+    } catch {
+      hasFile = false;
     }
 
     if (!name || !name.match(/^[a-z0-9_-]{1,40}$/)) {
@@ -220,16 +214,17 @@ export const handlers = [
 
   // POST /experiments
   http.post('/experiments', async ({ request }) => {
-    const body = (await request.json()) as any;
+    const body = (await request.json()) as Record<string, unknown>;
     if (!body || !body.dataset) {
       return HttpResponse.json({ detail: '缺少数据集参数' }, { status: 422 });
     }
-    if (!body.models || body.models.length === 0) {
+    const models = body.models as string[] | undefined;
+    if (!models || models.length === 0) {
       return HttpResponse.json({ detail: '必须至少选择一个模型' }, { status: 422 });
     }
     if (body.mode === 'holdout') {
-      const train = body.n_train || 0;
-      const test = body.n_test || 0;
+      const train = (body.n_train as number) || 0;
+      const test = (body.n_test as number) || 0;
       if (train + test > 136 && body.dataset === 'sys1') {
         return HttpResponse.json(
           { detail: `留出点数总和 ${train + test} 超出数据集样本量 136` },

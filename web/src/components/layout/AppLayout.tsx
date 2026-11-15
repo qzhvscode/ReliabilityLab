@@ -8,6 +8,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 
 export const AppLayout: React.FC = () => {
+  const isMockMode = import.meta.env.VITE_MOCK === 'true';
+
   const { data: health, error, isError } = useQuery({
     queryKey: ['health'],
     queryFn: api.getHealth,
@@ -19,6 +21,16 @@ export const AppLayout: React.FC = () => {
 
   return (
     <div className="app-container">
+      {/* 模拟演示模式常驻醒目标识（必须常驻顶部，截屏可见） */}
+      {isMockMode && (
+        <div className="mock-banner" role="status">
+          <span className="mock-banner-tag">模拟模式</span>
+          <span className="mock-banner-text">
+            当前页面展示为前端预置模拟数据，非后端真实计算结果！严禁将模拟演示数据作为科研或工程结论。
+          </span>
+        </div>
+      )}
+
       {/* 顶部导航 */}
       <header className="top-nav">
         <div className="top-nav-inner">
@@ -100,7 +112,41 @@ export const AppLayout: React.FC = () => {
 
       {/* 主视图区域 */}
       <main className="main-content">
-        <Outlet />
+        {isError && !isMockMode ? (
+          <div className="parch-card" style={{ maxWidth: 760, margin: '40px auto', padding: '36px 40px' }}>
+            <div className="parchment-chart-badge" style={{ borderColor: 'var(--rubric)', color: 'var(--rubric)' }}>
+              后端服务脱机
+            </div>
+            <h2 style={{ fontSize: '20px', margin: '14px 0 10px', color: 'var(--rubric)' }}>
+              后端 API 服务未连接 (http://127.0.0.1:8000)
+            </h2>
+            <p style={{ lineHeight: 1.7, color: 'var(--ink-soft)' }}>
+              本项目严格遵循<b>「前端只展示后端算出的结果」</b>设计规范。未启动后端服务时，工作台拒绝自动伪造、估算或平滑任何模型参数、指标与推荐决策。
+            </p>
+
+            <div className="decree-block" style={{ marginTop: 20 }}>
+              <div className="decree-title">启动后端真实计算服务</div>
+              <p style={{ margin: '8px 0 6px', fontSize: '13px' }}>
+                请在终端中启动 FastAPI 后端服务：
+              </p>
+              <pre style={{ background: '#EAE1CE', padding: '10px 14px', borderRadius: 4, fontFamily: 'monospace', fontSize: '13px', overflowX: 'auto' }}>
+                poetry run uvicorn reliabilitylab.api.main:app --reload --port 8000
+              </pre>
+            </div>
+
+            <div className="decree-block" style={{ marginTop: 16 }}>
+              <div className="decree-title">以模拟数据模式预览界面</div>
+              <p style={{ margin: '8px 0 6px', fontSize: '13px' }}>
+                若需在无后端环境下预览前端排版与交互，请运行模拟模式（界面顶部将固定显示模拟数据水印）：
+              </p>
+              <pre style={{ background: '#EAE1CE', padding: '10px 14px', borderRadius: 4, fontFamily: 'monospace', fontSize: '13px', overflowX: 'auto' }}>
+                npm run dev:mock
+              </pre>
+            </div>
+          </div>
+        ) : (
+          <Outlet />
+        )}
       </main>
 
       {/* 页脚状态 */}

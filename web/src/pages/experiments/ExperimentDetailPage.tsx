@@ -9,6 +9,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { EChart } from '../../components/common/EChart';
+import { formatScientific } from '../../utils/format';
 import type { EChartsOption } from 'echarts';
 import type { PredictionOut } from '../../types/api';
 
@@ -69,7 +70,7 @@ export const ExperimentDetailPage: React.FC = () => {
   const cumulativeFitChartOption = useMemo<EChartsOption>(() => {
     if (!experiment || !observations) return {};
 
-    const seriesList: any[] = [];
+    const seriesList: Array<Record<string, unknown>> = [];
     const legendData: string[] = ['实际观测阶梯'];
 
     // 实测实线阶梯
@@ -160,7 +161,7 @@ export const ExperimentDetailPage: React.FC = () => {
     predictions.forEach((p) => actualMap.set(p.index, p.actual));
     const actualData = indices.map((idx) => actualMap.get(idx) ?? null);
 
-    const seriesList: any[] = [];
+    const seriesList: Array<Record<string, unknown>> = [];
     const legendData: string[] = ['实测间隔'];
 
     seriesList.push({
@@ -189,7 +190,7 @@ export const ExperimentDetailPage: React.FC = () => {
       // 从后端返回的 metrics 中提取 RMSE，不在前端计算！
       const run = experiment.runs?.find((r) => r.model === modelKey);
       const rmseVal = run?.metrics?.[metricScope]?.rmse?.value;
-      const rmseStr = rmseVal != null ? ` RMSE=${rmseVal.toFixed(2)}` : '';
+      const rmseStr = rmseVal != null ? ` RMSE=${formatScientific(rmseVal)}` : '';
       const legendName = `${modelKey.toUpperCase()}${rmseStr}`;
       legendData.push(legendName);
 
@@ -197,8 +198,8 @@ export const ExperimentDetailPage: React.FC = () => {
       cIdx++;
 
       // 严格红线 M4：非 OK 的点（如 no_finite_median）不得将数值画入序列，值为 null
-      const validPoints: any[] = [];
-      const abnormalPoints: any[] = [];
+      const validPoints: Array<[number, number | null]> = [];
+      const abnormalPoints: Array<Record<string, unknown>> = [];
 
       preds.forEach((p) => {
         if (p.status === 'ok') {
@@ -242,17 +243,23 @@ export const ExperimentDetailPage: React.FC = () => {
     return {
       tooltip: {
         trigger: 'item',
-        formatter: (params: any) => {
-          if (params.componentType === 'markPoint') {
+        formatter: (params: unknown) => {
+          const p = params as {
+            componentType?: string;
+            seriesName?: string;
+            data?: [number, number | null] | { coord: [number, number]; value: string };
+          };
+          if (p.componentType === 'markPoint') {
+            const mpData = p.data as { coord: [number, number]; value: string };
             return `<div style="font-size:12.5px; line-height:1.6;">
               <b style="color:#8C2B1D;">◆ 预测点无解 / 异常</b><br/>
-              <b>序号：</b>第 ${params.data.coord[0]} 次失效<br/>
-              <b>原因：</b>${params.data.value}
+              <b>序号：</b>第 ${mpData.coord[0]} 次失效<br/>
+              <b>原因：</b>${mpData.value}
             </div>`;
           }
-          const pt = params.data;
-          if (!pt || pt[1] == null) return `${params.seriesName}<br/>序号 ${pt?.[0]}: 预测无有限数值`;
-          return `${params.seriesName}<br/>序号 ${pt[0]}: ${pt[1].toFixed(2)}`;
+          const pt = p.data as [number, number | null];
+          if (!pt || pt[1] == null) return `${p.seriesName}<br/>序号 ${pt?.[0]}: 预测无有限数值`;
+          return `${p.seriesName}<br/>序号 ${pt[0]}: ${formatScientific(pt[1])}`;
         },
       },
       legend: {
@@ -327,7 +334,7 @@ export const ExperimentDetailPage: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '10px' }}>
-            <Link to={`/datasets/${experiment.dataset}`} className="btn btn-sm">
+            <Link to={`/datasets/${encodeURIComponent(experiment.dataset)}`} className="btn btn-sm">
               查看数据集 →
             </Link>
             <Link to="/modeling" className="btn btn-primary btn-sm">
@@ -399,8 +406,8 @@ export const ExperimentDetailPage: React.FC = () => {
                 const paramEntries = Object.entries(run.params || {}).map(([pName, pVal]) => {
                   if (pVal == null) return `${pName}: 无`;
                   const se = run.std_err?.[pName];
-                  const seStr = se != null ? ` (±${se.toFixed(4)})` : '';
-                  return `${pName}=${typeof pVal === 'number' ? pVal.toFixed(4) : pVal}${seStr}`;
+                  const seStr = se != null ? ` (±${formatScientific(se)})` : '';
+                  return `${pName}=${typeof pVal === 'number' ? formatScientific(pVal) : pVal}${seStr}`;
                 });
 
                 return (
@@ -428,13 +435,13 @@ export const ExperimentDetailPage: React.FC = () => {
                       )}
                     </td>
                     <td className="text-right font-mono">
-                      {run.log_lik != null ? run.log_lik.toFixed(2) : <span className="null-text">无</span>}
+                      {run.log_lik != null ? formatScientific(run.log_lik) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {run.aic != null ? run.aic.toFixed(2) : <span className="null-text">无</span>}
+                      {run.aic != null ? formatScientific(run.aic) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {run.elapsed_s != null ? `${run.elapsed_s.toFixed(2)}s` : <span className="null-text">无</span>}
+                      {run.elapsed_s != null ? `${formatScientific(run.elapsed_s)}s` : <span className="null-text">无</span>}
                     </td>
                     <td className="font-mono" style={{ fontSize: '12px' }}>
                       {run.solver || '—'}
@@ -522,19 +529,19 @@ export const ExperimentDetailPage: React.FC = () => {
                       {nUsed != null ? nUsed : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {mae != null ? mae.toFixed(2) : <span className="null-text">无</span>}
+                      {mae != null ? formatScientific(mae) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {rmse != null ? rmse.toFixed(2) : <span className="null-text">无</span>}
+                      {rmse != null ? formatScientific(rmse) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {r2 != null ? r2.toFixed(3) : <span className="null-text">无</span>}
+                      {r2 != null ? formatScientific(r2) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {ae != null ? ae.toFixed(3) : <span className="null-text">无</span>}
+                      {ae != null ? formatScientific(ae) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">
-                      {mspe != null ? mspe.toFixed(1) : <span className="null-text">无</span>}
+                      {mspe != null ? formatScientific(mspe) : <span className="null-text">无</span>}
                     </td>
                     <td className="text-right font-mono">{nMissing}</td>
                   </tr>

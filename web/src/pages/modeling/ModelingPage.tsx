@@ -50,24 +50,24 @@ export const ModelingPage: React.FC = () => {
     if (datasets && datasets.length > 0) {
       if (preselectedDataset && datasets.some((d) => d.name === preselectedDataset)) {
         setSelectedDataset(preselectedDataset);
-      } else if (!selectedDataset) {
-        setSelectedDataset(datasets[0].name);
+      } else {
+        setSelectedDataset((prev) => (prev ? prev : datasets[0].name));
       }
     }
   }, [datasets, preselectedDataset]);
 
   // 当数据集切换时，自适应调整推荐初始参数
   const currentDatasetMeta = datasets?.find((d) => d.name === selectedDataset);
+  const nFailures = currentDatasetMeta?.n_failures;
   useEffect(() => {
-    if (currentDatasetMeta) {
-      const n = currentDatasetMeta.n_failures;
-      const train = Math.max(10, Math.floor(n * 0.75));
-      const test = Math.max(1, n - train);
+    if (nFailures != null) {
+      const train = Math.max(10, Math.floor(nFailures * 0.75));
+      const test = Math.max(1, nFailures - train);
       setNTrain(train);
       setNTest(test);
-      setRollingStart(Math.max(15, Math.floor(n * 0.5)));
+      setRollingStart(Math.max(15, Math.floor(nFailures * 0.5)));
     }
-  }, [selectedDataset, currentDatasetMeta?.n_failures]);
+  }, [nFailures]);
 
   const toggleModel = (key: string) => {
     setSelectedModels((prev) =>
@@ -144,10 +144,11 @@ export const ModelingPage: React.FC = () => {
       const res = await api.createExperiment(payload);
       setIsSubmitting(false);
       navigate(`/experiments/${res.id}`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsSubmitting(false);
       // M2: 详细显示后端返回的错误原因
-      setFormError(err.message || '运行实验失败');
+      const msg = err instanceof Error ? err.message : '运行实验失败';
+      setFormError(msg);
     }
   };
 

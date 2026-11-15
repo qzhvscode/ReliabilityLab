@@ -16,28 +16,14 @@ const queryClient = new QueryClient({
 });
 
 async function prepareApp() {
+  // 严格遵守规范：仅当显式设置 VITE_MOCK=true 时启用 MSW 本地模拟服务
+  // 杜绝任何隐式或自动降级，避免误将模拟数据当作后端真实计算结果
   if (import.meta.env.VITE_MOCK === 'true') {
     const { worker } = await import('./mocks/browser');
     await worker.start({
       onUnhandledRequest: 'bypass',
     });
-    return;
-  }
-
-  // 开发环境下探测后端健康状态，若后端未就绪则自动降级启用 MSW 模拟，保证用户开箱即可查看完整效果
-  if (import.meta.env.DEV) {
-    try {
-      const res = await fetch('/health', { signal: AbortSignal.timeout(800) });
-      if (!res.ok && res.status !== 503) {
-        throw new Error('Backend not available');
-      }
-    } catch {
-      const { worker } = await import('./mocks/browser');
-      await worker.start({
-        onUnhandledRequest: 'bypass',
-      });
-      console.info('[ReliabilityLab] 后端服务未连接，已自动启动 MSW 模拟数据服务');
-    }
+    console.info('[ReliabilityLab] 当前处于模拟模式 (VITE_MOCK=true)，已启动 MSW 本地演示服务');
   }
 }
 
