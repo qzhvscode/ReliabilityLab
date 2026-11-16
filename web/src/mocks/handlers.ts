@@ -1,0 +1,319 @@
+/**
+ * 模拟数据，非计算结果
+ * MSW 2 请求处理程序，用于开发与测试
+ */
+
+import { http, HttpResponse } from 'msw';
+import {
+  mockDatasetSys1Detail,
+  mockDatasetsList,
+  mockDatasetTohmaDetail,
+  mockExperimentCreated,
+  mockExperimentDetail,
+  mockExperimentsList,
+  mockHealthOk,
+  mockModelsList,
+  mockSys1Observations,
+  mockSys1Predictions,
+  mockSys1Recommendation,
+  mockTohmaObservations,
+  mockTohmaRecommendation,
+} from './data';
+import type { DatasetDetail, DatasetSummary } from '../types/api';
+
+// 运行时存储上传的数据集
+const uploadedDatasets = new Map<string, DatasetDetail>();
+
+export const handlers = [
+  // /health
+  http.get('/health', () => {
+    return HttpResponse.json(mockHealthOk);
+  }),
+
+  // /datasets
+  http.get('/datasets', () => {
+    const list: DatasetSummary[] = [
+      ...mockDatasetsList,
+      ...Array.from(uploadedDatasets.values()).map((d) => ({
+        name: d.name,
+        data_kind: d.data_kind,
+        unit: d.unit,
+        n_failures: d.n,
+        censored: d.censored,
+        trend: d.trend.category,
+        recommended_families: d.trend.recommended_families,
+        source: 'upload' as const,
+      })),
+    ];
+    return HttpResponse.json(list);
+  }),
+
+  // POST /datasets (上传)
+  http.post('/datasets', async ({ request }) => {
+    let name: string | null = null;
+    let dataKind = 'interfailure_times';
+    let unit = 'seconds';
+    let isInvalid = false;
+    let hasFile = true;
+
+    try {
+      const formData = await request.formData();
+      name = formData.get('name') as string | null;
+      dataKind = (formData.get('data_kind') as string | null) || 'interfailure_times';
+      unit = (formData.get('unit') as string | null) || 'seconds';
+      const file = formData.get('file');
+      if (!file) {
+        hasFile = false;
+      } else {
+        const fname = typeof file === 'object' && file && 'name' in file ? (file as File).name : String(file);
+        const text = file instanceof Blob ? await file.text() : '';
+        if (fname.includes('invalid') || name === 'invalid_data' || text.includes('invalid')) {
+          isInvalid = true;
+        }
+      }
+    } catch {
+      hasFile = false;
+    }
+
+    if (!name || !name.match(/^[a-z0-9_-]{1,40}$/)) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'invalid_name',
+            message: '名称格式不合法，须为 1-40 位小写字母、数字、下划线或短横线',
+            field: 'name',
+            detail: 'regex validation failed',
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    if (name === 'sys1' || name === 'tohma' || name === 'sys1g' || name === 'sys3') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'duplicate_name',
+            message: `数据集名称 "${name}" 与内置数据集重名`,
+            field: 'name',
+            detail: 'name collision with builtin dataset',
+          },
+        },
+        { status: 409 }
+      );
+    }
+
+    if (uploadedDatasets.has(name)) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'duplicate_name',
+            message: `数据集 "${name}" 已存在`,
+            field: 'name',
+            detail: 'dataset already exists in storage',
+          },
+        },
+        { status: 409 }
+      );
+    }
+
+    if (!hasFile) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'empty_file',
+            message: '上传文件不能为空',
+            field: 'file',
+            detail: 'no file provided in multipart payload',
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    if (isInvalid) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'invalid_number',
+            message: '数据解析失败：第 4 行包含非数字或负数字符',
+            field: 'file',
+            detail: 'row 4 value negative or not a number',
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    if (name === 'large_file') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'file_too_large',
+            message: '文件大小超出 1MB 限制',
+            field: 'file',
+            detail: 'file exceeds 1MB limit',
+          },
+        },
+        { status: 413 }
+      );
+    }
+
+    if (name === 'storage_fail') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'storage_error',
+            message: '数据集写入失败，请检查数据库后重试',
+            field: null,
+            detail: 'SQLAlchemyError: OperationalError disk I/O error',
+          },
+        },
+        { status: 500 }
+      );
+    }
+
+    const newDetail: DatasetDetail = {
+      name,
+      data_kind: dataKind || 'interfailure_times',
+      unit: unit || 'seconds',
+      n: 50,
+      censored: false,
+      mean: 120.5,
+      median: 95.0,
+      cv: 1.12,
+      outlier_count: 2,
+      zero_indices: [],
+      divisible_by_60: 0.1,
+      source: 'upload',
+      trend: {
+        category: 'growth',
+        threshold: 1.96,
+        reasons: ['Laplace 末值 -2.35 显著小于 -1.96'],
+        recommended_families: ['GO', 'JM'],
+        peak_k: null,
+        peak_u: null,
+        segment_u: null,
+      },
+      laplace: [
+        { k: 10, u: -0.5 },
+        { k: 30, u: -1.8 },
+        { k: 50, u: -2.35 },
+      ],
+      running_mean: [90, 105, 120.5],
+    };
+
+    uploadedDatasets.set(name, newDetail);
+    return HttpResponse.json(newDetail, { status: 201 });
+  }),
+
+  // /datasets/{name}
+  http.get('/datasets/:name', ({ params }) => {
+    const { name } = params;
+    if (name === 'sys1') {
+      return HttpResponse.json(mockDatasetSys1Detail);
+    }
+    if (name === 'tohma') {
+      return HttpResponse.json(mockDatasetTohmaDetail);
+    }
+    if (uploadedDatasets.has(name as string)) {
+      return HttpResponse.json(uploadedDatasets.get(name as string));
+    }
+    return HttpResponse.json({ detail: `未知数据集: ${name}` }, { status: 422 });
+  }),
+
+  // /datasets/{name}/observations
+  http.get('/datasets/:name/observations', ({ params }) => {
+    const { name } = params;
+    if (name === 'sys1') {
+      return HttpResponse.json(mockSys1Observations);
+    }
+    if (name === 'tohma') {
+      return HttpResponse.json(mockTohmaObservations);
+    }
+    if (uploadedDatasets.has(name as string)) {
+      return HttpResponse.json({
+        dataset: name,
+        data_kind: 'interfailure_times',
+        unit: 'seconds',
+        end_time: 6000,
+        events: Array.from({ length: 50 }, (_, i) => ({
+          index: i + 1,
+          time: (i + 1) * 120,
+          interval: 120,
+        })),
+        groups: null,
+      });
+    }
+    return HttpResponse.json({ detail: `未知数据集: ${name}` }, { status: 422 });
+  }),
+
+  // /datasets/{name}/recommendation
+  http.get('/datasets/:name/recommendation', ({ params }) => {
+    const { name } = params;
+    if (name === 'sys1') {
+      return HttpResponse.json(mockSys1Recommendation);
+    }
+    if (name === 'tohma') {
+      return HttpResponse.json(mockTohmaRecommendation);
+    }
+    if (uploadedDatasets.has(name as string)) {
+      return HttpResponse.json({
+        ...mockSys1Recommendation,
+        dataset: name as string,
+      });
+    }
+    return HttpResponse.json({ detail: `未知数据集: ${name}` }, { status: 422 });
+  }),
+
+  // /models
+  http.get('/models', () => {
+    return HttpResponse.json(mockModelsList);
+  }),
+
+  // POST /experiments
+  http.post('/experiments', async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    if (!body || !body.dataset) {
+      return HttpResponse.json({ detail: '缺少数据集参数' }, { status: 422 });
+    }
+    const models = body.models as string[] | undefined;
+    if (!models || models.length === 0) {
+      return HttpResponse.json({ detail: '必须至少选择一个模型' }, { status: 422 });
+    }
+    if (body.mode === 'holdout') {
+      const train = (body.n_train as number) || 0;
+      const test = (body.n_test as number) || 0;
+      if (train + test > 136 && body.dataset === 'sys1') {
+        return HttpResponse.json(
+          { detail: `留出点数总和 ${train + test} 超出数据集样本量 136` },
+          { status: 422 }
+        );
+      }
+    }
+    return HttpResponse.json(mockExperimentCreated, { status: 201 });
+  }),
+
+  // GET /experiments
+  http.get('/experiments', () => {
+    return HttpResponse.json(mockExperimentsList);
+  }),
+
+  // GET /experiments/{id}
+  http.get('/experiments/:id', ({ params }) => {
+    const { id } = params;
+    if (id === '1') {
+      return HttpResponse.json(mockExperimentDetail);
+    }
+    return HttpResponse.json({ detail: `未知实验 ID: ${id}` }, { status: 404 });
+  }),
+
+  // GET /experiments/{id}/predictions
+  http.get('/experiments/:id/predictions', ({ params }) => {
+    const { id } = params;
+    if (id === '1') {
+      return HttpResponse.json(mockSys1Predictions);
+    }
+    return HttpResponse.json({ detail: `未知实验 ID: ${id}` }, { status: 404 });
+  }),
+];

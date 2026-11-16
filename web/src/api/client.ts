@@ -1,0 +1,147 @@
+/**
+ * API 客户端封装
+ * 统一处理错误响应（409、413、422、503 等）并透传后端 detail 原因
+ */
+
+import type {
+  DatasetDetail,
+  DatasetObservations,
+  DatasetRecommendation,
+  DatasetSummary,
+  ExperimentCreated,
+  ExperimentDetail,
+  ExperimentRequest,
+  ExperimentSummary,
+  HealthResponse,
+  ModelInfo,
+  PredictionOut,
+} from '../types/api';
+
+export interface ApiErrorDetail {
+  code?: string;
+  message: string;
+  field?: string | null;
+  detail?: string;
+}
+
+export interface ApiError extends Error {
+  status?: number;
+  code?: string;
+  field?: string | null;
+  detailRaw?: string;
+  bodyData?: unknown;
+}
+
+const API_BASE = import.meta.env.VITE_API_BASE || '';
+
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const url = `${API_BASE}${endpoint}`;
+  const headers = new Headers(options.headers || {});
+
+  const isFormData =
+    options.body instanceof FormData ||
+    (options.body && typeof options.body === 'object' && options.body.constructor?.name === 'FormData');
+
+  if (!isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
+
+  if (!response.ok) {
+    let errorDetail = `请求失败 (${response.status})`;
+    let errorCode: string | undefined;
+    let errorField: string | null = null;
+    let detailRaw: string | undefined;
+    let bodyData: Record<string, unknown> | null = null;
+
+    try {
+      bodyData = (await response.json()) as Record<string, unknown>;
+      // 后端 /health 在数据库不可用时返回 503 及 HealthResponse JSON
+      if (endpoint === '/health' && bodyData && bodyData.database) {
+        return bodyData as unknown as T;
+      }
+      // 新规范（T5.4 契约）：{ error: { code, message, field, detail } }
+      if (bodyData.error && typeof bodyData.error === 'object') {
+        const errObj = bodyData.error as Record<string, unknown>;
+        if (typeof errObj.message === 'string') {
+          errorDetail = errObj.message;
+        } else if (typeof errObj.detail === 'string') {
+          errorDetail = errObj.detail;
+        }
+        if (typeof errObj.code === 'string') {
+          errorCode = errObj.code;
+        }
+        if (typeof errObj.field === 'string') {
+          errorField = errObj.field;
+        }
+        if (typeof errObj.detail === 'string') {
+          detailRaw = errObj.detail;
+        }
+      } else if (typeof bodyData.detail === 'string') {
+        // 兼容原 FastAPI 格式 {"detail": "..."}
+        errorDetail = bodyData.detail;
+      } else if (Array.isArray(bodyData.detail)) {
+        errorDetail = (bodyData.detail as Array<{ msg?: string }>)
+          .map((d) => d.msg || JSON.stringify(d))
+          .join('; ');
+      }
+    } catch {
+      errorDetail = response.statusText || errorDetail;
+    }
+
+    const error = new Error(errorDetail) as ApiError;
+    error.status = response.status;
+    error.code = errorCode;
+    error.field = errorField;
+    error.detailRaw = detailRaw;
+    error.bodyData = bodyData;
+    throw error;
+  }
+
+  return response.json();
+}
+
+export const api = {
+  // 健康状态
+  getHealth: () => request<HealthResponse>('/health'),
+
+  // 数据集
+  getDatasets: () => request<DatasetSummary[]>('/datasets'),
+  getDatasetDetail: (name: string) => request<DatasetDetail>(`/datasets/${encodeURIComponent(name)}`),
+  getDatasetObservations: (name: string) =>
+    request<DatasetObservations>(`/datasets/${encodeURIComponent(name)}/observations`),
+  getDatasetRecommendation: (name: string) =>
+    request<DatasetRecommendation>(`/datasets/${encodeURIComponent(name)}/recommendation`),
+
+  // 数据集上传
+  uploadDataset: (formData: FormData) =>
+    request<DatasetDetail>('/datasets', {
+      method: 'POST',
+      body: formData,
+    }),
+
+  // 模型注册表
+  getModels: () => request<ModelInfo[]>('/models'),
+
+  // 实验
+  createExperiment: (spec: ExperimentRequest) =>
+    request<ExperimentCreated>('/experiments', {
+      method: 'POST',
+      body: JSON.stringify(spec),
+    }),
+  getExperiments: (limit = 20) =>
+    request<ExperimentSummary[]>(`/experiments?limit=${limit}`),
+  getExperimentDetail: (id: number | string) =>
+    request<ExperimentDetail>(`/experiments/${id}`),
+  getExperimentPredictions: (id: number | string, model?: string) => {
+    const q = model ? `?model=${encodeURIComponent(model)}` : '';
+    return request<PredictionOut[]>(`/experiments/${id}/predictions${q}`);
+  },
+};
