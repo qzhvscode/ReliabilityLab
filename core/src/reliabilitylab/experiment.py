@@ -119,15 +119,23 @@ def _failed(name, data, start, end, mode, reason):
 
 
 def mean_curve(
-    model: object, data: EventData, *, points: int = 200, horizon: float = 1.2
+    model: object,
+    data: EventData,
+    fit: FitResult | None,
+    *,
+    points: int = 200,
+    horizon: float = 1.2,
 ) -> dict[str, list[float]] | None:
-    """Sample the fitted mean function; ``None`` when the model has no closed form.
+    """Sample the fitted mean function, but only for a fit that succeeded.
 
-    Used by the persistence layer so ``RunDetail.curve`` shows the fit that produced
-    the run, not a refit performed later. Time axis matches ``EventData.times``.
+    A curve is a *result*, so it is withheld when the fit is missing, when its status
+    is anything other than ``OK`` (``AT_BOUNDARY`` and ``NOT_IDENTIFIABLE`` included),
+    when the model has no closed form, or when a sampled value is not finite. The
+    caller must then explain why in ``curve_note`` instead of drawing a curve from
+    parameters that did not converge.
     """
     mean = getattr(model, "mean_value", None)
-    if not callable(mean):
+    if not callable(mean) or fit is None or fit.status is not FitStatus.OK:
         return None
     end = float(data.end_time) * horizon
     grid = np.linspace(0.0, end, points)
@@ -254,7 +262,7 @@ def run_experiment(
         fitted = models.get(name)
         if fitted is None:
             fitted = getattr(result, "final_model", None)
-        curves[name] = mean_curve(fitted, data) if fitted is not None else None
+        curves[name] = mean_curve(fitted, data, result.fit) if fitted is not None else None
     common = compare_rolling(results) if spec.mode == "rolling" else None
     return ExperimentResult(
         spec=spec,

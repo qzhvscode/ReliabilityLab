@@ -44,8 +44,23 @@ def test_injected_data_runs_without_the_registry():
         )
 
 
-def test_mean_curve_is_none_without_a_closed_form():
-    """BP has no ``mean_value``; the curve must be explicitly absent."""
+def test_mean_curve_requires_a_successful_fit():
+    """A curve is a result: no closed form, no fit, or a boundary fit all yield None."""
+    from reliabilitylab.data.contracts import from_failure_times
+    from reliabilitylab.models.base import FitResult, FitStatus
     from reliabilitylab.models.bp import BP
+    from reliabilitylab.models.go import GO
+    from reliabilitylab.solvers import default_fit_config
 
-    assert mean_curve(BP(), load_dataset("ntds")) is None
+    data = load_dataset("ntds")
+    training = from_failure_times(data.times[:26], unit=data.unit)
+    go = GO()
+    fit = go.fit(training, default_fit_config())
+    assert fit.status is FitStatus.OK
+
+    assert mean_curve(BP(), data, fit) is None  # no mean_value at all
+    assert mean_curve(go, data, fit) is not None
+    assert mean_curve(go, data, None) is None
+
+    boundary = FitResult("GO", {}, None, -1.0, 2.0, 26, FitStatus.AT_BOUNDARY, (), "", 0.0)
+    assert mean_curve(go, data, boundary) is None
