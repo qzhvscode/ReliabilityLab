@@ -177,3 +177,85 @@ def test_recommendation_matches_the_core_mapping(client_with_data: TestClient):
     assert primary == ["ISS"]
     both = {item["model"] for item in tohma["recommended"]}
     assert both == {"ISS", "GO"}
+
+
+def test_storage_failures_are_not_reported_as_duplicates(monkeypatch, client_with_data):
+    """A real database failure is a 500 storage_error, not a 409 duplicate_name."""
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from reliabilitylab_api import main
+
+    def boom(*args, **kwargs):
+        raise OperationalError("INSERT", {}, Exception("disk full"))
+
+    monkeypatch.setattr(main, "store_uploaded_dataset", boom)
+    failed = _upload(client_with_data, "upload_storage", INTERVALS)
+    assert failed.status_code == 500, failed.text
+    assert failed.json()["error"]["code"] == "storage_error"
+    assert "写入失败" in failed.json()["error"]["message"]
+    assert "disk full" in failed.json()["error"]["detail"]
+
+    def duplicate(*args, **kwargs):
+        raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed"))
+
+    monkeypatch.setattr(main, "store_uploaded_dataset", duplicate)
+    racing = _upload(client_with_data, "upload_race", INTERVALS)
+    assert racing.status_code == 409
+    assert racing.json()["error"]["code"] == "duplicate_name"
+
+
+def test_curve_note_reports_the_real_reason():
+    """A failed or boundary fit must not be described as "no mean function"."""
+    from reliabilitylab_api.main import _run_detail
+
+    base = {
+        "status": "not_identifiable",
+        "params": {},
+        "std_err": None,
+        "log_lik": None,
+        "aic": None,
+        "elapsed_s": None,
+        "warnings": [],
+        "solver": "",
+        "n_obs": 10,
+        "tuning": {},
+        "metrics": {},
+        "predictions": [],
+        "curve": None,
+    }
+    failed = _run_detail("GO", base)
+    assert failed.curve is None
+    assert "拟合状态 not_identifiable" in failed.curve_note
+    assert "均值函数" not in failed.curve_note
+
+    no_mean = _run_detail("BP", {**base, "status": "ok"})
+    assert "均值函数" in no_mean.curve_note
+
+    ok = _run_detail(
+        "GO",
+        {**base, "status": "ok", "curve": {"t": [0.0, 1.0], "m": [0.0, 1.0]}},
+    )
+    assert ok.curve is not None and ok.curve_note is None
+
+
+def test_failed_fit_does_not_draw_a_curve(client_with_data):
+    """A failed fit must report its status instead of a curve from bad parameters."""
+    assert (
+        _upload(client_with_data, "upload_tiny", [10.0, 20.0, 30.0]).status_code == 201
+    )
+    created = client_with_data.post(
+        "/experiments",
+        json={
+            "dataset": "upload_tiny",
+            "models": ["go"],
+            "mode": "holdout",
+            "n_train": 2,
+            "n_test": 1,
+        },
+    )
+    assert created.status_code == 201, created.text
+    detail = client_with_data.get(f"/experiments/{created.json()['id']}").json()
+    run = detail["runs"][0]
+    assert run["status"] != "ok"
+    assert run["curve"] is None
+    assert "拟合状态" in run["curve_note"]

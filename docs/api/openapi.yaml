@@ -83,6 +83,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 存储故障（code = storage_error）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}:
     get:
       tags:
@@ -548,6 +554,7 @@ components:
           - missing_end_time
           - unsupported_data_kind
           - unknown_dataset
+          - storage_error
           title: Code
           description: 机器可判别的错误码；前端分支用它，展示用 message。
         message:

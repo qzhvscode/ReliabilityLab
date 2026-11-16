@@ -251,6 +251,7 @@ ErrorCode = Literal[
     "missing_end_time",
     "unsupported_data_kind",
     "unknown_dataset",
+    "storage_error",
 ]
 
 

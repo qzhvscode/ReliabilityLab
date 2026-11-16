@@ -45,6 +45,7 @@ from reliabilitylab.validation.recommend import recommend
 from reliabilitylab.validation.rolling import RollingSpec
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from reliabilitylab_api.config import Settings
@@ -336,6 +337,20 @@ def _summary(experiment_id: int, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _curve_note(run: dict[str, Any]) -> str | None:
+    """Explain a missing curve by its real cause, not by a blanket message.
+
+    A failed or boundary fit is a different statement from "this model has no mean
+    function", and the red line requires the former to be reported explicitly.
+    """
+    if run.get("curve") is not None:
+        return None
+    status = str(run.get("status", ""))
+    if status and status != "ok":
+        return f"拟合状态 {status}：曲线不可用，见逐点预测"
+    return "模型没有解析均值函数，见逐点预测"
+
+
 def _run_detail(name: str, run: dict[str, Any]) -> RunDetail:
     metrics = {
         scope: {
@@ -365,9 +380,7 @@ def _run_detail(name: str, run: dict[str, Any]) -> RunDetail:
         metrics=metrics,
         n_predictions=len(run["predictions"]),
         curve=None if run.get("curve") is None else Curve(**run["curve"]),
-        curve_note=(
-            None if run.get("curve") is not None else "模型没有解析均值函数，见逐点预测"
-        ),
+        curve_note=_curve_note(run),
     )
 
 
@@ -502,6 +515,10 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     "校验失败：非数字、负数、失效时刻不单调、空文件、编码错误等"
                 ),
             },
+            500: {
+                "model": ErrorResponse,
+                "description": "存储故障（code = storage_error）",
+            },
         },
     )
     async def upload_dataset(
@@ -556,17 +573,22 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 f"不支持的 data_kind：{data_kind}",
                 field="data_kind",
             )
-        content = await file.read()
+        chunks: list[bytes] = []
+        received = 0
+        while chunk := await file.read(64 * 1024):
+            received += len(chunk)
+            if received > MAX_UPLOAD_BYTES:
+                raise ApiError(
+                    413,
+                    "file_too_large",
+                    f"文件超过 {MAX_UPLOAD_BYTES // 1024} KB",
+                    field="file",
+                    detail=f"超过 {received} bytes",
+                )
+            chunks.append(chunk)
+        content = b"".join(chunks)
         if not content:
             raise ApiError(422, "empty_file", "文件为空", field="file")
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise ApiError(
-                413,
-                "file_too_large",
-                f"文件超过 {MAX_UPLOAD_BYTES // 1024} KB",
-                field="file",
-                detail=f"{len(content)} bytes",
-            )
         try:
             text = content.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
@@ -612,19 +634,34 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         except ValueError as exc:
             raise _upload_failure(exc) from exc
         digest = hashlib.sha256(content).hexdigest()
-        store_uploaded_dataset(
-            session,
-            name=name,
-            data=data,
-            sha256=digest,
-            notes=f"上传文件 {file.filename or 'upload.csv'}；原始数值未修改",
-        )
         try:
+            store_uploaded_dataset(
+                session,
+                name=name,
+                data=data,
+                sha256=digest,
+                notes=f"上传文件 {file.filename or 'upload.csv'}；原始数值未修改",
+            )
             session.commit()
-        except Exception as exc:  # duplicate under race or storage failure
+        except IntegrityError as exc:
+            # The pre-check above handles the normal case; this is a race on the
+            # unique name constraint.
             session.rollback()
             raise ApiError(
-                409, "duplicate_name", f"数据集写入失败：{exc}", field="name"
+                409,
+                "duplicate_name",
+                f"数据集已存在：{name}",
+                field="name",
+                detail=str(exc),
+            ) from exc
+        except SQLAlchemyError as exc:
+            session.rollback()
+            raise ApiError(
+                500,
+                "storage_error",
+                "数据集写入失败，请检查数据库后重试",
+                field=None,
+                detail=f"{type(exc).__name__}: {exc}",
             ) from exc
         return _dataset_detail(name, data, "upload")
 
