@@ -83,6 +83,32 @@ describe('G5.1 数据页验收测试 (W1 - W4)', () => {
     });
   });
 
+  it('W3b: 接口返回 500 storage_error 时，上传弹窗正确显示 error.message', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<App />, { initialEntries: ['/datasets'] });
+
+    await waitFor(() => {
+      expect(screen.getByText('＋ 导入外部数据')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByText('＋ 导入外部数据'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    const validFile = new File(['10\n20\n30'], 'valid.csv', { type: 'text/csv' });
+    const fileInput = screen.getByLabelText(/选择数据文件/i);
+    await user.upload(fileInput, validFile);
+
+    const nameInput = screen.getByLabelText(/数据集名称/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'storage_fail');
+
+    await user.click(screen.getByRole('button', { name: '确认导入' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/数据集写入失败，请检查数据库后重试/)).toBeInTheDocument();
+    });
+  });
+
   it('W4: /health 返回数据库不可用时，页面显示提示且不崩溃', async () => {
     // 覆盖 /health 返回 degraded
     server.use(

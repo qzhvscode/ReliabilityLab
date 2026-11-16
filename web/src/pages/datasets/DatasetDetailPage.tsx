@@ -550,6 +550,27 @@ export const DatasetDetailPage: React.FC = () => {
 
         {recommendation && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* 补充说明 notes */}
+            {recommendation.notes && recommendation.notes.length > 0 && (
+              <div
+                style={{
+                  background: 'var(--wash)',
+                  border: '1px solid var(--rule)',
+                  padding: '10px 14px',
+                  borderRadius: '2px',
+                }}
+              >
+                <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ink)', marginBottom: '4px' }}>
+                  ◆ 补充说明与提示：
+                </div>
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: 'var(--ink-soft)' }}>
+                  {recommendation.notes.map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* 推理链步骤 */}
             <div>
               <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--ink)', marginBottom: '8px' }}>
@@ -567,7 +588,9 @@ export const DatasetDetailPage: React.FC = () => {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                      <span className="badge badge-rubric">第 {ev.step} 步</span>
+                      <span className="badge badge-rubric">
+                        {ev.step.startsWith('step_') ? `第 ${ev.step.replace('step_', '')} 步` : `第 ${ev.step} 步`}
+                      </span>
                       <b style={{ fontSize: '14px', color: 'var(--ink)' }}>{ev.title}</b>
                     </div>
                     <div style={{ fontSize: '13.5px', color: 'var(--ink-soft)' }}>

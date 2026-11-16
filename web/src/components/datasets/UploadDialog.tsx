@@ -70,6 +70,8 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ isOpen, onClose, onS
         setErrorMessage(`名称重复：${apiErr.message}，请更换一个唯一的数据集名称。`);
       } else if (apiErr.code === 'file_too_large' || apiErr.code === 'too_many_rows') {
         setErrorMessage(`文件超限：${apiErr.message}（单文件限制 1 MB 且行数不超过 10000 行）。`);
+      } else if (apiErr.code === 'storage_error' || apiErr.status === 500) {
+        setErrorMessage(apiErr.message || '存储故障：数据集写入失败，请检查数据库后重试');
       } else {
         setErrorMessage(apiErr.message || '上传处理失败');
       }

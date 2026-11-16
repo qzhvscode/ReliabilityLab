@@ -159,6 +159,20 @@ export const handlers = [
       );
     }
 
+    if (name === 'storage_fail') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'storage_error',
+            message: '数据集写入失败，请检查数据库后重试',
+            field: null,
+            detail: 'SQLAlchemyError: OperationalError disk I/O error',
+          },
+        },
+        { status: 500 }
+      );
+    }
+
     const newDetail: DatasetDetail = {
       name,
       data_kind: dataKind || 'interfailure_times',

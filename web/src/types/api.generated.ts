@@ -33,11 +33,18 @@ export interface paths {
         };
         /**
          * 数据集列表
-         * @description List registry datasets with sample size, unit and trend category.
+         * @description List registry and uploaded datasets with sample size, unit and trend.
          */
         get: operations["datasets_datasets_get"];
         put?: never;
-        post?: never;
+        /**
+         * 上传数据集
+         * @description Validate a CSV with the core rules, store it verbatim and return its detail.
+         *
+         *     Parsing and validation reuse ``reliabilitylab.data.io`` and the data
+         *     contracts; nothing is corrected, sorted or smoothed before storage.
+         */
+        post: operations["upload_dataset_datasets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -56,6 +63,46 @@ export interface paths {
          * @description Return metadata, EDA summary, rolling Laplace statistics and reasons.
          */
         get: operations["dataset_detail_datasets__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 原始观测
+         * @description Return the observations the web pages need for plotting.
+         */
+        get: operations["dataset_observations_datasets__name__observations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/recommendation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 模型推荐（全量数据，探索性）
+         * @description Run the four-step recommendation on the full data (exploratory).
+         */
+        get: operations["dataset_recommendation_datasets__name__recommendation_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -153,6 +200,62 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AicRow
+         * @description AIC of a likelihood model on the same data; supporting evidence only.
+         */
+        AicRow: {
+            /** Model */
+            model: string;
+            /** Status */
+            status: string;
+            /** Aic */
+            aic: number | null;
+            /** Log Lik */
+            log_lik: number | null;
+        };
+        /** Body_upload_dataset_datasets_post */
+        Body_upload_dataset_datasets_post: {
+            /**
+             * File
+             * @description UTF-8 CSV，≤ 1 MB、≤ 10000 行
+             */
+            file: string;
+            /**
+             * Name
+             * @description 小写字母、数字、下划线或连字符，1–40 字符
+             */
+            name: string;
+            /**
+             * Data Kind
+             * @description interfailure_times / failure_times / grouped_counts
+             */
+            data_kind: string;
+            /**
+             * Unit
+             * @description 时间单位标签，仅用于展示
+             */
+            unit: string;
+            /**
+             * End Time
+             * @description 右删失的观测截止时刻
+             */
+            end_time?: number | null;
+        };
+        /**
+         * Curve
+         * @description Mean function sampled on the same time axis as the observations.
+         *
+         *     The fit behind the curve is the training-segment fit for holdout experiments and
+         *     the last refit of the window for rolling experiments. ``t`` uses the same unit
+         *     and origin as ``Observations.events[].time``.
+         */
+        Curve: {
+            /** T */
+            t: number[];
+            /** M */
+            m: number[];
+        };
+        /**
          * DatasetDetail
          * @description Dataset metadata plus the exploratory summary used by the workbench.
          */
@@ -184,6 +287,12 @@ export interface components {
             laplace: components["schemas"]["LaplacePoint"][];
             /** Running Mean */
             running_mean: (number | null)[] | null;
+            /**
+             * Source
+             * @description builtin 为随仓库发布的数据集，upload 为经 POST /datasets 上传的数据集。
+             * @enum {string}
+             */
+            source: "builtin" | "upload";
         };
         /**
          * DatasetSummary
@@ -204,6 +313,58 @@ export interface components {
             trend: string;
             /** Recommended Families */
             recommended_families: string[];
+            /**
+             * Source
+             * @description builtin 为随仓库发布的数据集，upload 为经 POST /datasets 上传的数据集。
+             * @enum {string}
+             */
+            source: "builtin" | "upload";
+        };
+        /**
+         * ErrorDetail
+         * @description Machine-readable failure reason plus a user-facing message.
+         */
+        ErrorDetail: {
+            /**
+             * Code
+             * @description 机器可判别的错误码；前端分支用它，展示用 message。
+             * @enum {string}
+             */
+            code: "invalid_name" | "duplicate_name" | "file_too_large" | "too_many_rows" | "invalid_encoding" | "empty_file" | "invalid_number" | "negative_value" | "non_monotonic_times" | "missing_end_time" | "unsupported_data_kind" | "unknown_dataset" | "storage_error";
+            /**
+             * Message
+             * @description 面向用户的可读原因，直接展示，不再拼接英文前缀。
+             */
+            message: string;
+            /**
+             * Field
+             * @description 出错的字段名（如 name、file、end_time）；整体失败时为 null。
+             */
+            field: string | null;
+            /**
+             * Detail
+             * @description 核心库给出的原始原因（如第几行、哪个值），便于排查；可为 null。
+             */
+            detail: string | null;
+        };
+        /**
+         * ErrorResponse
+         * @description Fixed failure envelope for uploads and the three new dataset endpoints.
+         */
+        ErrorResponse: {
+            error: components["schemas"]["ErrorDetail"];
+        };
+        /**
+         * EventObservation
+         * @description One failure event: index, cumulative time and the interval it closes.
+         */
+        EventObservation: {
+            /** Index */
+            index: number;
+            /** Time */
+            time: number;
+            /** Interval */
+            interval: number;
         };
         /**
          * ExperimentCreated
@@ -356,6 +517,20 @@ export interface components {
              */
             finished_at: string;
         };
+        /**
+         * GroupObservation
+         * @description One grouping interval and its failure count.
+         */
+        GroupObservation: {
+            /** Index */
+            index: number;
+            /** T Start */
+            t_start: number;
+            /** T End */
+            t_end: number;
+            /** Count */
+            count: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -388,6 +563,23 @@ export interface components {
             k: number;
             /** U */
             u: number | null;
+        };
+        /**
+         * MeanTest
+         * @description Arithmetic-mean corroboration: direction, relative change and consistency.
+         */
+        MeanTest: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "increasing" | "decreasing" | "flat" | "undefined";
+            /** Relative Change */
+            relative_change: number | null;
+            /** Consistent */
+            consistent: boolean | null;
+            /** Note */
+            note: string;
         };
         /**
          * MetricValue
@@ -430,6 +622,27 @@ export interface components {
             };
         };
         /**
+         * Observations
+         * @description Plot-ready observations; exactly one of events and groups is non-null.
+         *
+         *     ``end_time`` is only present for right-censored data. Values are returned as
+         *     stored, without smoothing or padding.
+         */
+        Observations: {
+            /** Dataset */
+            dataset: string;
+            /** Data Kind */
+            data_kind: string;
+            /** Unit */
+            unit: string;
+            /** End Time */
+            end_time: number | null;
+            /** Events */
+            events: components["schemas"]["EventObservation"][] | null;
+            /** Groups */
+            groups: components["schemas"]["GroupObservation"][] | null;
+        };
+        /**
          * PredictionOut
          * @description One persisted point forecast; status explains any missing value.
          */
@@ -456,6 +669,83 @@ export interface components {
             refitted: boolean | null;
             /** Fit Status */
             fit_status: string | null;
+        };
+        /**
+         * Recommendation
+         * @description Four-step model recommendation computed on the full data (exploratory).
+         *
+         *     ``GET /datasets/{name}/recommendation`` always returns ``scope = full_data``;
+         *     ``training_segment`` only appears in reports and internal ``rlab run`` results.
+         */
+        Recommendation: {
+            /** Dataset */
+            dataset: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "full_data" | "training_segment";
+            /** N Used */
+            n_used: number;
+            trend: components["schemas"]["TrendInfo"];
+            mean_test: components["schemas"]["MeanTest"];
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "high" | "medium" | "low" | "none";
+            /** Recommended */
+            recommended: components["schemas"]["RecommendedModel"][];
+            /** Not Recommended */
+            not_recommended: components["schemas"]["RejectedModel"][];
+            /** Evidence */
+            evidence: components["schemas"]["RecommendationEvidence"][];
+            /** Aic */
+            aic: components["schemas"]["AicRow"][];
+            /**
+             * Notes
+             * @description 不构成推荐或拒绝的补充提示（如样本量偏小、右删失），与 reasons 分开。
+             */
+            notes: string[];
+        };
+        /**
+         * RecommendationEvidence
+         * @description One of the four reasoning steps, quoted as it was decided.
+         */
+        RecommendationEvidence: {
+            /** Step */
+            step: string;
+            /** Title */
+            title: string;
+            /** Finding */
+            finding: string;
+            /** Conclusion */
+            conclusion: string;
+        };
+        /**
+         * RecommendedModel
+         * @description A model the evidence supports, with the role it plays.
+         */
+        RecommendedModel: {
+            /** Model */
+            model: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "primary" | "secondary";
+            /** Reasons */
+            reasons: string[];
+        };
+        /**
+         * RejectedModel
+         * @description A model the evidence rules out, with the reason.
+         */
+        RejectedModel: {
+            /** Model */
+            model: string;
+            /** Reasons */
+            reasons: string[];
         };
         /**
          * RollingSpecIn
@@ -520,6 +810,13 @@ export interface components {
             };
             /** N Predictions */
             n_predictions: number;
+            /** @description 有均值函数的模型返回 200 个点，覆盖 [0, 1.2×观测截止时间]；来源与时间轴见 Curve。无解析均值函数时返回 null，原因写在 curve_note。 */
+            curve: components["schemas"]["Curve"] | null;
+            /**
+             * Curve Note
+             * @description 没有解析均值函数时的说明
+             */
+            curve_note: string | null;
         };
         /**
          * TrendInfo
@@ -612,6 +909,66 @@ export interface operations {
             };
         };
     };
+    upload_dataset_datasets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_dataset_datasets_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetDetail"];
+                };
+            };
+            /** @description 名称与已有数据集重复（code = duplicate_name） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 文件超过 1 MB 或行数超过 10000（code = file_too_large / too_many_rows） */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 校验失败：非数字、负数、失效时刻不单调、空文件、编码错误等 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 存储故障（code = storage_error） */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     dataset_detail_datasets__name__get: {
         parameters: {
             query?: never;
@@ -632,12 +989,76 @@ export interface operations {
                     "application/json": components["schemas"]["DatasetDetail"];
                 };
             };
-            /** @description 未知数据集或数据无法读取 */
+            /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_observations_datasets__name__observations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Observations"];
+                };
+            };
+            /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_recommendation_datasets__name__recommendation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recommendation"];
+                };
+            };
+            /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
