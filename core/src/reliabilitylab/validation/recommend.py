@@ -36,6 +36,17 @@ CRITICAL_MARGIN = 0.1
 MEAN_CHANGE = 0.1
 """Relative change of τ beyond ±10% counts as rising or falling."""
 
+AIC_COMPARABLE = {
+    "event": ("JM", "GO", "MO", "ISS"),
+    "grouped": ("GO", "ISS"),
+}
+"""Models whose AIC share one likelihood and one observation set.
+
+JM, GO, MO and ISS are joint densities of the failure-time sequence on [0, T],
+censoring tail included; ARIMA models the (differenced) interval series under a
+Gaussian likelihood, so its AIC lives on another scale and is excluded.
+"""
+
 BP_MIN_INTERVALS = 50
 """Below this the neural-network model is not recommended; SVR is preferred."""
 
@@ -260,6 +271,20 @@ def _fit(model_name: str, data, config: FitConfig) -> FitResult:
         )
 
 
+def _aic_finding(rows: list[AicRow], arima: FitResult | None) -> str:
+    """Step-4 text: comparable AIC ranking, then ARIMA stated separately."""
+    text = (
+        "；".join(
+            f"{row.model} {row.status}" + (f"（AIC {row.aic:.1f}）" if row.aic is not None else "")
+            for row in rows
+        )
+        or "没有可比较的似然模型"
+    )
+    if arima is not None:
+        text += f"；ARIMA 拟合状态 {arima.status.value}（似然对象为间隔序列，不参与 AIC 比较）"
+    return text
+
+
 def recommend(
     data: EventData | GroupedData,
     *,
@@ -317,7 +342,12 @@ def recommend(
         notes.append(f"间隔数 {n_used} < {BP_MIN_INTERVALS}，BP 不推荐（样本少时优先 SVR）")
     if isinstance(data, EventData) and data.meta.censored:
         notes.append("数据右侧删失；推荐只依据已观测的失效时刻")
+    if "ARIMA" in (*primary, *secondary):
+        notes.append(
+            "ARIMA 的似然建立在（差分后的）间隔序列上，与 JM、GO、MO、ISS 不可比，未参与 AIC 排序"
+        )
 
+    comparable = AIC_COMPARABLE["grouped" if grouped else "event"]
     aic_rows: list[AicRow] = []
     statuses: dict[str, FitResult] = {}
     for model_name in (*primary, *secondary):
@@ -327,6 +357,10 @@ def recommend(
             continue
         fit = _fit(model_name, data, config)
         statuses[model_name] = fit
+        if model_name not in comparable:
+            # ARIMA is still fitted: its status decides demotion. Its AIC is not
+            # comparable to the event-time likelihoods and must not be ranked here.
+            continue
         aic_rows.append(
             AicRow(
                 model_name,
@@ -432,12 +466,7 @@ def recommend(
         Evidence(
             "4 拟合检查",
             "候选模型的拟合状态与 AIC",
-            "；".join(
-                f"{row.model} {row.status}"
-                + (f"（AIC {row.aic:.1f}）" if row.aic is not None else "")
-                for row in aic_rows
-            )
-            or "没有可拟合的似然模型",
+            _aic_finding(aic_rows, statuses.get("ARIMA")),
             "首选可用" if not demoted else f"{demoted} 个首选降级",
         ),
     )
