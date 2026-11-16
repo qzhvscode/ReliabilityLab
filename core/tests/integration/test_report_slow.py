@@ -18,7 +18,9 @@ def test_sys1_full_report_within_budget(tmp_path):
     assert result.exit_code == 0, result.output
     assert elapsed < BUDGET_SECONDS, f"sys1 report took {elapsed:.1f}s"
     page = (tmp_path / "report.html").read_text(encoding="utf-8")
-    for heading in ("5 H1 滚动评测", "6 组合模型", "7 泄漏审计"):
+    for heading in ("5 H1 滚动评测", "6 预测质量诊断（H3）", "8 泄漏审计"):
+        assert heading in page
+    for heading in ("10 似然曲面与剖面区间",):
         assert heading in page
     for name in ("ENS-EQ", "ENS-MSE", "ENS-VAR", "ENS-PLR"):
         assert name in page

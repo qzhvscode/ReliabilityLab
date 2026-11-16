@@ -106,7 +106,34 @@ pip install -e "core[dev,data]" -e "api[dev]"
 uvicorn reliabilitylab_api.main:app --reload
 ```
 
-浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 8 个端点：健康检查、数据集列表与详情、模型注册表、实验创建/列表/详情、逐点预测。实验同步执行，结果写入 MySQL。
+浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 11 个端点：健康检查、数据集列表/详情/上传、原始观测、模型推荐、模型注册表、实验创建/列表/详情、逐点预测。实验同步执行，结果写入 MySQL。
+
+### 上传数据集
+
+```bash
+curl -X POST http://127.0.0.1:8000/datasets \
+  -F "file=@intervals.csv;type=text/csv" \
+  -F "name=field_a" \
+  -F "data_kind=interfailure_times" \
+  -F "unit=hours"
+```
+
+CSV 为单列 UTF-8：首行不是数字时视为表头。`data_kind` 取三种之一：
+
+| data_kind | 每行含义 | 备注 |
+|---|---|---|
+| `interfailure_times` | 一个失效间隔 | 最常用 |
+| `failure_times` | 累计失效时刻 | 可加 `end_time` 表示右删失 |
+| `grouped_counts` | 一个分组内的失效数 | 各组时长相等，按 1 个单位处理 |
+
+约束：文件 ≤ 1 MB、≤ 10000 行；`name` 须匹配 `^[a-z0-9_-]{1,40}$`；重名返回 409；校验失败返回 422。失败响应统一为：
+
+```json
+{"error": {"code": "invalid_number", "message": "文件中有无法解析为数字的值",
+           "field": "file", "detail": "values must be numeric: ..."}}
+```
+
+`code` 用于前端分支，`message` 可直接展示。上传的数据集与内置数据集一样出现在 `GET /datasets`（`source = "upload"`），可直接用于 `POST /experiments`。实验详情里的 `curve` 是**该次运行所用拟合**的均值函数（留出用训练段、滚动用最后一次重拟合），时间轴与观测同单位同原点；没有解析均值函数的模型返回 `null` 并在 `curve_note` 说明。
 
 接口契约由代码生成，修改路由或模型后重新生成并提交：
 

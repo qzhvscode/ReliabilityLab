@@ -2,11 +2,13 @@
 
 import math
 import subprocess
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Literal
+
+import numpy as np
 
 from reliabilitylab.data.contracts import EventData, from_failure_times
 from reliabilitylab.data.registry import dataset_sha256, load_dataset
@@ -18,14 +20,8 @@ from reliabilitylab.ensemble.audit import (
     predict_step,
     ready_for_prediction,
 )
-from reliabilitylab.models.arima import ARIMA
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
-from reliabilitylab.models.bp import BP
-from reliabilitylab.models.go import GO
-from reliabilitylab.models.iss import ISS
-from reliabilitylab.models.jm import JM
-from reliabilitylab.models.mo import MO
-from reliabilitylab.models.svr import SVR
+from reliabilitylab.models.registry import model_registry
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE, TimeSeriesTuner
 from reliabilitylab.validation.holdout import HoldoutPoint, HoldoutResult, HoldoutSpec, run_holdout
@@ -38,19 +34,6 @@ from reliabilitylab.validation.rolling import (
     compare_rolling,
     run_rolling,
 )
-
-
-def model_registry() -> dict:
-    """Return registered model constructors; GM11 is included when installed."""
-    registry = {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP, "svr": SVR}
-    try:
-        from reliabilitylab.models.gm11 import GM11
-    except ModuleNotFoundError as exc:
-        if exc.name != "reliabilitylab.models.gm11":
-            raise
-    else:
-        registry["gm11"] = GM11
-    return registry
 
 
 @dataclass(frozen=True)
@@ -86,6 +69,7 @@ class ExperimentResult:
     common: CommonBoard | None
     models: dict
     tuning: dict[str, dict]
+    curves: dict[str, dict[str, list[float]] | None] = field(default_factory=dict)
 
 
 def _commit() -> str | None:
@@ -134,14 +118,60 @@ def _failed(name, data, start, end, mode, reason):
     )
 
 
-def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> ExperimentResult:
+def mean_curve(
+    model: object,
+    data: EventData,
+    fit: FitResult | None,
+    *,
+    points: int = 200,
+    horizon: float = 1.2,
+) -> dict[str, list[float]] | None:
+    """Sample the fitted mean function, but only for a fit that succeeded.
+
+    A curve is a *result*, so it is withheld when the fit is missing, when its status
+    is anything other than ``OK`` (``AT_BOUNDARY`` and ``NOT_IDENTIFIABLE`` included),
+    when the model has no closed form, or when a sampled value is not finite. The
+    caller must then explain why in ``curve_note`` instead of drawing a curve from
+    parameters that did not converge.
+    """
+    mean = getattr(model, "mean_value", None)
+    if not callable(mean) or fit is None or fit.status is not FitStatus.OK:
+        return None
+    end = float(data.end_time) * horizon
+    grid = np.linspace(0.0, end, points)
+    try:
+        values = [float(mean(float(t))) for t in grid]
+    except Exception:  # EXHAUSTED or an unavailable parameter set
+        return None
+    if not all(math.isfinite(value) for value in values):
+        return None
+    return {"t": [float(t) for t in grid], "m": values}
+
+
+def run_experiment(
+    spec: ExperimentSpec,
+    *,
+    record_logpdf: bool = False,
+    record_prequential: bool = False,
+    data: EventData | None = None,
+    sha256: str | None = None,
+) -> ExperimentResult:
     """Run each model independently; tune/order strictly within initial history.
 
     ``record_logpdf`` records per-step predictive densities for ensemble PLR weights.
+    ``data`` lets the API run uploaded datasets that are not in the registry; the
+    caller must then pass the checksum stored with the database row.
     """
     started = datetime.now(UTC)
-    data = load_dataset(spec.dataset)
-    sha256 = dataset_sha256(spec.dataset)  # registry metadata, verified by load_dataset
+    if data is None:
+        data = load_dataset(spec.dataset)
+        checksum = sha256 or dataset_sha256(spec.dataset)
+    else:
+        if not isinstance(data, EventData):
+            raise ValueError("injected data must be EventData")
+        if not sha256:
+            raise ValueError("sha256 is required when data is injected")
+        checksum = sha256
     if not isinstance(data, EventData):
         raise ValueError("experiment requires event data")
     registry = model_registry()
@@ -201,7 +231,14 @@ def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> Expe
                 factory = partial(factory, order=order)
                 record.update(kind="order_selection", order=order)
             if spec.mode == "rolling":
-                result = run_rolling(factory, data, rolling, config, record_logpdf=record_logpdf)
+                result = run_rolling(
+                    factory,
+                    data,
+                    rolling,
+                    config,
+                    record_logpdf=record_logpdf,
+                    record_prequential=record_prequential,
+                )
                 result = replace(result, tuning=record)
             else:
                 model = factory()
@@ -220,10 +257,16 @@ def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> Expe
                 "end_index": start,
                 "error": f"{type(exc).__name__}: {exc}",
             }
+    curves: dict[str, dict[str, list[float]] | None] = {}
+    for name, result in results.items():
+        fitted = models.get(name)
+        if fitted is None:
+            fitted = getattr(result, "final_model", None)
+        curves[name] = mean_curve(fitted, data, result.fit) if fitted is not None else None
     common = compare_rolling(results) if spec.mode == "rolling" else None
     return ExperimentResult(
         spec=spec,
-        dataset_sha256=sha256,
+        dataset_sha256=checksum,
         git_commit=_commit(),
         started_at=started,
         finished_at=datetime.now(UTC),
@@ -231,6 +274,7 @@ def run_experiment(spec: ExperimentSpec, *, record_logpdf: bool = False) -> Expe
         common=common,
         models=models,
         tuning=tuning,
+        curves=curves,
     )
 
 

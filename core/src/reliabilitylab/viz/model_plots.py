@@ -58,7 +58,9 @@ def plot_board(
         else:  # data-driven models predict intervals only; no mean value function
             skipped.append(name)
             continue
-        ax.plot(times, curve, label=name)
+        rmse = results[name].metrics.rmse
+        suffix = f" RMSE={rmse:.4g}" if rmse is not None else " RMSE=无"
+        ax.plot(times, curve, "--", label=f"{name}{suffix}")
     ax.set(xlabel="时间 / " + data.unit, ylabel="累计失效数")
     ax.legend()
     fig.tight_layout()
@@ -133,7 +135,12 @@ def plot_rolling(results: dict, out: Path) -> list[Path]:
                 for p in result.points
             ],
             "--",
-            label=name,
+            label=name
+            + (
+                f" RMSE={result.metrics.rmse:.4g}"
+                if result.metrics.rmse is not None
+                else " RMSE=无"
+            ),
         )
     ax.set(xlabel="失效序号", ylabel="失效间隔", title="滚动一步预测")
     ax.legend()
@@ -145,7 +152,9 @@ def plot_rolling(results: dict, out: Path) -> list[Path]:
     for name, result in results.items():
         points = {p.index: p for p in result.points}
         errors = [abs(points[i].actual - points[i].forecast.point) for i in board.indices]
-        ax.plot(board.indices, np.cumsum(errors), label=name)
+        common = board.common.get(name)
+        suffix = f" RMSE={common.rmse:.4g}" if common and common.rmse is not None else ""
+        ax.plot(board.indices, np.cumsum(errors), "--", label=f"{name}{suffix}")
     ax.set(xlabel="失效序号", ylabel="累计绝对误差", title="共同评分点的累计绝对误差")
     ax.legend()
     fig.tight_layout()

@@ -570,5 +570,204 @@ def run_report(
         typer.echo(f"数据库: {report.database}")
 
 
+@app.command("recommend")
+def recommend_models(
+    dataset: str,
+    n: Annotated[int | None, typer.Option("--n", help="只用前 N 个观测（模拟训练段）")] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（CSV）")] = None,
+) -> None:
+    """Explain which models the data supports, step by step (H2)."""
+    from reliabilitylab.validation.recommend import recommend, training_slice
+
+    data = load_dataset(dataset)
+    if n is None:
+        advice = recommend(data, scope="full_data")
+    else:
+        try:
+            advice = recommend(training_slice(data, n), scope="training_segment")
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+    scope = "训练段" if advice.scope == "training_segment" else "全部数据（探索性）"
+    typer.echo(f"数据集: {dataset}；范围: {scope}；观测数: {advice.n_used}")
+    for step in advice.evidence:
+        typer.echo(f"{step.step} · {step.title}")
+        typer.echo(f"    发现: {step.finding}")
+        typer.echo(f"    结论: {step.conclusion}")
+    labels = {"high": "高", "medium": "中", "low": "低", "none": "无"}
+    typer.echo(f"置信度: {labels[advice.confidence]}")
+    typer.echo("推荐:")
+    for item in advice.recommended:
+        typer.echo(
+            f"    {item.model}（{'首选' if item.role == 'primary' else '备选'}）："
+            + "；".join(item.reasons)
+        )
+    if advice.not_recommended:
+        typer.echo("不推荐:")
+        for item in advice.not_recommended:
+            typer.echo(f"    {item.model}：" + "；".join(item.reasons))
+    if advice.aic:
+        typer.echo("AIC（同族似然模型，辅助证据）:")
+        for row in advice.aic:
+            aic = "" if row.aic is None else f"{row.aic:.4f}"
+            typer.echo(f"    {row.model},{row.status},{aic}")
+    for note in advice.notes:
+        typer.echo(f"注: {note}")
+
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / "recommendation.csv"
+        with target.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["model", "role", "reasons"])
+            for item in advice.recommended:
+                writer.writerow([item.model, item.role, "；".join(item.reasons)])
+            for item in advice.not_recommended:
+                writer.writerow([item.model, "rejected", "；".join(item.reasons)])
+        typer.echo(f"表: {target}")
+
+
+@app.command("diagnose")
+def diagnose(
+    dataset: str,
+    start: Annotated[int | None, typer.Option("--start", help="滚动起点 n₀")] = None,
+    models: Annotated[str | None, typer.Option("--models", help="模型，逗号分隔")] = None,
+    ref: Annotated[str, typer.Option("--ref", help="PLR 参考模型")] = "GO",
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（图）")] = None,
+) -> None:
+    """H3 prequential diagnostics: u-plot, y-plot and sequential likelihood ratio."""
+    from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+    from reliabilitylab.validation.prequential import plr, prequential_table, u_plot, y_plot
+    from reliabilitylab.validation.rolling import RollingSpec
+    from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
+
+    registry = model_registry()
+    names = [name.strip().lower() for name in models.split(",")] if models else list(registry)
+    unknown = [name for name in names if name not in registry]
+    if unknown:
+        raise typer.BadParameter(f"未知模型：{'、'.join(unknown)}")
+    reference = ref.strip().upper()
+    if reference.lower() not in names:
+        raise typer.BadParameter(f"参考模型 {ref} 不在 --models 中")
+
+    data = load_dataset(dataset)
+    n0 = start if start is not None else max(math.ceil(data.n / 2), 20)
+    experiment = run_experiment(
+        ExperimentSpec(dataset, tuple(names), "rolling", rolling=RollingSpec(n0)),
+        record_logpdf=True,
+        record_prequential=True,
+    )
+    results = {name.upper(): result for name, result in experiment.results.items()}
+    rows, matrix = prequential_table(results)
+
+    typer.echo(f"数据集: {dataset}；起点 n₀ = {n0}；参考模型 {reference}")
+    typer.echo("model,n,loglik,loglik_steps,u_D,u_direction,y_D")
+    for row in rows:
+        loglik = "" if row.log_likelihood is None else f"{row.log_likelihood:.4f}"
+        typer.echo(
+            f"{row.model},{row.n},{loglik},{row.log_lik_steps},"
+            f"{'' if row.u_d is None else f'{row.u_d:.4f}'},{row.u_direction or ''},"
+            f"{'' if row.y_d is None else f'{row.y_d:.4f}'}"
+        )
+    typer.echo("PLR 终值（正表示行模型更好）")
+    typer.echo("model,vs,plr_final")
+    for (left, right), value in sorted(matrix.items()):
+        if right == reference:
+            typer.echo(f"{left},{right},{value:.4f}")
+
+    if out is not None:
+        curves = []
+        for name, result in results.items():
+            if name == reference:
+                continue
+            right = [point.logpdf for point in results[reference].points]
+            usable = [
+                (index, a, b)
+                for index, a, b in zip(
+                    [point.index for point in result.points],
+                    [point.logpdf for point in result.points],
+                    right,
+                    strict=True,
+                )
+                if a is not None and b is not None
+            ]
+            if len(usable) < 3:
+                continue
+            curves.append(
+                plr(
+                    [a for _, a, _ in usable],
+                    [b for _, _, b in usable],
+                    [index for index, _, _ in usable],
+                    (name, reference),
+                )
+            )
+        if curves:
+            typer.echo(f"图: {plot_plr(curves, out, reference)}")
+        for name, result in results.items():
+            values = [point.u for point in result.points if point.u is not None]
+            if len(values) < 3:
+                continue
+            typer.echo(f"图: {plot_u_values(values, u_plot(values), out, name)}")
+            try:
+                typer.echo(f"图: {plot_y_plot(y_plot(values), out, name)}")
+            except ValueError:
+                continue
+
+
+@app.command("profile")
+def profile_likelihood(
+    dataset: str,
+    model: Annotated[str, typer.Option("--model", help="go 或 jm")] = "go",
+    n: Annotated[int | None, typer.Option("--n", help="只用前 N 个观测")] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（图）")] = None,
+) -> None:
+    """Likelihood surface and profile-likelihood intervals for GO or JM."""
+    from reliabilitylab.data.contracts import EventData
+    from reliabilitylab.validation.profile import go_profile, jm_profile
+    from reliabilitylab.viz.profile_plots import plot_profile, plot_surface
+
+    data = load_dataset(dataset)
+    if not isinstance(data, EventData):
+        raise typer.BadParameter("分组数据不做间隔似然剖面")
+    key = model.strip().lower()
+    profiles = []
+    if key == "go":
+        try:
+            a, b, surface = go_profile(data, n)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        profiles = [a, b]
+        typer.echo(f"GO：a={a.mle}，b={b.mle}；ℓ_max={a.loglik_max:.6f}")
+        if out is not None:
+            if surface.a_values:
+                typer.echo(f"图: {plot_surface(surface, out)}")
+            else:
+                typer.echo(f"曲面未绘制：{surface.note or '无可用网格'}")
+            for item in (a, b):
+                typer.echo(f"图: {plot_profile(item, out)}")
+    elif key == "jm":
+        profile = jm_profile(data, n)
+        profiles = [profile]
+        typer.echo(f"JM：N₀={profile.mle}；ℓ_max={profile.loglik_max:.6f}")
+        if out is not None:
+            typer.echo(f"图: {plot_profile(profile, out)}")
+    else:
+        raise typer.BadParameter("--model 只支持 go 或 jm")
+
+    typer.echo("parameter,mle,profile_lower,profile_upper,profile_note,wald_lower,wald_upper")
+    for item in profiles:
+        typer.echo(
+            f"{item.parameter},{item.mle},"
+            f"{'' if item.interval.lower is None else f'{item.interval.lower:.6f}'},"
+            f"{'' if item.interval.upper is None else f'{item.interval.upper:.6f}'},"
+            f"{item.interval.note},"
+            f"{'' if item.wald_lower is None else f'{item.wald_lower:.6f}'},"
+            f"{'' if item.wald_upper is None else f'{item.wald_upper:.6f}'}"
+        )
+    for item in profiles:
+        for note in item.notes:
+            typer.echo(f"注（{item.parameter}）: {note}")
+
+
 if __name__ == "__main__":
     app()
