@@ -3,6 +3,7 @@
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from reliabilitylab.data.contracts import EventData, from_failure_times
 from reliabilitylab.models.base import FitConfig, FitResult, FitStatus, IntervalForecast, PredStatus
@@ -45,12 +46,18 @@ class RollingPoint:
 
 @dataclass(frozen=True)
 class RollingResult:
-    """Individual forecasts and metrics across available predictions."""
+    """Individual forecasts and metrics across available predictions.
+
+    ``final_model`` is the model instance after the last refit, or ``None`` for
+    ensembles and synthetic results. It lets callers draw the fitted mean function
+    of the fit that actually produced the final window.
+    """
 
     points: tuple[RollingPoint, ...]
     metrics: MetricSet
     fit: FitResult | None
     tuning: dict
+    final_model: Any = None
 
 
 @dataclass(frozen=True)
@@ -171,7 +178,7 @@ def run_rolling(
         [p.actual for p in points],
         [p.forecast.point if p.forecast.status is PredStatus.OK else None for p in points],
     )
-    return RollingResult(tuple(points), metrics, fit, {})
+    return RollingResult(tuple(points), metrics, fit, {}, model)
 
 
 def compare_rolling(results: Mapping[str, RollingResult]) -> CommonBoard:
