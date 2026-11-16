@@ -11,3 +11,5 @@
 | W4 | [W4_GPT_任务卡.md](W4_GPT_任务卡.md)：组合模型、H5 泄漏审计、四类图、HTML 报告 | GPT |
 | W5 | [W5_GPT_任务卡.md](W5_GPT_任务卡.md)：H2 模型推荐、H3 预测质量诊断、似然曲面、Web 接口 | GPT |
 | W5 | [W5_Gemini_任务卡.md](W5_Gemini_任务卡.md)：Web 脚手架、数据页、建模页 | Gemini |
+| W6 | [W6_GPT_任务卡.md](W6_GPT_任务卡.md)：H4 可靠性结论卡、对比 / 诊断 / 结论接口 | GPT |
+| W6 | [W6_Gemini_任务卡.md](W6_Gemini_任务卡.md)：Web 对比页、诊断页、结论卡页 | Gemini |
