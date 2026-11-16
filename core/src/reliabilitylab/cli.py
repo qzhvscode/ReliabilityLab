@@ -570,5 +570,62 @@ def run_report(
         typer.echo(f"数据库: {report.database}")
 
 
+@app.command("recommend")
+def recommend_models(
+    dataset: str,
+    n: Annotated[int | None, typer.Option("--n", help="只用前 N 个观测（模拟训练段）")] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（CSV）")] = None,
+) -> None:
+    """Explain which models the data supports, step by step (H2)."""
+    from reliabilitylab.validation.recommend import recommend, training_slice
+
+    data = load_dataset(dataset)
+    if n is None:
+        advice = recommend(data, scope="full_data")
+    else:
+        try:
+            advice = recommend(training_slice(data, n), scope="training_segment")
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+    scope = "训练段" if advice.scope == "training_segment" else "全部数据（探索性）"
+    typer.echo(f"数据集: {dataset}；范围: {scope}；观测数: {advice.n_used}")
+    for step in advice.evidence:
+        typer.echo(f"{step.step} · {step.title}")
+        typer.echo(f"    发现: {step.finding}")
+        typer.echo(f"    结论: {step.conclusion}")
+    labels = {"high": "高", "medium": "中", "low": "低", "none": "无"}
+    typer.echo(f"置信度: {labels[advice.confidence]}")
+    typer.echo("推荐:")
+    for item in advice.recommended:
+        typer.echo(
+            f"    {item.model}（{'首选' if item.role == 'primary' else '备选'}）："
+            + "；".join(item.reasons)
+        )
+    if advice.not_recommended:
+        typer.echo("不推荐:")
+        for item in advice.not_recommended:
+            typer.echo(f"    {item.model}：" + "；".join(item.reasons))
+    if advice.aic:
+        typer.echo("AIC（同族似然模型，辅助证据）:")
+        for row in advice.aic:
+            aic = "" if row.aic is None else f"{row.aic:.4f}"
+            typer.echo(f"    {row.model},{row.status},{aic}")
+    for note in advice.notes:
+        typer.echo(f"注: {note}")
+
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / "recommendation.csv"
+        with target.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["model", "role", "reasons"])
+            for item in advice.recommended:
+                writer.writerow([item.model, item.role, "；".join(item.reasons)])
+            for item in advice.not_recommended:
+                writer.writerow([item.model, "rejected", "；".join(item.reasons)])
+        typer.echo(f"表: {target}")
+
+
 if __name__ == "__main__":
     app()

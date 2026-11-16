@@ -33,6 +33,22 @@ class Candidate:
     converged: bool
 
 
+def _select_best(
+    candidates: list[Candidate],
+) -> tuple[Candidate, Candidate, bool]:
+    """Pick orders by AIC/BIC, but never let a non-converged fit win over a converged one.
+
+    AIC is only comparable between fits that actually reached a maximum; letting the
+    smallest AIC win regardless of convergence is what made the same series converge
+    on Windows and not on Linux. Returns ``(best_by_aic, best_by_bic, any_converged)``.
+    """
+    converged = [item for item in candidates if item.converged]
+    pool = converged or candidates
+    best = min(pool, key=lambda item: item.aic)
+    by_bic = min(pool, key=lambda item: item.bic)
+    return best, by_bic, bool(converged)
+
+
 class ARIMA(DataDrivenModel):
     """ARIMA on the interval series with ADF/runs stationarity and AIC order selection."""
 
@@ -71,14 +87,32 @@ class ARIMA(DataDrivenModel):
         return self.max_d, adf_test(x).p_value, runs_test(x).z
 
     def _fit_order(self, series: np.ndarray, p: int, d: int, q: int):
-        """Fit one order; return (results, converged) — warnings are recorded, not hidden."""
+        """Fit one order; return (results, converged) — warnings are recorded, not hidden.
+
+        The default quasi-Newton optimiser occasionally reports ``ConvergenceWarning``
+        on near-deterministic interval series (geometric decay is the typical case),
+        and the verdict then differs between platforms. Retry those fits with the
+        Nelder-Mead simplex, which is slower but far more forgiving on flat ridges.
+        """
         from statsmodels.tools.sm_exceptions import ConvergenceWarning
         from statsmodels.tsa.arima.model import ARIMA as SmARIMA
 
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            results = SmARIMA(series, order=(p, d, q), trend="c" if d == 0 else "n").fit()
-        converged = not any(issubclass(w.category, ConvergenceWarning) for w in caught)
+        def fitted(method: str | None):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                model = SmARIMA(series, order=(p, d, q), trend="c" if d == 0 else "n")
+                if method is None:
+                    results = model.fit()
+                else:
+                    results = model.fit(method=method)
+            converged = not any(issubclass(w.category, ConvergenceWarning) for w in caught)
+            return results, converged
+
+        results, converged = fitted(None)
+        if not converged:
+            retry, retry_ok = fitted("nm")
+            if retry_ok and math.isfinite(retry.aic):
+                return retry, True
         return results, converged
 
     def _train(self, series: np.ndarray, config: FitConfig) -> TrainOutcome:
@@ -114,8 +148,9 @@ class ARIMA(DataDrivenModel):
         if not candidates:
             raise EstimationIssue(FitStatus.FAILED, "所有 (p, q) 组合均拟合失败")
         self.candidates = tuple(sorted(candidates, key=lambda c: c.aic))
-        best = self.candidates[0]
-        by_bic = min(candidates, key=lambda c: c.bic)
+        best, by_bic, any_converged = _select_best(candidates)
+        if not any_converged:
+            notes.append("所有 (p, q) 均未收敛，仍按 AIC 取最小值，状态记为未收敛")
         if (by_bic.p, by_bic.q) != (best.p, best.q):
             notes.append(
                 f"AIC 选 ({best.p},{d},{best.q})，SC 选 ({by_bic.p},{d},{by_bic.q})；按 AIC"

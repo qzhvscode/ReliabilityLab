@@ -21,6 +21,7 @@ from reliabilitylab.models.base import FitResult, FitStatus
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
+from reliabilitylab.validation.recommend import Recommendation, recommend, training_slice
 from reliabilitylab.validation.residuals import ResidualTest, residual_tests
 from reliabilitylab.validation.rolling import (
     CommonBoard,
@@ -81,6 +82,7 @@ class RunReport:
     seconds: float = 0.0
     commit: str | None = None
     dataset_sha256: str = ""
+    recommendation: Recommendation | None = None
     database: str = "未请求保存"
     saved_id: int | None = None
     csv: list[Path] = field(default_factory=list)
@@ -144,6 +146,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
     )
 
     if grouped:
+        report.recommendation = recommend(data, scope="full_data")
         registry = model_registry()
         config = default_fit_config(spec.seed)
         for key in names:
@@ -163,6 +166,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
                 seed=spec.seed,
             )
         )
+        report.recommendation = recommend(training_slice(data, n_train), scope="training_segment")
         report.holdout_spec = HoldoutSpec(n_train, n_test)
         report.holdout = dict(holdout.results)
         report.models.update(holdout.models)

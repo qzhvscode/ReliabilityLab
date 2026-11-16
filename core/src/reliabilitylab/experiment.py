@@ -18,14 +18,8 @@ from reliabilitylab.ensemble.audit import (
     predict_step,
     ready_for_prediction,
 )
-from reliabilitylab.models.arima import ARIMA
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
-from reliabilitylab.models.bp import BP
-from reliabilitylab.models.go import GO
-from reliabilitylab.models.iss import ISS
-from reliabilitylab.models.jm import JM
-from reliabilitylab.models.mo import MO
-from reliabilitylab.models.svr import SVR
+from reliabilitylab.models.registry import model_registry
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE, TimeSeriesTuner
 from reliabilitylab.validation.holdout import HoldoutPoint, HoldoutResult, HoldoutSpec, run_holdout
@@ -38,19 +32,6 @@ from reliabilitylab.validation.rolling import (
     compare_rolling,
     run_rolling,
 )
-
-
-def model_registry() -> dict:
-    """Return registered model constructors; GM11 is included when installed."""
-    registry = {"jm": JM, "go": GO, "mo": MO, "iss": ISS, "arima": ARIMA, "bp": BP, "svr": SVR}
-    try:
-        from reliabilitylab.models.gm11 import GM11
-    except ModuleNotFoundError as exc:
-        if exc.name != "reliabilitylab.models.gm11":
-            raise
-    else:
-        registry["gm11"] = GM11
-    return registry
 
 
 @dataclass(frozen=True)
