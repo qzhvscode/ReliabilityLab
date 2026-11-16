@@ -11,9 +11,12 @@ from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
 
+import numpy as np
+
 from reliabilitylab.data.contracts import EventData, GroupedData
 from reliabilitylab.data.eda import EdaReport, summarize
 from reliabilitylab.data.registry import dataset_sha256, load_dataset
+from reliabilitylab.decision.conclusion import SUPPORTED, ConclusionCard, conclusion_card
 from reliabilitylab.ensemble.audit import AuditReport, AuditSpec
 from reliabilitylab.ensemble.rolling import combine_all
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_audit, run_experiment
@@ -85,6 +88,8 @@ class RunReport:
     prequential_reference: str = ""
     profiles: list[Profile] = field(default_factory=list)
     surface: Surface | None = None
+    conclusions: list[ConclusionCard] = field(default_factory=list)
+    conclusion_mission: float | None = None
     figures: dict[str, list[Path]] = field(default_factory=dict)
     holdout_spec: HoldoutSpec | None = None
     rolling_start: int | None = None
@@ -273,12 +278,52 @@ def run(spec: RunSpec, saver=None) -> RunReport:
         figures["residuals"] = [
             plot_residual_distributions(report.rolling, out / "figures", order=order)
         ]
+        mission = float(np.median(data.intervals))
+        report.conclusion_mission = mission
+        report.conclusions = _conclusions(data, report.recommendation, spec, mission)
         if spec.save:
             report.database, report.saved_id = _save(spec, holdout, saver)
     report.figures = figures
     report.csv = _export_tables(report, out)
     report.seconds = time.perf_counter() - started
     return report
+
+
+def _conclusions(
+    data: EventData,
+    recommendation: Recommendation | None,
+    spec: RunSpec,
+    mission: float,
+) -> list[ConclusionCard]:
+    """One card per primary classic model from H2 whose full-data fit is OK.
+
+    The recommendation is made on the training segment; the card itself is a
+    release decision and therefore uses every observation up to ``T``. Models
+    whose fit is not OK are skipped by ``conclusion_card`` with a reason.
+    """
+    if recommendation is None:
+        return []
+    names = [
+        item.model
+        for item in recommendation.recommended
+        if item.role == "primary" and item.model.upper() in SUPPORTED
+    ]
+    cards = []
+    for name in dict.fromkeys(names):
+        try:
+            cards.append(
+                conclusion_card(
+                    data,
+                    name,
+                    mission=mission,
+                    dataset=spec.dataset,
+                    bootstrap=200,
+                    seed=spec.seed,
+                )
+            )
+        except ValueError:
+            continue
+    return cards
 
 
 def _commit() -> str | None:
