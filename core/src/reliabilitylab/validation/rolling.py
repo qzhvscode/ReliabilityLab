@@ -34,6 +34,8 @@ class RollingPoint:
     """Per-member weights for an ensemble point; ``None`` for a single model."""
     members: tuple[str, ...] = ()
     """Members that actually contributed to an ensemble point."""
+    u: float | None = None
+    """Prequential transform F(x) at the observed interval; ``None`` when unavailable."""
 
     @property
     def index(self) -> int:
@@ -74,6 +76,7 @@ def run_rolling(
     config: FitConfig,
     *,
     record_logpdf: bool = False,
+    record_prequential: bool = False,
 ) -> RollingResult:
     """Refit on history only; failed fits or predictions remain explicit and isolated.
 
@@ -136,6 +139,14 @@ def run_rolling(
                 basis=forecast.basis,
                 reason="missing or non-finite point",
             )
+        prequential = None
+        if record_prequential and getattr(model, "provides_predictive", False):
+            try:
+                value = model.predictive_cdf(history, float(data.intervals[i]))
+            except Exception:  # not fitted, exhausted, or no finite CDF
+                value = None
+            if value is not None and math.isfinite(value):
+                prequential = float(value)
         logpdf = None
         if record_logpdf and getattr(model, "provides_predictive", False):
             try:
@@ -146,7 +157,14 @@ def run_rolling(
                 logpdf = float(value)
         points.append(
             RollingPoint(
-                i, float(data.intervals[i]), forecast, refitted, fit.status, fit, logpdf=logpdf
+                i,
+                float(data.intervals[i]),
+                forecast,
+                refitted,
+                fit.status,
+                fit,
+                logpdf=logpdf,
+                u=prequential,
             )
         )
     metrics = compute_metrics(
