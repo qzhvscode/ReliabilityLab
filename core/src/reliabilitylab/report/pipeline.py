@@ -21,6 +21,9 @@ from reliabilitylab.models.base import FitResult, FitStatus
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
+from reliabilitylab.validation.prequential import ModelQuality, plr, prequential_table
+from reliabilitylab.validation.profile import Profile, Surface, go_profile, jm_profile
+from reliabilitylab.validation.recommend import Recommendation, recommend, training_slice
 from reliabilitylab.validation.residuals import ResidualTest, residual_tests
 from reliabilitylab.validation.rolling import (
     CommonBoard,
@@ -31,6 +34,8 @@ from reliabilitylab.validation.rolling import (
 from reliabilitylab.viz.diagnostics import plot_accuracy_bars, plot_residual_distributions
 from reliabilitylab.viz.eda_plots import plot_eda
 from reliabilitylab.viz.model_plots import plot_board, plot_rolling
+from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
+from reliabilitylab.viz.profile_plots import plot_profile, plot_surface
 
 GROUPED_MODELS = ("go", "iss")
 PACKAGES = (
@@ -75,12 +80,18 @@ class RunReport:
     board: CommonBoard | None = None
     audit: AuditReport | None = None
     residuals: dict[str, ResidualTest] = field(default_factory=dict)
+    prequential: list[ModelQuality] = field(default_factory=list)
+    plr_matrix: dict[tuple[str, str], float] = field(default_factory=dict)
+    prequential_reference: str = ""
+    profiles: list[Profile] = field(default_factory=list)
+    surface: Surface | None = None
     figures: dict[str, list[Path]] = field(default_factory=dict)
     holdout_spec: HoldoutSpec | None = None
     rolling_start: int | None = None
     seconds: float = 0.0
     commit: str | None = None
     dataset_sha256: str = ""
+    recommendation: Recommendation | None = None
     database: str = "未请求保存"
     saved_id: int | None = None
     csv: list[Path] = field(default_factory=list)
@@ -144,6 +155,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
     )
 
     if grouped:
+        report.recommendation = recommend(data, scope="full_data")
         registry = model_registry()
         config = default_fit_config(spec.seed)
         for key in names:
@@ -163,6 +175,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
                 seed=spec.seed,
             )
         )
+        report.recommendation = recommend(training_slice(data, n_train), scope="training_segment")
         report.holdout_spec = HoldoutSpec(n_train, n_test)
         report.holdout = dict(holdout.results)
         report.models.update(holdout.models)
@@ -182,6 +195,7 @@ def run(spec: RunSpec, saver=None) -> RunReport:
                 seed=spec.seed,
             ),
             record_logpdf=True,
+            record_prequential=True,
         )
         report.rolling_start = start
         report.rolling = dict(rolling.results)
@@ -190,6 +204,60 @@ def run(spec: RunSpec, saver=None) -> RunReport:
         report.board = compare_rolling(report.rolling)
         report.audit = run_audit(spec.dataset, AuditSpec(n_train, n_test, seed=spec.seed), names)
         report.residuals = residual_tests(report.rolling)
+        report.prequential, report.plr_matrix = prequential_table(rolling.results)
+        reference = "GO" if "GO" in rolling.results else next(iter(rolling.results))
+        report.prequential_reference = reference
+        curves = []
+        for name, result in rolling.results.items():
+            if name == reference:
+                continue
+            right = [point.logpdf for point in rolling.results[reference].points]
+            left = [point.logpdf for point in result.points]
+            steps = [point.index for point in result.points]
+            usable = [
+                (index, a, b)
+                for index, a, b in zip(steps, left, right, strict=True)
+                if a is not None and b is not None
+            ]
+            if len(usable) < 3:
+                continue
+            curves.append(
+                plr(
+                    [a for _, a, _ in usable],
+                    [b for _, _, b in usable],
+                    [index for index, _, _ in usable],
+                    (name, reference),
+                )
+            )
+        prequential_figures = []
+        if curves:
+            prequential_figures.append(plot_plr(curves, out / "figures", reference))
+        from reliabilitylab.validation.prequential import u_plot, y_plot
+
+        for name, result in rolling.results.items():
+            values = [point.u for point in result.points if point.u is not None]
+            if len(values) < 3:
+                continue
+            prequential_figures.append(plot_u_values(values, u_plot(values), out / "figures", name))
+            try:
+                prequential_figures.append(plot_y_plot(y_plot(values), out / "figures", name))
+            except ValueError:
+                continue
+        figures["prequential"] = prequential_figures
+        try:
+            go_a, go_b, surface = go_profile(data, n_train)
+            report.profiles = [go_a, go_b, jm_profile(data, n_train)]
+            report.surface = surface
+            profile_figures = [
+                plot_profile(go_a, out / "figures"),
+                plot_profile(go_b, out / "figures"),
+            ]
+            if surface.a_values:
+                profile_figures.insert(0, plot_surface(surface, out / "figures"))
+            profile_figures.append(plot_profile(report.profiles[2], out / "figures"))
+            figures["profile"] = profile_figures
+        except ValueError:
+            pass
         order = sorted(
             report.rolling,
             key=lambda name: (

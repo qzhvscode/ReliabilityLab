@@ -76,7 +76,18 @@ E[R]=\frac{2n_1n_2}{n_1+n_2}+1,\quad
 | `NOT_CONVERGED` | 选中阶数的优化出现 statsmodels `ConvergenceWarning`，此时预测返回 `NOT_FITTED` |
 | `OK` | 其余情况。特征根、白噪声检验不通过时状态仍为 OK，但在 warnings 中注明，由报告解读 |
 
-## 8. 测试（`core/tests/unit/test_arima.py`）
+## 8. 阶数选择的收敛约束
+
+AIC 只在**真正到达极大值**的拟合之间可比。statsmodels 的默认优化器（L-BFGS）在近乎确定性的间隔序列上（典型是几何衰减）经常报 `ConvergenceWarning`，而这条警告在 Windows 与 Linux 上并不一致——同一序列可能一边收敛、一边不收敛，进而让推荐结果随平台变化。
+
+因此阶数选择按两条规则收紧：
+
+1. **只在已收敛的候选里比较 AIC/SC**；只有全部候选都未收敛时，才退回 AIC 最小值，并把状态记为 `NOT_CONVERGED`。
+2. 默认优化器报 `ConvergenceWarning` 的阶，用 **Nelder-Mead 单纯形重试一次**；重试后不再报该警告且 AIC 有限，就按已收敛处理。
+
+`Candidate` 仍完整保留每个 (p, q) 的 AIC、BIC 与收敛标记，`_select_best()` 返回 `(best_by_aic, best_by_bic, any_converged)`。测试 A7 覆盖选择规则，A8 是几何衰减序列的回归测试（这条序列在 CI 上曾经从 `OK` 掉成 `NOT_CONVERGED`）。
+
+## 9. 测试（`core/tests/unit/test_arima.py`）
 
 教材的 ARMA(1,1) 例题（X′ₜ = −0.3114X′ₜ₋₁ + εₜ − 0.6966εₜ₋₁，p104）所用的 160 组数据书中没有给出，无法做黄金测试。改用结构已知的仿真数据：
 
@@ -88,8 +99,10 @@ E[R]=\frac{2n_1n_2}{n_1+n_2}+1,\quad
 | A4 | 游程检验手算例 | 见 `test_stationarity.py` |
 | A5 | 冻结参数 | `predict_next` 前后参数不变 |
 | A6 | sys1 前 100 个间隔 | 能运行，检验统计量均为有限值 |
+| A7 | 构造候选（含 AIC 更小的未收敛拟合） | 选中已收敛候选中 AIC 最小者；全部未收敛时才退回 AIC |
+| A8 | 几何衰减 `geomspace(500, 1, 40)` | 状态为 `OK`（Nelder-Mead 重试生效） |
 
-## 9. 伪代码
+## 10. 伪代码
 
 ```text
 输入：训练段间隔 y₁…yₙ（n ≥ 20）
