@@ -7,19 +7,41 @@ repository so the same result object feeds the CLI, the database and HTTP.
 
 from __future__ import annotations
 
+import hashlib
 import math
+import re
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from reliabilitylab.data.contracts import EventData
+from reliabilitylab.data.contracts import (
+    DataKind,
+    EventData,
+    GroupedData,
+    from_failure_times,
+    from_grouped,
+    from_intervals,
+)
 from reliabilitylab.data.eda import summarize
+from reliabilitylab.data.io import load_table
 from reliabilitylab.data.registry import dataset_sha256, list_datasets, load_dataset
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+from reliabilitylab.validation.recommend import recommend
 from reliabilitylab.validation.rolling import RollingSpec
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
@@ -27,24 +49,170 @@ from sqlalchemy.orm import Session
 
 from reliabilitylab_api.config import Settings
 from reliabilitylab_api.models import Dataset, Experiment
-from reliabilitylab_api.repository import load_experiment, save_experiment
+from reliabilitylab_api.repository import (
+    dataset_names,
+    load_experiment,
+    load_stored_dataset,
+    save_experiment,
+    store_uploaded_dataset,
+)
 from reliabilitylab_api.schemas import (
+    AicRow,
+    Curve,
     DatasetDetail,
     DatasetSummary,
+    ErrorResponse,
+    EventObservation,
     ExperimentCreated,
     ExperimentDetail,
     ExperimentRequest,
     ExperimentSummary,
+    GroupObservation,
     HealthResponse,
     LaplacePoint,
+    MeanTest,
     MetricValue,
     ModelInfo,
+    Observations,
     PredictionOut,
+    Recommendation,
+    RecommendationEvidence,
+    RecommendedModel,
+    RejectedModel,
     RunDetail,
     TrendInfo,
 )
 
 FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+NAME_PATTERN = re.compile(r"^[a-z0-9_-]{1,40}$")
+MAX_UPLOAD_BYTES = 1024 * 1024
+MAX_UPLOAD_ROWS = 10000
+
+
+class ApiError(Exception):
+    """Failure with the fixed envelope the contract promises for new endpoints."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        field: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.field = field
+        self.detail = detail
+
+    def payload(self) -> dict[str, object]:
+        return {
+            "error": {
+                "code": self.code,
+                "message": self.message,
+                "field": self.field,
+                "detail": self.detail,
+            }
+        }
+
+
+def _resolve_dataset(
+    session: Session, name: str
+) -> tuple[EventData | GroupedData, str, str]:
+    """Load a dataset from the registry or the database, with source and SHA."""
+    if name in set(list_datasets()):
+        try:
+            data = load_dataset(name)
+        except ValueError as exc:
+            raise ApiError(
+                422, "unknown_dataset", f"数据集读取失败：{exc}", field="name"
+            ) from exc
+        return data, "builtin", dataset_sha256(name)
+    try:
+        data = load_stored_dataset(session, name)
+    except LookupError as exc:
+        raise ApiError(
+            422, "unknown_dataset", f"未知数据集：{name}", field="name"
+        ) from exc
+    except ValueError as exc:
+        raise ApiError(
+            422, "unknown_dataset", f"数据集读取失败：{exc}", field="name"
+        ) from exc
+    stored = session.scalar(select(Dataset).where(Dataset.name == name))
+    assert stored is not None  # load_stored_dataset already raised otherwise
+    return data, "upload", stored.sha256
+
+
+def _dataset_detail(
+    name: str, data: EventData | GroupedData, source: str
+) -> DatasetDetail:
+    """Build the detail payload from any loaded dataset."""
+    report = summarize(data)
+    verdict = report.verdict
+    running = report.running_mean
+    return DatasetDetail(
+        name=report.name,
+        data_kind=report.kind,
+        unit=report.unit,
+        n=report.n,
+        censored=report.censored,
+        mean=_finite(report.mean),
+        median=_finite(report.median),
+        cv=_finite(report.cv),
+        outlier_count=report.outlier_count,
+        zero_indices=list(report.zero_indices),
+        divisible_by_60=_finite(report.divisible_by_60),
+        trend=TrendInfo(
+            category=verdict.category.value,
+            reasons=list(verdict.reasons),
+            recommended_families=list(verdict.recommended_families),
+            threshold=verdict.threshold,
+            peak_u=_finite(verdict.peak_u),
+            peak_k=verdict.peak_k,
+            segment_u=_finite(verdict.segment_u),
+        ),
+        laplace=[
+            LaplacePoint(k=index, u=_finite(value))
+            for index, value in enumerate(report.laplace, start=2)
+        ],
+        running_mean=None if running is None else [_finite(value) for value in running],
+        source=source,
+    )
+
+
+def _upload_failure(exc: ValueError) -> ApiError:
+    """Map a core validation message to the contract's error code."""
+    text = str(exc)
+    lowered = text.lower()
+    if "nonnegative" in lowered:
+        return ApiError(
+            422,
+            "negative_value",
+            "存在负数：间隔或计数必须非负",
+            field="file",
+            detail=text,
+        )
+    if "monoton" in lowered or "increasing" in lowered:
+        return ApiError(
+            422,
+            "non_monotonic_times",
+            "失效时刻必须严格单调递增",
+            field="file",
+            detail=text,
+        )
+    if "numeric" in lowered:
+        return ApiError(
+            422,
+            "invalid_number",
+            "文件中有无法解析为数字的值",
+            field="file",
+            detail=text,
+        )
+    return ApiError(422, "invalid_number", "数据校验失败", field="file", detail=text)
 
 
 def _finite(value: Any) -> float | None:
@@ -92,9 +260,9 @@ LimitParam = Annotated[int, Query(ge=1, le=100, description="最多返回条数"
 ModelFilter = Annotated[str | None, Query(description="按模型过滤，例如 jm")]
 
 
-def _experiment_spec(payload: ExperimentRequest) -> ExperimentSpec:
+def _experiment_spec(payload: ExperimentRequest, session: Session) -> ExperimentSpec:
     """Validate a request against the registry and build a core specification."""
-    if payload.dataset not in list_datasets():
+    if payload.dataset not in set(dataset_names(session)):
         raise HTTPException(422, f"未知数据集：{payload.dataset}")
     registry = model_registry()
     names = [name.strip().lower() for name in payload.models]
@@ -106,7 +274,9 @@ def _experiment_spec(payload: ExperimentRequest) -> ExperimentSpec:
     if unknown:
         raise HTTPException(422, f"未知模型：{', '.join(unknown)}")
     try:
-        data = load_dataset(payload.dataset)
+        data, _source, _sha = _resolve_dataset(session, payload.dataset)
+    except ApiError:
+        raise
     except ValueError as exc:
         raise HTTPException(422, f"数据集读取失败：{exc}") from exc
     if not isinstance(data, EventData):
@@ -194,6 +364,10 @@ def _run_detail(name: str, run: dict[str, Any]) -> RunDetail:
         tuning=run["tuning"],
         metrics=metrics,
         n_predictions=len(run["predictions"]),
+        curve=None if run.get("curve") is None else Curve(**run["curve"]),
+        curve_note=(
+            None if run.get("curve") is not None else "模型没有解析均值函数，见逐点预测"
+        ),
     )
 
 
@@ -201,13 +375,20 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     """Build the application; tests inject an in-memory engine."""
     application = FastAPI(
         title="ReliabilityLab API",
-        version="0.1.0",
+        version="0.2.0",
         description=(
-            "软件可靠性分析平台的 REST 接口：数据集与趋势摘要、模型注册表、"
-            "实验运行与持久化结果。NaN 和 inf 一律序列化为 null，并保留 status。"
+            "软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、"
+            "模型注册表、实验运行与持久化结果。"
+            "NaN 和 inf 一律序列化为 null，并保留 status。"
         ),
     )
     application.state.engine = engine
+
+    @application.exception_handler(ApiError)
+    def _api_error(_request: Request, exc: ApiError) -> JSONResponse:
+        """Serialize failures with the fixed envelope new endpoints promise."""
+        return JSONResponse(status_code=exc.status_code, content=exc.payload())
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=FRONTEND_ORIGINS,
@@ -241,10 +422,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         tags=["datasets"],
         summary="数据集列表",
     )
-    def datasets() -> list[DatasetSummary]:
-        """List registry datasets with sample size, unit and trend category."""
+    def datasets(session: SessionDep) -> list[DatasetSummary]:
+        """List registry and uploaded datasets with sample size, unit and trend."""
+        builtin = list_datasets()
         rows = []
-        for name in list_datasets():
+        for name in builtin:
             report = cached_summary(name, dataset_sha256(name))
             rows.append(
                 DatasetSummary(
@@ -255,6 +437,26 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     censored=report.censored,
                     trend=report.verdict.category.value,
                     recommended_families=list(report.verdict.recommended_families),
+                    source="builtin",
+                )
+            )
+        stored = set(session.scalars(select(Dataset.name)).all()) - set(builtin)
+        for name in sorted(stored):
+            try:
+                data = load_stored_dataset(session, name)
+            except ValueError:
+                continue
+            report = summarize(data)
+            rows.append(
+                DatasetSummary(
+                    name=name,
+                    data_kind=report.kind,
+                    unit=report.unit,
+                    n_failures=report.n,
+                    censored=report.censored,
+                    trend=report.verdict.category.value,
+                    recommended_families=list(report.verdict.recommended_families),
+                    source="upload",
                 )
             )
         return rows
@@ -264,31 +466,237 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         response_model=DatasetDetail,
         tags=["datasets"],
         summary="数据集详情与趋势判定",
-        responses={422: {"description": "未知数据集或数据无法读取"}},
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": "未知数据集或数据无法读取（code = unknown_dataset）",
+            }
+        },
     )
-    def dataset_detail(name: str) -> DatasetDetail:
+    def dataset_detail(name: str, session: SessionDep) -> DatasetDetail:
         """Return metadata, EDA summary, rolling Laplace statistics and reasons."""
+        data, source, _sha = _resolve_dataset(session, name)
+        return _dataset_detail(name, data, source)
+
+    @application.post(
+        "/datasets",
+        response_model=DatasetDetail,
+        status_code=201,
+        tags=["datasets"],
+        summary="上传数据集",
+        responses={
+            409: {
+                "model": ErrorResponse,
+                "description": "名称与已有数据集重复（code = duplicate_name）",
+            },
+            413: {
+                "model": ErrorResponse,
+                "description": (
+                    "文件超过 1 MB 或行数超过 10000"
+                    "（code = file_too_large / too_many_rows）"
+                ),
+            },
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "校验失败：非数字、负数、失效时刻不单调、空文件、编码错误等"
+                ),
+            },
+        },
+    )
+    async def upload_dataset(
+        session: SessionDep,
+        file: Annotated[UploadFile, File(description="UTF-8 CSV，≤ 1 MB、≤ 10000 行")],
+        name: Annotated[
+            str,
+            Form(
+                description="小写字母、数字、下划线或连字符，1–40 字符",
+                json_schema_extra={
+                    "pattern": r"^[a-z0-9_-]{1,40}$",
+                    "maxLength": 40,
+                },
+            ),
+        ],
+        data_kind: Annotated[
+            str, Form(description="interfailure_times / failure_times / grouped_counts")
+        ],
+        unit: Annotated[
+            str,
+            Form(
+                description="时间单位标签，仅用于展示",
+                json_schema_extra={"maxLength": 20},
+            ),
+        ],
+        end_time: Annotated[
+            float | None, Form(description="右删失的观测截止时刻")
+        ] = None,
+    ) -> DatasetDetail:
+        """Validate a CSV with the core rules, store it verbatim and return its detail.
+
+        Parsing and validation reuse ``reliabilitylab.data.io`` and the data
+        contracts; nothing is corrected, sorted or smoothed before storage.
+        """
+        if not NAME_PATTERN.fullmatch(name):
+            raise ApiError(
+                422,
+                "invalid_name",
+                "名称须匹配 ^[a-z0-9_-]{1,40}$",
+                field="name",
+            )
+        if name in set(dataset_names(session)):
+            raise ApiError(409, "duplicate_name", f"数据集已存在：{name}", field="name")
+        if data_kind not in {
+            DataKind.INTERFAILURE_TIMES,
+            DataKind.FAILURE_TIMES,
+            DataKind.GROUPED_COUNTS,
+        }:
+            raise ApiError(
+                422,
+                "unsupported_data_kind",
+                f"不支持的 data_kind：{data_kind}",
+                field="data_kind",
+            )
+        content = await file.read()
+        if not content:
+            raise ApiError(422, "empty_file", "文件为空", field="file")
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise ApiError(
+                413,
+                "file_too_large",
+                f"文件超过 {MAX_UPLOAD_BYTES // 1024} KB",
+                field="file",
+                detail=f"{len(content)} bytes",
+            )
         try:
-            data = load_dataset(name)
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ApiError(
+                422,
+                "invalid_encoding",
+                "文件不是 UTF-8 编码",
+                field="file",
+                detail=str(exc),
+            ) from exc
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".csv", delete=False, encoding="utf-8", newline=""
+        ) as handle:
+            handle.write(text)
+            temp_path = Path(handle.name)
+        try:
+            table = load_table(temp_path, DataKind(data_kind), header=None)
         except ValueError as exc:
-            if str(exc).startswith("Unknown dataset"):
-                raise HTTPException(422, f"未知数据集：{name}") from exc
-            raise HTTPException(422, f"数据集读取失败：{exc}") from exc
-        report = summarize(data)
-        verdict = report.verdict
-        running = report.running_mean
-        return DatasetDetail(
-            name=report.name,
-            data_kind=report.kind,
-            unit=report.unit,
-            n=report.n,
-            censored=report.censored,
-            mean=_finite(report.mean),
-            median=_finite(report.median),
-            cv=_finite(report.cv),
-            outlier_count=report.outlier_count,
-            zero_indices=list(report.zero_indices),
-            divisible_by_60=_finite(report.divisible_by_60),
+            raise _upload_failure(exc) from exc
+        finally:
+            temp_path.unlink(missing_ok=True)
+        values = table.values
+        if len(values) > MAX_UPLOAD_ROWS:
+            raise ApiError(
+                413,
+                "too_many_rows",
+                f"行数超过 {MAX_UPLOAD_ROWS}",
+                field="file",
+                detail=f"{len(values)} rows",
+            )
+        try:
+            if data_kind == DataKind.INTERFAILURE_TIMES:
+                data = from_intervals(values, unit=unit)
+            elif data_kind == DataKind.FAILURE_TIMES:
+                data = from_failure_times(values, end_time, unit=unit)
+            else:
+                if any(not float(value).is_integer() for value in values):
+                    raise ApiError(
+                        422, "invalid_number", "grouped_counts 必须为整数", field="file"
+                    )
+                edges = [float(index) for index in range(len(values) + 1)]
+                data = from_grouped(edges, values.astype(int), unit=unit)
+        except ValueError as exc:
+            raise _upload_failure(exc) from exc
+        digest = hashlib.sha256(content).hexdigest()
+        store_uploaded_dataset(
+            session,
+            name=name,
+            data=data,
+            sha256=digest,
+            notes=f"上传文件 {file.filename or 'upload.csv'}；原始数值未修改",
+        )
+        try:
+            session.commit()
+        except Exception as exc:  # duplicate under race or storage failure
+            session.rollback()
+            raise ApiError(
+                409, "duplicate_name", f"数据集写入失败：{exc}", field="name"
+            ) from exc
+        return _dataset_detail(name, data, "upload")
+
+    @application.get(
+        "/datasets/{name}/observations",
+        response_model=Observations,
+        tags=["datasets"],
+        summary="原始观测",
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": "未知数据集或数据无法读取（code = unknown_dataset）",
+            }
+        },
+    )
+    def dataset_observations(name: str, session: SessionDep) -> Observations:
+        """Return the observations the web pages need for plotting."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        if isinstance(data, EventData):
+            return Observations(
+                dataset=name,
+                data_kind=data.meta.data_kind.value,
+                unit=data.unit,
+                end_time=float(data.end_time) if data.meta.censored else None,
+                events=[
+                    EventObservation(
+                        index=index, time=float(time), interval=float(interval)
+                    )
+                    for index, (time, interval) in enumerate(
+                        zip(data.times, data.intervals, strict=True), 1
+                    )
+                ],
+                groups=None,
+            )
+        return Observations(
+            dataset=name,
+            data_kind=data.meta.data_kind.value,
+            unit=data.unit,
+            end_time=None,
+            events=None,
+            groups=[
+                GroupObservation(
+                    index=index,
+                    t_start=float(data.edges[index - 1]),
+                    t_end=float(data.edges[index]),
+                    count=int(count),
+                )
+                for index, count in enumerate(data.counts, 1)
+            ],
+        )
+
+    @application.get(
+        "/datasets/{name}/recommendation",
+        response_model=Recommendation,
+        tags=["datasets"],
+        summary="模型推荐（全量数据，探索性）",
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": "未知数据集或数据无法读取（code = unknown_dataset）",
+            }
+        },
+    )
+    def dataset_recommendation(name: str, session: SessionDep) -> Recommendation:
+        """Run the four-step recommendation on the full data (exploratory)."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        advice = recommend(data, scope="full_data")
+        verdict = advice.trend
+        return Recommendation(
+            dataset=name,
+            scope=advice.scope,
+            n_used=advice.n_used,
             trend=TrendInfo(
                 category=verdict.category.value,
                 reasons=list(verdict.reasons),
@@ -298,13 +706,42 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 peak_k=verdict.peak_k,
                 segment_u=_finite(verdict.segment_u),
             ),
-            laplace=[
-                LaplacePoint(k=index, u=_finite(value))
-                for index, value in enumerate(report.laplace, start=2)
+            mean_test=MeanTest(
+                direction=advice.mean_test.direction,
+                relative_change=_finite(advice.mean_test.relative_change),
+                consistent=advice.mean_test.consistent,
+                note=advice.mean_test.note,
+            ),
+            confidence=advice.confidence,
+            recommended=[
+                RecommendedModel(
+                    model=item.model, role=item.role, reasons=list(item.reasons)
+                )
+                for item in advice.recommended
             ],
-            running_mean=None
-            if running is None
-            else [_finite(value) for value in running],
+            not_recommended=[
+                RejectedModel(model=item.model, reasons=list(item.reasons))
+                for item in advice.not_recommended
+            ],
+            evidence=[
+                RecommendationEvidence(
+                    step=item.step,
+                    title=item.title,
+                    finding=item.finding,
+                    conclusion=item.conclusion,
+                )
+                for item in advice.evidence
+            ],
+            aic=[
+                AicRow(
+                    model=row.model,
+                    status=row.status,
+                    aic=_finite(row.aic),
+                    log_lik=_finite(row.log_lik),
+                )
+                for row in advice.aic
+            ],
+            notes=list(advice.notes),
         )
 
     @application.get(
@@ -345,9 +782,14 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         payload: ExperimentRequest, session: SessionDep
     ) -> ExperimentCreated:
         """Run the experiment synchronously, persist it and return its summary."""
-        spec = _experiment_spec(payload)
+        spec = _experiment_spec(payload, session)
+        data, source, sha256 = _resolve_dataset(session, payload.dataset)
         try:
-            result = run_experiment(spec)
+            result = (
+                run_experiment(spec)
+                if source == "builtin"
+                else run_experiment(spec, data=data, sha256=sha256)
+            )
         except ValueError as exc:
             raise HTTPException(422, f"实验参数不合法：{exc}") from exc
         try:

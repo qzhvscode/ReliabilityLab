@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ReliabilityLab API
-  description: 软件可靠性分析平台的 REST 接口：数据集与趋势摘要、模型注册表、实验运行与持久化结果。NaN 和 inf 一律序列化为 null，并保留 status。
+  description: 软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、模型注册表、实验运行与持久化结果。NaN 和 inf 一律序列化为 null，并保留 status。
   version: 0.2.0
 paths:
   /health:
@@ -29,7 +29,7 @@ paths:
       tags:
       - datasets
       summary: 数据集列表
-      description: List registry datasets with sample size, unit and trend category.
+      description: List registry and uploaded datasets with sample size, unit and trend.
       operationId: datasets_datasets_get
       responses:
         '200':
@@ -45,26 +45,22 @@ paths:
       tags:
       - datasets
       summary: 上传数据集
-      description: |
-        上传 UTF-8 CSV。解析与校验复用核心库的数据契约，不另立规则。
+      description: 'Validate a CSV with the core rules, store it verbatim and return its detail.
 
-        - 首行不是数字时视为表头；`interfailure_times` 为每行一个失效间隔，
-          `failure_times` 为累计失效时刻（可配合 `end_time` 表示右删失），
-          `grouped_counts` 为每行一个分组内的失效数，各组时长相等、按 1 个单位处理。
-        - 原始数值原样保存，不做任何修正；校验和与内置数据集同一算法。
-        - 文件不超过 1 MB、行数不超过 10000，超出返回 413。
-        - `name` 须匹配 `^[a-z0-9_-]{1,40}$`，与内置或已上传数据集重名返回 409。
-        - 非数字、负数、失效时刻不单调、空文件等校验失败返回 422，原因取自核心库。
+
+        Parsing and validation reuse ``reliabilitylab.data.io`` and the data
+
+        contracts; nothing is corrected, sorted or smoothed before storage.'
       operationId: upload_dataset_datasets_post
       requestBody:
-        required: true
         content:
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/DatasetUpload'
+              $ref: '#/components/schemas/Body_upload_dataset_datasets_post'
+        required: true
       responses:
         '201':
-          description: Created
+          description: Successful Response
           content:
             application/json:
               schema:
@@ -119,15 +115,7 @@ paths:
       tags:
       - datasets
       summary: 原始观测
-      description: |
-        返回绘图所需的原始观测，字段与数据集类型对应：
-
-        - 事件型（`interfailure_times` / `failure_times`）：给 `events`，
-          每项含序号、累计时刻与本次间隔；`groups` 为 null。
-        - 分组型（`grouped_counts`）：给 `groups`，每项含序号、分组起止时刻与失效数；
-          `events` 为 null。
-
-        `end_time` 仅在右删失时非空。数值原样返回，不做平滑或补齐。
+      description: Return the observations the web pages need for plotting.
       operationId: dataset_observations_datasets__name__observations_get
       parameters:
       - name: name
@@ -154,12 +142,7 @@ paths:
       tags:
       - datasets
       summary: 模型推荐（全量数据，探索性）
-      description: |
-        在全部数据上运行四步推理（趋势、算术平均印证、数据条件、拟合检查），
-        `scope` 固定为 `full_data`。
-
-        这是探索性结果：用于界面提示与教学演示，不作为建模依据。
-        评测流程中的推荐只使用训练段，见 `rlab run` 生成的报告第 2 节。
+      description: Run the four-step recommendation on the full data (exploratory).
       operationId: dataset_recommendation_datasets__name__recommendation_get
       parameters:
       - name: name
@@ -203,12 +186,7 @@ paths:
       tags:
       - experiments
       summary: 运行并保存实验
-      description: |
-        同步运行实验并持久化结果。
-
-        `dataset` 可以是内置数据集，也可以是经 `POST /datasets` 上传的数据集：
-        上传数据的观测从数据库读取后重建为 `EventData` / `GroupedData` 再交给核心库。
-        数据集未导入或校验和不一致时返回 409。
+      description: Run the experiment synchronously, persist it and return its summary.
       operationId: create_experiment_experiments_post
       requestBody:
         required: true
@@ -334,337 +312,6 @@ paths:
           description: 未知模型
 components:
   schemas:
-    ErrorResponse:
-      properties:
-        error:
-          $ref: '#/components/schemas/ErrorDetail'
-      type: object
-      required:
-      - error
-      title: ErrorResponse
-      description: |
-        上传与三个新增数据集接口的失败响应用此形状，前端只读 `error.message` 与 `error.code`。
-
-        既有接口（`/experiments` 的 409、`/health` 的 503 等）仍返回 FastAPI 默认的
-        `{"detail": ...}`，本版不改动；前端需按路径区分两种形状。
-    ErrorDetail:
-      properties:
-        code:
-          type: string
-          enum:
-          - invalid_name
-          - duplicate_name
-          - file_too_large
-          - too_many_rows
-          - invalid_encoding
-          - empty_file
-          - invalid_number
-          - negative_value
-          - non_monotonic_times
-          - missing_end_time
-          - unsupported_data_kind
-          - unknown_dataset
-          title: Code
-          description: 机器可判别的错误码；前端分支用它，展示用 message。
-        message:
-          type: string
-          title: Message
-          description: 面向用户的可读原因，直接展示，不再拼接英文前缀。
-        field:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Field
-          description: 出错的字段名（如 name、file、end_time）；整体失败时为 null。
-        detail:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Detail
-          description: 核心库给出的原始原因（如第几行、哪个值），便于排查；可为 null。
-      type: object
-      required:
-      - code
-      - message
-      - field
-      - detail
-      title: ErrorDetail
-    DatasetUpload:
-      properties:
-        file:
-          type: string
-          format: binary
-          title: File
-          description: UTF-8 编码的 CSV，≤ 1 MB、≤ 10000 行；首行不是数字时视为表头。
-        name:
-          type: string
-          maxLength: 40
-          pattern: ^[a-z0-9_-]{1,40}$
-          title: Name
-          description: 小写字母、数字、下划线或连字符；与内置或已上传数据集重名返回 409。
-        data_kind:
-          type: string
-          enum:
-          - interfailure_times
-          - failure_times
-          - grouped_counts
-          title: Data Kind
-          description: interfailure_times 每行一个间隔；failure_times 为累计时刻（可配 end_time）；
-            grouped_counts 每行一个分组失效数，各组时长相等、按 1 个单位处理。
-        unit:
-          type: string
-          maxLength: 20
-          title: Unit
-          description: 时间单位标签，仅用于展示与坐标轴，不做换算。
-        end_time:
-          anyOf:
-          - type: number
-          - type: 'null'
-          title: End Time
-          description: 右删失的观测截止时刻，仅 failure_times 使用；其余类型忽略。可省略或传 null。
-      type: object
-      required:
-      - file
-      - name
-      - data_kind
-      - unit
-      title: DatasetUpload
-      description: multipart 上传的元数据；file 为 UTF-8 CSV。
-    Observations:
-      properties:
-        dataset:
-          type: string
-          title: Dataset
-        data_kind:
-          type: string
-          title: Data Kind
-        unit:
-          type: string
-          title: Unit
-        end_time:
-          anyOf:
-          - type: number
-          - type: 'null'
-          title: End Time
-        events:
-          anyOf:
-          - items:
-              $ref: '#/components/schemas/EventObservation'
-            type: array
-          - type: 'null'
-          title: Events
-        groups:
-          anyOf:
-          - items:
-              $ref: '#/components/schemas/GroupObservation'
-            type: array
-          - type: 'null'
-          title: Groups
-      type: object
-      required:
-      - dataset
-      - data_kind
-      - unit
-      - end_time
-      - events
-      - groups
-      title: Observations
-      description: 绘图所需的原始观测。events 与 groups 恰有一个非 null：事件型给 events，
-        分组型给 groups；end_time 仅在右删失时非 null。
-    EventObservation:
-      properties:
-        index:
-          type: integer
-          title: Index
-        time:
-          type: number
-          title: Time
-        interval:
-          type: number
-          title: Interval
-      type: object
-      required:
-      - index
-      - time
-      - interval
-      title: EventObservation
-    GroupObservation:
-      properties:
-        index:
-          type: integer
-          title: Index
-        t_start:
-          type: number
-          title: T Start
-        t_end:
-          type: number
-          title: T End
-        count:
-          type: integer
-          title: Count
-      type: object
-      required:
-      - index
-      - t_start
-      - t_end
-      - count
-      title: GroupObservation
-    Recommendation:
-      properties:
-        dataset:
-          type: string
-          title: Dataset
-        scope:
-          type: string
-          enum:
-          - full_data
-          - training_segment
-          title: Scope
-        n_used:
-          type: integer
-          title: N Used
-        trend:
-          $ref: '#/components/schemas/TrendInfo'
-        mean_test:
-          $ref: '#/components/schemas/MeanTest'
-        confidence:
-          type: string
-          enum:
-          - high
-          - medium
-          - low
-          - none
-          title: Confidence
-        recommended:
-          items:
-            $ref: '#/components/schemas/RecommendedModel'
-          type: array
-          title: Recommended
-        not_recommended:
-          items:
-            $ref: '#/components/schemas/RejectedModel'
-          type: array
-          title: Not Recommended
-        evidence:
-          items:
-            $ref: '#/components/schemas/RecommendationEvidence'
-          type: array
-          title: Evidence
-        aic:
-          items:
-            $ref: '#/components/schemas/AicRow'
-          type: array
-          title: Aic
-        notes:
-          items:
-            type: string
-          type: array
-          title: Notes
-          description: 不构成推荐或拒绝的补充提示（如样本量偏小、右删失），与 reasons 分开。
-      type: object
-      required:
-      - dataset
-      - scope
-      - n_used
-      - trend
-      - mean_test
-      - confidence
-      - recommended
-      - not_recommended
-      - evidence
-      - aic
-      - notes
-      title: Recommendation
-      description: GET /datasets/{name}/recommendation 返回的 scope 恒为 full_data（探索性）；
-        training_segment 仅出现在报告与 rlab run 的内部结果里。
-    MeanTest:
-      properties:
-        direction:
-          type: string
-          enum:
-          - increasing
-          - decreasing
-          - flat
-          - undefined
-          title: Direction
-        relative_change:
-          anyOf:
-          - type: number
-          - type: 'null'
-          title: Relative Change
-        consistent:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Consistent
-        note:
-          type: string
-          title: Note
-      type: object
-      required:
-      - direction
-      - relative_change
-      - consistent
-      - note
-      title: MeanTest
-    RecommendedModel:
-      properties:
-        model:
-          type: string
-          title: Model
-        role:
-          type: string
-          enum:
-          - primary
-          - secondary
-          title: Role
-        reasons:
-          items:
-            type: string
-          type: array
-          title: Reasons
-      type: object
-      required:
-      - model
-      - role
-      - reasons
-      title: RecommendedModel
-    RejectedModel:
-      properties:
-        model:
-          type: string
-          title: Model
-        reasons:
-          items:
-            type: string
-          type: array
-          title: Reasons
-      type: object
-      required:
-      - model
-      - reasons
-      title: RejectedModel
-    RecommendationEvidence:
-      properties:
-        step:
-          type: string
-          title: Step
-        title:
-          type: string
-          title: Title
-        finding:
-          type: string
-          title: Finding
-        conclusion:
-          type: string
-          title: Conclusion
-      type: object
-      required:
-      - step
-      - title
-      - finding
-      - conclusion
-      title: RecommendationEvidence
     AicRow:
       properties:
         model:
@@ -690,6 +337,42 @@ components:
       - aic
       - log_lik
       title: AicRow
+      description: AIC of a likelihood model on the same data; supporting evidence only.
+    Body_upload_dataset_datasets_post:
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          title: File
+          description: UTF-8 CSV，≤ 1 MB、≤ 10000 行
+        name:
+          type: string
+          maxLength: 40
+          pattern: ^[a-z0-9_-]{1,40}$
+          title: Name
+          description: 小写字母、数字、下划线或连字符，1–40 字符
+        data_kind:
+          type: string
+          title: Data Kind
+          description: interfailure_times / failure_times / grouped_counts
+        unit:
+          type: string
+          maxLength: 20
+          title: Unit
+          description: 时间单位标签，仅用于展示
+        end_time:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: End Time
+          description: 右删失的观测截止时刻
+      type: object
+      required:
+      - file
+      - name
+      - data_kind
+      - unit
+      title: Body_upload_dataset_datasets_post
     Curve:
       properties:
         t:
@@ -707,12 +390,14 @@ components:
       - t
       - m
       title: Curve
-      description: |
-        均值函数在 [0, 1.2×观测截止时间] 上的 200 个等距采样点。
+      description: 'Mean function sampled on the same time axis as the observations.
 
-        拟合来源：留出评测用训练段（前 n_train 个观测）的拟合；滚动评测用该窗口
-        最后一次重新拟合的参数。`t` 与 `Observations.events[].time` 同单位、同原点
-        （累计失效时刻），可直接叠加。
+
+        The fit behind the curve is the training-segment fit for holdout experiments and
+
+        the last refit of the window for rolling experiments. ``t`` uses the same unit
+
+        and origin as ``Observations.events[].time``.'
     DatasetDetail:
       properties:
         name:
@@ -846,6 +531,76 @@ components:
       - source
       title: DatasetSummary
       description: One row of the dataset list.
+    ErrorDetail:
+      properties:
+        code:
+          type: string
+          enum:
+          - invalid_name
+          - duplicate_name
+          - file_too_large
+          - too_many_rows
+          - invalid_encoding
+          - empty_file
+          - invalid_number
+          - negative_value
+          - non_monotonic_times
+          - missing_end_time
+          - unsupported_data_kind
+          - unknown_dataset
+          title: Code
+          description: 机器可判别的错误码；前端分支用它，展示用 message。
+        message:
+          type: string
+          title: Message
+          description: 面向用户的可读原因，直接展示，不再拼接英文前缀。
+        field:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Field
+          description: 出错的字段名（如 name、file、end_time）；整体失败时为 null。
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+          description: 核心库给出的原始原因（如第几行、哪个值），便于排查；可为 null。
+      type: object
+      required:
+      - code
+      - message
+      - field
+      - detail
+      title: ErrorDetail
+      description: Machine-readable failure reason plus a user-facing message.
+    ErrorResponse:
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      required:
+      - error
+      title: ErrorResponse
+      description: Fixed failure envelope for uploads and the three new dataset endpoints.
+    EventObservation:
+      properties:
+        index:
+          type: integer
+          title: Index
+        time:
+          type: number
+          title: Time
+        interval:
+          type: number
+          title: Interval
+      type: object
+      required:
+      - index
+      - time
+      - interval
+      title: EventObservation
+      description: 'One failure event: index, cumulative time and the interval it closes.'
     ExperimentCreated:
       properties:
         id:
@@ -1063,6 +818,28 @@ components:
       - finished_at
       title: ExperimentSummary
       description: Compact experiment record for lists and creation responses.
+    GroupObservation:
+      properties:
+        index:
+          type: integer
+          title: Index
+        t_start:
+          type: number
+          title: T Start
+        t_end:
+          type: number
+          title: T End
+        count:
+          type: integer
+          title: Count
+      type: object
+      required:
+      - index
+      - t_start
+      - t_end
+      - count
+      title: GroupObservation
+      description: One grouping interval and its failure count.
     HTTPValidationError:
       properties:
         detail:
@@ -1113,6 +890,37 @@ components:
       - u
       title: LaplacePoint
       description: Rolling Laplace statistic at history length k.
+    MeanTest:
+      properties:
+        direction:
+          type: string
+          enum:
+          - increasing
+          - decreasing
+          - flat
+          - undefined
+          title: Direction
+        relative_change:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Relative Change
+        consistent:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Consistent
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - direction
+      - relative_change
+      - consistent
+      - note
+      title: MeanTest
+      description: 'Arithmetic-mean corroboration: direction, relative change and consistency.'
     MetricValue:
       properties:
         value:
@@ -1181,6 +989,51 @@ components:
       - params
       title: ModelInfo
       description: Registered model and its model card.
+    Observations:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        data_kind:
+          type: string
+          title: Data Kind
+        unit:
+          type: string
+          title: Unit
+        end_time:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: End Time
+        events:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/EventObservation'
+            type: array
+          - type: 'null'
+          title: Events
+        groups:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/GroupObservation'
+            type: array
+          - type: 'null'
+          title: Groups
+      type: object
+      required:
+      - dataset
+      - data_kind
+      - unit
+      - end_time
+      - events
+      - groups
+      title: Observations
+      description: 'Plot-ready observations; exactly one of events and groups is non-null.
+
+
+        ``end_time`` is only present for right-censored data. Values are returned as
+
+        stored, without smoothing or padding.'
     PredictionOut:
       properties:
         model:
@@ -1241,6 +1094,139 @@ components:
       - fit_status
       title: PredictionOut
       description: One persisted point forecast; status explains any missing value.
+    Recommendation:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        scope:
+          type: string
+          enum:
+          - full_data
+          - training_segment
+          title: Scope
+        n_used:
+          type: integer
+          title: N Used
+        trend:
+          $ref: '#/components/schemas/TrendInfo'
+        mean_test:
+          $ref: '#/components/schemas/MeanTest'
+        confidence:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+          - none
+          title: Confidence
+        recommended:
+          items:
+            $ref: '#/components/schemas/RecommendedModel'
+          type: array
+          title: Recommended
+        not_recommended:
+          items:
+            $ref: '#/components/schemas/RejectedModel'
+          type: array
+          title: Not Recommended
+        evidence:
+          items:
+            $ref: '#/components/schemas/RecommendationEvidence'
+          type: array
+          title: Evidence
+        aic:
+          items:
+            $ref: '#/components/schemas/AicRow'
+          type: array
+          title: Aic
+        notes:
+          items:
+            type: string
+          type: array
+          title: Notes
+          description: 不构成推荐或拒绝的补充提示（如样本量偏小、右删失），与 reasons 分开。
+      type: object
+      required:
+      - dataset
+      - scope
+      - n_used
+      - trend
+      - mean_test
+      - confidence
+      - recommended
+      - not_recommended
+      - evidence
+      - aic
+      - notes
+      title: Recommendation
+      description: 'Four-step model recommendation computed on the full data (exploratory).
+
+
+        ``GET /datasets/{name}/recommendation`` always returns ``scope = full_data``;
+
+        ``training_segment`` only appears in reports and internal ``rlab run`` results.'
+    RecommendationEvidence:
+      properties:
+        step:
+          type: string
+          title: Step
+        title:
+          type: string
+          title: Title
+        finding:
+          type: string
+          title: Finding
+        conclusion:
+          type: string
+          title: Conclusion
+      type: object
+      required:
+      - step
+      - title
+      - finding
+      - conclusion
+      title: RecommendationEvidence
+      description: One of the four reasoning steps, quoted as it was decided.
+    RecommendedModel:
+      properties:
+        model:
+          type: string
+          title: Model
+        role:
+          type: string
+          enum:
+          - primary
+          - secondary
+          title: Role
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+      type: object
+      required:
+      - model
+      - role
+      - reasons
+      title: RecommendedModel
+      description: A model the evidence supports, with the role it plays.
+    RejectedModel:
+      properties:
+        model:
+          type: string
+          title: Model
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+      type: object
+      required:
+      - model
+      - reasons
+      title: RejectedModel
+      description: A model the evidence rules out, with the reason.
     RollingSpecIn:
       properties:
         start:
@@ -1321,17 +1307,6 @@ components:
           additionalProperties: true
           type: object
           title: Tuning
-        curve:
-          anyOf:
-          - $ref: '#/components/schemas/Curve'
-          - type: 'null'
-          description: 有均值函数的模型返回 200 个点，覆盖 [0, 1.2×观测截止时间]；
-            来源与时间轴见 Curve。无解析均值函数时返回 null，原因写在 curve_note。
-        curve_note:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 没有均值函数时的说明
         metrics:
           additionalProperties:
             additionalProperties:
@@ -1342,6 +1317,17 @@ components:
         n_predictions:
           type: integer
           title: N Predictions
+        curve:
+          anyOf:
+          - $ref: '#/components/schemas/Curve'
+          - type: 'null'
+          description: 有均值函数的模型返回 200 个点，覆盖 [0, 1.2×观测截止时间]；来源与时间轴见 Curve。无解析均值函数时返回 null，原因写在 curve_note。
+        curve_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Curve Note
+          description: 没有解析均值函数时的说明
       type: object
       required:
       - model

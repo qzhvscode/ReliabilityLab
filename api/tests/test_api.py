@@ -202,6 +202,8 @@ def test_openapi_yaml_matches_generated_schema():
         "/health",
         "/datasets",
         "/datasets/{name}",
+        "/datasets/{name}/observations",
+        "/datasets/{name}/recommendation",
         "/models",
         "/experiments",
         "/experiments/{experiment_id}",
@@ -212,7 +214,18 @@ def test_openapi_yaml_matches_generated_schema():
         for item in paths.values()
         for method in item
     )
-    assert operations == 8
+    assert operations == 11
+    schemas = committed["components"]["schemas"]
+    for name in (
+        "ErrorResponse",
+        "ErrorDetail",
+        "Observations",
+        "Recommendation",
+        "Curve",
+    ):
+        assert name in schemas
+    assert "source" in schemas["DatasetSummary"]["required"]
+    assert "curve" in schemas["RunDetail"]["required"]
 
 
 def test_dataset_list_caches_eda_by_checksum(client_with_data: TestClient, monkeypatch):
