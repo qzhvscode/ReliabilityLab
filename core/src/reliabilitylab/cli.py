@@ -769,5 +769,106 @@ def profile_likelihood(
             typer.echo(f"注（{item.parameter}）: {note}")
 
 
+@app.command("conclude")
+def conclude(
+    dataset: str,
+    model: Annotated[str, typer.Option("--model", help="go、mo、jm 或 iss")] = "go",
+    mission: Annotated[
+        float, typer.Option("--mission", help="任务时长 Δ，与数据同单位（通常取中位间隔）")
+    ] = ...,
+    target_reliability: Annotated[
+        float | None, typer.Option("--target-reliability", help="目标可靠度 R*；0 表示不给")
+    ] = 0.9,
+    target_intensity: Annotated[
+        float | None, typer.Option("--target-intensity", help="目标强度 λ*；默认不给")
+    ] = None,
+    bootstrap: Annotated[int, typer.Option("--bootstrap", help="bootstrap 次数（≤ 1000）")] = 200,
+    seed: Annotated[int, typer.Option("--seed", help="bootstrap 随机种子")] = 0,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（CSV）")] = None,
+) -> None:
+    """H4 conclusion card: remaining faults, intensity, R(Δ|T) and the wait for a target."""
+    from reliabilitylab.decision.conclusion import conclusion_card
+
+    data = load_dataset(dataset)
+    target = None if target_reliability == 0 else target_reliability
+    try:
+        card = conclusion_card(
+            data,
+            model,
+            mission=mission,
+            dataset=dataset,
+            target_reliability=target,
+            target_intensity=target_intensity,
+            bootstrap=bootstrap,
+            seed=seed,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    typer.echo(
+        f"数据集: {card.dataset}；模型: {card.model}；n = {card.n}；"
+        f"T = {card.end_time:g}{data.unit if hasattr(data, 'unit') else ''}；"
+        f"删失: {'是' if card.censored else '否'}"
+    )
+    typer.echo(
+        f"任务时长 Δ = {card.mission:g}；目标可靠度 "
+        f"{'—' if card.target_reliability is None else card.target_reliability}；目标强度 "
+        f"{'—' if card.target_intensity is None else card.target_intensity}；"
+        f"bootstrap B = {card.bootstrap_b}，失败 {card.bootstrap_failed}，种子 {card.seed}"
+    )
+    typer.echo("quantity,label,value,delta_low,delta_high,bootstrap_low,bootstrap_high,note")
+
+    def form(value):
+        return "" if value is None else f"{value:.6g}"
+
+    for item in card.quantities:
+        delta = item.delta or (None, None)
+        boot = item.bootstrap or (None, None)
+        typer.echo(
+            f"{item.key},{item.label},{form(item.value)},{form(delta[0])},{form(delta[1])},"
+            f"{form(boot[0])},{form(boot[1])},{item.note}"
+        )
+    for assumption in card.assumptions:
+        typer.echo(f"假设: {assumption}")
+    for warning in card.warnings:
+        typer.echo(f"注: {warning}")
+
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        target_path = out / "conclusion.csv"
+        with target_path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(
+                [
+                    "quantity",
+                    "label",
+                    "unit",
+                    "value",
+                    "delta_low",
+                    "delta_high",
+                    "bootstrap_low",
+                    "bootstrap_high",
+                    "note",
+                ]
+            )
+            for item in card.quantities:
+                delta = item.delta or (None, None)
+                boot = item.bootstrap or (None, None)
+                writer.writerow(
+                    [
+                        item.key,
+                        item.label,
+                        item.unit,
+                        item.value,
+                        delta[0],
+                        delta[1],
+                        boot[0],
+                        boot[1],
+                        item.note,
+                    ]
+                )
+        typer.echo(f"表: {target_path}")
+
+
 if __name__ == "__main__":
     app()
