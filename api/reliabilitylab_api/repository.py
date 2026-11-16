@@ -12,7 +12,14 @@ from typing import Any
 
 import numpy as np
 import yaml
-from reliabilitylab.data.contracts import EventData
+from reliabilitylab.data.contracts import (
+    DataKind,
+    DatasetMeta,
+    EventData,
+    GroupedData,
+    from_grouped,
+    from_intervals,
+)
 from reliabilitylab.data.registry import DEFAULT_ROOT, list_datasets, load_dataset
 from reliabilitylab.experiment import ExperimentResult
 from reliabilitylab.models.base import FitStatus, PredStatus
@@ -247,6 +254,7 @@ def save_experiment(session: Session, result: ExperimentResult) -> int:
             solver=fit.solver,
             n_obs=fit.n_obs,
             tuning_json=_clean(result.tuning.get(name, {})),
+            curve_json=_clean(result.curves.get(name)),
         )
         exp.runs.append(run)
         for p in model.points:
@@ -328,6 +336,7 @@ def load_experiment(session: Session, experiment_id: int) -> dict[str, Any]:
             "solver": run.solver,
             "n_obs": run.n_obs,
             "tuning": run.tuning_json,
+            "curve": run.curve_json,
             "metrics": metrics,
             "predictions": [
                 {
@@ -360,3 +369,118 @@ def load_experiment(session: Session, experiment_id: int) -> dict[str, Any]:
         "common": exp.common_json,
         "runs": runs,
     }
+
+
+def dataset_names(session: Session) -> list[str]:
+    """Registry datasets plus everything stored in the database, deduplicated."""
+    stored = session.scalars(select(Dataset.name)).all()
+    return sorted(set(list_datasets()) | set(stored))
+
+
+def dataset_source(session: Session, name: str) -> str:
+    """``builtin`` for registry datasets, ``upload`` for database-only ones."""
+    return "builtin" if name in set(list_datasets()) else "upload"
+
+
+def load_stored_dataset(session: Session, name: str) -> EventData | GroupedData:
+    """Rebuild a dataset from the stored observations, without touching the registry.
+
+    Used for uploaded datasets, and for experiments on any dataset that only exists
+    in the database. Raises LookupError when the name is unknown.
+    """
+    dataset = session.scalar(select(Dataset).where(Dataset.name == name))
+    if dataset is None:
+        raise LookupError(name)
+    rows = sorted(dataset.observations, key=lambda row: row.idx)
+    if not rows:
+        raise ValueError(f"数据集 {name} 没有观测记录")
+    meta = DatasetMeta(
+        dataset.name,
+        dataset.source or "unspecified",
+        dataset.license or "unspecified",
+        DataKind(dataset.data_kind),
+        dataset.censor_time is not None,
+        dataset.notes or "",
+    )
+    if all(row.value is not None for row in rows):
+        return from_intervals(
+            [float(row.value) for row in rows],
+            dataset.censor_time,
+            unit=dataset.unit,
+            meta=meta,
+        )
+    if all(row.count is not None for row in rows):
+        edges = [float(row.t_start) for row in rows] + [float(rows[-1].t_end)]
+        return from_grouped(
+            edges,
+            [int(row.count) for row in rows],
+            unit=dataset.unit,
+            meta=meta,
+        )
+    raise ValueError(f"数据集 {name} 的观测记录不一致")
+
+
+def store_uploaded_dataset(
+    session: Session,
+    *,
+    name: str,
+    data: EventData | GroupedData,
+    sha256: str,
+    notes: str = "",
+) -> Dataset:
+    """Insert an uploaded dataset and its observations; caller owns the transaction.
+
+    Values are stored exactly as supplied (red line 6); no smoothing, sorting or
+    clipping happens here.
+    """
+    if isinstance(data, EventData):
+        censor_time = float(data.end_time - data.times[-1])
+        censor_time = censor_time if censor_time > 0 else None
+        data_kind = DataKind.INTERFAILURE_TIMES
+        n_failures = data.n
+    else:
+        censor_time = None
+        data_kind = DataKind.GROUPED_COUNTS
+        n_failures = int(sum(data.counts))
+    dataset = Dataset(
+        name=name,
+        data_kind=data_kind.value,
+        unit=data.unit,
+        n_failures=n_failures,
+        censor_time=censor_time,
+        source="upload",
+        license="用户上传",
+        sha256=sha256,
+        notes=notes,
+        imported_at=datetime.now(UTC).replace(tzinfo=None),
+    )
+    session.add(dataset)
+    session.flush()
+    if isinstance(data, EventData):
+        for index, (end, interval) in enumerate(
+            zip(data.times, data.intervals, strict=True), 1
+        ):
+            session.add(
+                Observation(
+                    dataset_id=dataset.id,
+                    idx=index,
+                    t_start=float(end - interval),
+                    t_end=float(end),
+                    value=float(interval),
+                    count=None,
+                )
+            )
+    else:
+        for index, count in enumerate(data.counts, 1):
+            session.add(
+                Observation(
+                    dataset_id=dataset.id,
+                    idx=index,
+                    t_start=float(data.edges[index - 1]),
+                    t_end=float(data.edges[index]),
+                    value=None,
+                    count=int(count),
+                )
+            )
+    session.flush()
+    return dataset

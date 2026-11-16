@@ -99,6 +99,7 @@ class ModelRun(Base):
     solver: Mapped[str] = mapped_column(String(100))
     n_obs: Mapped[int] = mapped_column(Integer)
     tuning_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    curve_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     predictions: Mapped[list["Prediction"]] = relationship(cascade="all, delete-orphan")
     metrics: Mapped[list["Metric"]] = relationship(cascade="all, delete-orphan")
 
