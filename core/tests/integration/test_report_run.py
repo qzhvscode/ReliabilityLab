@@ -18,7 +18,8 @@ SECTIONS = [
     "7 组合模型",
     "8 泄漏审计",
     "9 残差检验",
-    "10 可复现信息",
+    "10 似然曲面与剖面区间",
+    "11 可复现信息",
 ]
 
 
@@ -84,3 +85,11 @@ def test_grouped_dataset_report_marks_sections_not_applicable(tmp_path):
     assert "分组数据不做间隔预测评测" in page
     assert "分组数据不做滚动评测" in page
     assert "GO" in page and "ISS" in page
+
+
+def test_report_includes_profile_intervals(tmp_path):
+    """The report compares profile and Wald intervals and keeps missing limits empty."""
+    _, page = _run(tmp_path, "--dataset", "ntds", "--models", "jm,go")
+    assert "剖面区间为" in page
+    assert "Wald 下限" in page
+    assert "GO" in page and "JM" in page

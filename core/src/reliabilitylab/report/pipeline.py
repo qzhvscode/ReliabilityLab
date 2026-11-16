@@ -22,6 +22,7 @@ from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
 from reliabilitylab.validation.prequential import ModelQuality, plr, prequential_table
+from reliabilitylab.validation.profile import Profile, Surface, go_profile, jm_profile
 from reliabilitylab.validation.recommend import Recommendation, recommend, training_slice
 from reliabilitylab.validation.residuals import ResidualTest, residual_tests
 from reliabilitylab.validation.rolling import (
@@ -34,6 +35,7 @@ from reliabilitylab.viz.diagnostics import plot_accuracy_bars, plot_residual_dis
 from reliabilitylab.viz.eda_plots import plot_eda
 from reliabilitylab.viz.model_plots import plot_board, plot_rolling
 from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
+from reliabilitylab.viz.profile_plots import plot_profile, plot_surface
 
 GROUPED_MODELS = ("go", "iss")
 PACKAGES = (
@@ -81,6 +83,8 @@ class RunReport:
     prequential: list[ModelQuality] = field(default_factory=list)
     plr_matrix: dict[tuple[str, str], float] = field(default_factory=dict)
     prequential_reference: str = ""
+    profiles: list[Profile] = field(default_factory=list)
+    surface: Surface | None = None
     figures: dict[str, list[Path]] = field(default_factory=dict)
     holdout_spec: HoldoutSpec | None = None
     rolling_start: int | None = None
@@ -240,6 +244,20 @@ def run(spec: RunSpec, saver=None) -> RunReport:
             except ValueError:
                 continue
         figures["prequential"] = prequential_figures
+        try:
+            go_a, go_b, surface = go_profile(data, n_train)
+            report.profiles = [go_a, go_b, jm_profile(data, n_train)]
+            report.surface = surface
+            profile_figures = [
+                plot_profile(go_a, out / "figures"),
+                plot_profile(go_b, out / "figures"),
+            ]
+            if surface.a_values:
+                profile_figures.insert(0, plot_surface(surface, out / "figures"))
+            profile_figures.append(plot_profile(report.profiles[2], out / "figures"))
+            figures["profile"] = profile_figures
+        except ValueError:
+            pass
         order = sorted(
             report.rolling,
             key=lambda name: (

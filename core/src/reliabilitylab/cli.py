@@ -714,5 +714,60 @@ def diagnose(
                 continue
 
 
+@app.command("profile")
+def profile_likelihood(
+    dataset: str,
+    model: Annotated[str, typer.Option("--model", help="go 或 jm")] = "go",
+    n: Annotated[int | None, typer.Option("--n", help="只用前 N 个观测")] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="输出目录（图）")] = None,
+) -> None:
+    """Likelihood surface and profile-likelihood intervals for GO or JM."""
+    from reliabilitylab.data.contracts import EventData
+    from reliabilitylab.validation.profile import go_profile, jm_profile
+    from reliabilitylab.viz.profile_plots import plot_profile, plot_surface
+
+    data = load_dataset(dataset)
+    if not isinstance(data, EventData):
+        raise typer.BadParameter("分组数据不做间隔似然剖面")
+    key = model.strip().lower()
+    profiles = []
+    if key == "go":
+        try:
+            a, b, surface = go_profile(data, n)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        profiles = [a, b]
+        typer.echo(f"GO：a={a.mle}，b={b.mle}；ℓ_max={a.loglik_max:.6f}")
+        if out is not None:
+            if surface.a_values:
+                typer.echo(f"图: {plot_surface(surface, out)}")
+            else:
+                typer.echo(f"曲面未绘制：{surface.note or '无可用网格'}")
+            for item in (a, b):
+                typer.echo(f"图: {plot_profile(item, out)}")
+    elif key == "jm":
+        profile = jm_profile(data, n)
+        profiles = [profile]
+        typer.echo(f"JM：N₀={profile.mle}；ℓ_max={profile.loglik_max:.6f}")
+        if out is not None:
+            typer.echo(f"图: {plot_profile(profile, out)}")
+    else:
+        raise typer.BadParameter("--model 只支持 go 或 jm")
+
+    typer.echo("parameter,mle,profile_lower,profile_upper,profile_note,wald_lower,wald_upper")
+    for item in profiles:
+        typer.echo(
+            f"{item.parameter},{item.mle},"
+            f"{'' if item.interval.lower is None else f'{item.interval.lower:.6f}'},"
+            f"{'' if item.interval.upper is None else f'{item.interval.upper:.6f}'},"
+            f"{item.interval.note},"
+            f"{'' if item.wald_lower is None else f'{item.wald_lower:.6f}'},"
+            f"{'' if item.wald_upper is None else f'{item.wald_upper:.6f}'}"
+        )
+    for item in profiles:
+        for note in item.notes:
+            typer.echo(f"注（{item.parameter}）: {note}")
+
+
 if __name__ == "__main__":
     app()
