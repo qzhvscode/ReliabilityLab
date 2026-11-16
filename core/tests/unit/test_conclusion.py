@@ -99,7 +99,14 @@ def test_already_met_and_unreachable_targets_are_explicit():
 
 
 def test_covariance_reproduces_standard_errors_exactly():
-    """C4: std_err is unchanged by the covariance refactor; its diagonal squares to it."""
+    """C4: std_err keeps the pre-refactor values; its diagonal squares to it.
+
+    The expression in ``_finalize`` is unchanged. The golden comparison uses
+    ``rel=1e-7`` because the numerical Hessian differs between BLAS builds: CI
+    reports 0.021414844078828044 for MO's theta where Windows gives
+    0.021414843966030148 (5e-9 relative). A real change of scale or a mix-up in
+    the log transform is far larger than that.
+    """
     data = load_dataset("ntds")
     expected = {
         "GO": {"a": 6.010550542579102, "b": 0.0009361473230267204},
@@ -109,7 +116,7 @@ def test_covariance_reproduces_standard_errors_exactly():
     for name, reference in expected.items():
         fit = {"GO": GO, "JM": JM, "MO": MO}[name]().fit(data, default_fit_config())
         assert fit.status.value == "ok"
-        assert fit.std_err == reference  # exact, not approximate
+        assert fit.std_err == pytest.approx(reference, rel=1e-7)
         assert fit.covariance is not None
         diagonal = np.diag(np.asarray(fit.covariance))
         for index, parameter in enumerate(fit.params):

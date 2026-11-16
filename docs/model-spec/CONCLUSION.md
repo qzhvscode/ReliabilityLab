@@ -69,7 +69,7 @@ Cov_z = H⁻¹,  z = log θ            （transform = "log"）
 Cov_θ = diag(θ) · Cov_z · diag(θ)
 ```
 
-标准误仍取 `Cov_θ` 对角线的平方根；实现里保留原来的表达式 `θᵢ·sqrt((H⁻¹)ᵢᵢ)`，因此数值与加入协方差之前逐位相同（有回归测试）。拟合状态不是 OK 或 Hessian 不正定时 `covariance = None`，原因写进 warnings。
+标准误仍取 `Cov_θ` 对角线的平方根；实现里保留原来的表达式 `θᵢ·sqrt((H⁻¹)ᵢᵢ)`，因此数值与加入协方差之前一致。回归测试用改动前的黄金值核对，容差 `rel = 1e-7`：数值 Hessian 在不同 BLAS 构建下会有约 1e-9 的相对差异（CI 与 Windows 上的 MO `theta` 即如此），但任何真实的尺度错误都远大于它。拟合状态不是 OK 或 Hessian 不正定时 `covariance = None`，原因写进 warnings。
 
 ## 4. delta 方法
 
