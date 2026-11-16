@@ -59,18 +59,43 @@ class LoadedTable:
     log: PreprocessLog
 
 
+def _first_row_is_numeric(source: Path) -> bool:
+    """Whether the first CSV row can be parsed as numbers (then it is data)."""
+    probe = pd.read_csv(source, header=None, nrows=1)
+    if probe.empty:
+        raise ValueError("table is empty")
+    for value in probe.iloc[0]:
+        try:
+            float(str(value))
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
 def load_table(
-    path: str | Path, kind: DataKind | None = None, column: str | int | None = None
+    path: str | Path,
+    kind: DataKind | None = None,
+    column: str | int | None = None,
+    *,
+    header: bool | None = None,
 ) -> LoadedTable:
     """Read a CSV/XLSX numeric column; require explicit column for multi-column input.
 
-    A header is required. Invalid/missing cells cause ValueError rather than removal.
-    Auto-detection is only a suggestion and is exposed with confidence and reasons.
+    ``header=None`` (default) treats a non-numeric first CSV row as the header and a
+    fully numeric one as data; ``True``/``False`` forces the decision. Invalid or
+    missing cells cause ValueError rather than removal. Auto-detection is only a
+    suggestion and is exposed with confidence and reasons.
     """
     source = Path(path)
     suffix = source.suffix.lower()
     if suffix == ".csv":
-        table = pd.read_csv(source)
+        use_header = header
+        if use_header is None:
+            use_header = not _first_row_is_numeric(source)
+        try:
+            table = pd.read_csv(source, header=0 if use_header else None)
+        except pd.errors.EmptyDataError as exc:
+            raise ValueError("table is empty") from exc
     elif suffix == ".xlsx":
         table = pd.read_excel(source)
     else:
@@ -89,7 +114,11 @@ def load_table(
         if column not in table.columns:
             raise ValueError("column not found")
         col = table[column]
-    values = _array(pd.to_numeric(col, errors="raise").to_numpy(), "values")
+    try:
+        numeric = pd.to_numeric(col, errors="raise").to_numpy()
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"values must be numeric: {exc}") from exc
+    values = _array(numeric, "values")
     if kind is not None and not isinstance(kind, DataKind):
         raise ValueError("kind must be a DataKind")
     selected, confidence, reasons = (
