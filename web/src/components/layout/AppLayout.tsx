@@ -127,10 +127,10 @@ export const AppLayout: React.FC = () => {
             <div className="decree-block" style={{ marginTop: 20 }}>
               <div className="decree-title">启动后端真实计算服务</div>
               <p style={{ margin: '8px 0 6px', fontSize: '13px' }}>
-                请在终端中启动 FastAPI 后端服务：
+                请在 <code>api/</code> 目录下运行：
               </p>
               <pre style={{ background: '#EAE1CE', padding: '10px 14px', borderRadius: 4, fontFamily: 'monospace', fontSize: '13px', overflowX: 'auto' }}>
-                poetry run uvicorn reliabilitylab.api.main:app --reload --port 8000
+                cd api{'\n'}uvicorn reliabilitylab_api.main:app --reload
               </pre>
             </div>
 

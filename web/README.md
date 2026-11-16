@@ -19,15 +19,12 @@
 
 ### 1. 启动后端 API（前置要求）
 
-Web 工作台依赖 FastAPI 后端服务提供数据支持：
+Web 工作台依赖 FastAPI 后端服务提供数据支持。请在 `api/` 目录下运行：
 
 ```bash
-# 激活项目 Python 虚拟环境
-cd ../
-.venv\Scripts\activate
-
-# 启动 FastAPI 服务（默认端口 8000）
-uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload
+# 进入 api 目录并启动服务（默认端口 8000）
+cd api
+uvicorn reliabilitylab_api.main:app --reload
 ```
 
 ### 2. 启动前端开发服务器
