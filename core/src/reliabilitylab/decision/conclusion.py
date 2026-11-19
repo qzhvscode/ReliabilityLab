@@ -346,18 +346,31 @@ def _delta_interval(
         return None, "delta 区间不适用：点估计在变换尺度的边界上"
     gradient = np.empty(len(values))
     for index, parameter in enumerate(values):
-        step = 1e-5 * max(1.0, abs(parameter))
         feasible = (evaluator.n - 1 + 1e-9) if evaluator.names[index] == "N0" else 0.0
-        for _ in range(8):
-            if parameter - step > feasible:
-                break
-            step /= 10
+        # A relative step in log-parameter space. An absolute step of 1e-5 is
+        # 29% of sys1's b = 3.48e-5 and biases the gradient; θ·e^(±h) keeps the
+        # same *relative* perturbation at every scale and cannot leave θ > 0.
+        if parameter > 0:
+            log_step = 1e-5
+            for _ in range(8):
+                up_value = parameter * math.exp(log_step)
+                down_value = parameter * math.exp(-log_step)
+                if down_value > feasible and math.isfinite(up_value):
+                    break
+                log_step /= 10
+            else:
+                return None, "delta 区间不可用：参数贴近可行域边界"
+            denominator = up_value - down_value
         else:
-            return None, "delta 区间不可用：参数贴近可行域边界"
+            up_value = parameter + 1e-5
+            down_value = parameter - 1e-5
+            denominator = up_value - down_value
+            if down_value <= feasible:
+                return None, "delta 区间不可用：参数贴近可行域边界"
         up = list(values)
         down = list(values)
-        up[index] = parameter + step
-        down[index] = parameter - step
+        up[index] = up_value
+        down[index] = down_value
         upper = evaluator.value(key, up)
         lower = evaluator.value(key, down)
         if upper is None or lower is None:
@@ -366,7 +379,7 @@ def _delta_interval(
         end = _transform(transform, upper)
         if start is None or end is None:
             return None, "delta 区间不可用：数值梯度落到变换边界"
-        gradient[index] = (end - start) / (2 * step)
+        gradient[index] = (end - start) / denominator
     matrix = np.asarray(covariance, dtype=float)
     variance = float(gradient @ matrix @ gradient)
     if not math.isfinite(variance) or variance < 0:
@@ -486,11 +499,37 @@ def _simulate_jm(
     return from_failure_times(sampled, unit=data.unit)
 
 
-def _quantile(values: Sequence[float]) -> tuple[float, float] | None:
-    if len(values) < MIN_BOOTSTRAP_VALUES:
-        return None
+def _bootstrap_interval(
+    values: Sequence[float],
+    total: int,
+    unreachable: int,
+    key: str,
+) -> tuple[tuple[float, float] | None, str]:
+    """Percentiles of the bootstrap distribution; unreachable waits are +∞.
+
+    A failed target is not a missing value: it means τ = ∞, which belongs to the
+    right tail. Treating those groups as +∞ keeps the upper limit honest — if
+    more than 2.5% of the successful groups cannot reach the target, the 97.5%
+    quantile *is* infinity and the upper limit is ``None``.
+    """
+    if total <= 0:
+        return None, "bootstrap 没有有效组，不给区间"
+    finite = len(values)
+    if finite < MIN_BOOTSTRAP_VALUES:
+        return None, f"bootstrap 有效样本仅 {finite} 组，不给区间"
+    if unreachable and key.startswith("time_to_target"):
+        # Percentile p of the mixture: the (p·total)-th order statistic of the
+        # finite values, i.e. percentile p·total/finite of that subset.
+        lower_rank = 2.5 * total / finite
+        if lower_rank >= 100:
+            return None, f"bootstrap 全部 {total} 组达不到目标，不给区间"
+        lower = float(np.percentile(values, lower_rank))
+        if unreachable / total > 0.025:
+            return (lower, None), f"上端不存在：{unreachable}/{total} 组达不到目标"
+        upper = float(np.percentile(values, min(97.5 * total / finite, 100.0)))
+        return (lower, upper), f"{unreachable}/{total} 组达不到目标，按 +∞ 计入上端"
     lower, upper = np.percentile(np.asarray(values, dtype=float), [2.5, 97.5])
-    return float(lower), float(upper)
+    return (float(lower), float(upper)), ""
 
 
 def _bootstrap(
@@ -504,12 +543,13 @@ def _bootstrap(
     mission: float,
     target_reliability: float | None,
     target_intensity: float | None,
-) -> tuple[dict[str, tuple[float, float] | None], int, dict[str, int], float]:
-    """Parametric bootstrap; returns intervals, failed groups, missing counts and seconds."""
+) -> tuple[dict[str, list[float]], int, dict[str, int], dict[str, int], float]:
+    """Parametric bootstrap; returns samples, failures, missing, unreachable and seconds."""
     started = time.perf_counter()
     rng = np.random.default_rng(seed)
     samples: dict[str, list[float]] = {key: [] for key in keys}
     missing = {key: 0 for key in keys}
+    unreachable = {key: 0 for key in keys}
     failed = 0
     for _ in range(b):
         regenerated = _simulate(kind, fit, data, rng)
@@ -533,11 +573,15 @@ def _bootstrap(
         for key in keys:
             value = evaluator.value(key, values)
             if value is None:
-                missing[key] += 1
+                if key.startswith("time_to_target"):
+                    # τ = ∞: a right-tail event, not a missing observation.
+                    unreachable[key] += 1
+                else:
+                    missing[key] += 1
             else:
                 samples[key].append(value)
     elapsed = time.perf_counter() - started
-    return {key: _quantile(values) for key, values in samples.items()}, failed, missing, elapsed
+    return samples, failed, missing, unreachable, elapsed
 
 
 def _unit(key: str, unit: str) -> str:
@@ -621,7 +665,7 @@ def conclusion_card(
     )
     parameters = evaluator.values()
     keys = evaluator.keys()
-    intervals, failed, missing, elapsed = _bootstrap(
+    samples, failed, missing, unreachable, elapsed = _bootstrap(
         key,
         result,
         data,
@@ -637,7 +681,9 @@ def conclusion_card(
     for item in keys:
         value = evaluator.value(item, parameters)
         delta, delta_note = _delta_interval(evaluator, item, parameters, result.covariance)
-        boot = intervals.get(item)
+        boot, boot_note = _bootstrap_interval(
+            samples[item], bootstrap - failed, unreachable[item], item
+        )
         notes = []
         if value is None:
             # An inapplicable quantity has no point estimate, so its intervals are
@@ -646,10 +692,9 @@ def conclusion_card(
         else:
             if delta_note:
                 notes.append(delta_note)
-            if boot is None:
-                usable = bootstrap - failed - missing[item]
-                notes.append(f"bootstrap 有效样本仅 {usable} 组，不给区间")
-            elif missing[item]:
+            if boot_note:
+                notes.append(boot_note)
+            if missing[item]:
                 notes.append(f"bootstrap 有 {missing[item]} 组未得到该量")
         quantities.append(
             Quantity(
