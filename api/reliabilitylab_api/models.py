@@ -5,6 +5,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -74,6 +75,10 @@ class Experiment(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime] = mapped_column(DateTime)
     status: Mapped[str] = mapped_column(String(40))
+    prequential_available: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    """Whether the rolling run recorded ``u`` / ``logpdf`` (added in migration 0003)."""
     runs: Mapped[list["ModelRun"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -120,6 +125,10 @@ class Prediction(Base):
     refitted: Mapped[bool | None]
     fit_status: Mapped[str | None] = mapped_column(String(40))
     fit_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    u: Mapped[float | None] = mapped_column(Real, nullable=True)
+    """Prequential transform F(x) at the observed interval."""
+    logpdf: Mapped[float | None] = mapped_column(Real, nullable=True)
+    """Predictive log density at the observed interval, used by PLR."""
 
 
 class Metric(Base):

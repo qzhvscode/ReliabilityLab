@@ -230,6 +230,7 @@ def save_experiment(session: Session, result: ExperimentResult) -> int:
         started_at=_utc_naive(result.started_at),
         finished_at=_utc_naive(result.finished_at),
         status=_experiment_status(result),
+        prequential_available=result.prequential_recorded,
     )
     session.add(exp)
     for name, model in result.results.items():
@@ -288,6 +289,8 @@ def save_experiment(session: Session, result: ExperimentResult) -> int:
                     fit_status=p.fit_status.value
                     if isinstance(model, RollingResult)
                     else None,
+                    u=_number(getattr(p, "u", None)),
+                    logpdf=_number(getattr(p, "logpdf", None)),
                 )
             )
         _metric_rows(run, "all", model.metrics)
@@ -351,6 +354,8 @@ def load_experiment(session: Session, experiment_id: int) -> dict[str, Any]:
                     "refitted": p.refitted,
                     "fit_status": p.fit_status,
                     "fit": p.fit_json,
+                    "u": p.u,
+                    "logpdf": p.logpdf,
                 }
                 for p in sorted(run.predictions, key=lambda x: x.idx)
             ],
@@ -367,6 +372,7 @@ def load_experiment(session: Session, experiment_id: int) -> dict[str, Any]:
         "finished_at": exp.finished_at.replace(tzinfo=UTC),
         "status": exp.status,
         "common": exp.common_json,
+        "prequential_available": exp.prequential_available,
         "runs": runs,
     }
 
