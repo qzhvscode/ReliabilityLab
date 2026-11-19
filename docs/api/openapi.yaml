@@ -1,8 +1,9 @@
 openapi: 3.1.0
 info:
   title: ReliabilityLab API
-  description: 软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、模型注册表、实验运行与持久化结果。NaN 和 inf 一律序列化为 null，并保留 status。
-  version: 0.2.0
+  description: 软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、模型注册表、实验运行与持久化结果，以及 Web 对比页、诊断页、结论卡页所需的对比、预测质量、剖面似然与结论卡。NaN
+    和 inf 一律序列化为 null，并保留 status。
+  version: 0.3.0
 paths:
   /health:
     get:
@@ -170,6 +171,141 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/profile:
+    get:
+      tags:
+      - datasets
+      summary: 剖面似然与 GO 曲面
+      description: Profile likelihood for GO (a and b) or JM (N₀), with the Wald comparison and, for GO,
+        the two-dimensional log-likelihood surface around the MLE. A limit that does not exist is null
+        with a note; the search bound is never returned as an estimate.
+      operationId: dataset_profile_datasets__name__profile_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+          description: go 给出 a、b 两个剖面与曲面；jm 只给 N₀ 剖面
+          enum:
+          - go
+          - jm
+          title: Model
+        description: go 给出 a、b 两个剖面与曲面；jm 只给 N₀ 剖面
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '422':
+          description: 未知数据集、模型不是 go/jm，或数据不是事件数据（code = unknown_dataset / unsupported_model / not_applicable）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/conclusion:
+    get:
+      tags:
+      - datasets
+      summary: 可靠性结论卡（H4）
+      description: 'Build the H4 card on all observations up to the end of the data: remaining failures,
+        current intensity, mission reliability and the wait for a target reliability or intensity, each
+        with a delta-method and a bootstrap interval.
+
+
+        The card is a release decision and is not used in any evaluation ranking. The delta interval is
+        omitted (null with a note) when the quantity is not identifiable; unreachable targets return value
+        = null with the reason.'
+      operationId: dataset_conclusion_datasets__name__conclusion_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+          description: 只支持 JM、GO、MO、ISS（能力表）
+          enum:
+          - jm
+          - go
+          - mo
+          - iss
+          title: Model
+        description: 只支持 JM、GO、MO、ISS（能力表）
+      - name: mission
+        in: query
+        required: true
+        schema:
+          type: number
+          description: 任务时长 Δ，与数据同单位，必须为正
+          title: Mission
+        description: 任务时长 Δ，与数据同单位，必须为正
+      - name: target_reliability
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 目标可靠度 R*，须在 (0, 1) 内；默认 0.9
+          default: 0.9
+          title: Target Reliability
+        description: 目标可靠度 R*，须在 (0, 1) 内；默认 0.9
+      - name: target_intensity
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: 目标失效强度 λ*，必须为正；不给则不计算对应测试时间
+          title: Target Intensity
+        description: 目标失效强度 λ*，必须为正；不给则不计算对应测试时间
+      - name: bootstrap
+        in: query
+        required: false
+        schema:
+          type: integer
+          description: bootstrap 次数，1–1000；超过 1000 返回 422（code = invalid_parameter）
+          default: 200
+          title: Bootstrap
+        description: bootstrap 次数，1–1000；超过 1000 返回 422（code = invalid_parameter）
+      - name: seed
+        in: query
+        required: false
+        schema:
+          type: integer
+          description: bootstrap 随机种子，记录在响应中
+          default: 0
+          title: Seed
+        description: bootstrap 随机种子，记录在响应中
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conclusion'
+        '422':
+          description: 未知数据集、模型不在能力表内、分组数据、参数越界或拟合状态不是 OK（code = unknown_dataset / unsupported_model /
+            not_applicable / invalid_parameter / fit_not_ok）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /models:
     get:
       tags:
@@ -316,6 +452,97 @@ paths:
           description: 未知实验
         '422':
           description: 未知模型
+  /experiments/{experiment_id}/comparison:
+    get:
+      tags:
+      - experiments
+      summary: 对比页数据
+      description: 'Ranking and metrics under three scopes (all / common / comparable), the cumulative
+        absolute error curve on the shared points, models excluded for low coverage and the residual tests.
+        Every number is computed here; the front end only renders it.
+
+
+        ``cumulative_abs_error`` is aligned one-to-one with ``indices``; holdout experiments have no rolling
+        curve, so the list is empty.'
+      operationId: experiment_comparison_experiments__experiment_id__comparison_get
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comparison'
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /experiments/{experiment_id}/prequential:
+    get:
+      tags:
+      - experiments
+      summary: 预测质量诊断（H3）
+      description: u-plot, y-plot and the sequential likelihood ratio for a rolling experiment. Holdout
+        experiments have no prequential predictions and return 422 ``not_rolling``; experiments created
+        before the ``u`` / ``logpdf`` columns existed return 409 ``prequential_unavailable``. Both tell
+        the user to rerun the experiment.
+      operationId: experiment_prequential_experiments__experiment_id__prequential_get
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      - name: reference
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 参考模型；省略时取该实验第一个有预测分布的模型，Plr.reference 回显实际值
+          title: Reference
+        description: 参考模型；省略时取该实验第一个有预测分布的模型，Plr.reference 回显实际值
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Prequential'
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 迁移前的实验没有 u / logpdf 数据，需重新运行（code = prequential_unavailable）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: holdout 实验没有诊断数据，或 reference 不在模型列表中（code = not_rolling / invalid_parameter）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     AicRow:
@@ -379,6 +606,307 @@ components:
       - data_kind
       - unit
       title: Body_upload_dataset_datasets_post
+    BootstrapInfo:
+      properties:
+        b:
+          type: integer
+          title: B
+        failed:
+          type: integer
+          title: Failed
+        seed:
+          type: integer
+          title: Seed
+        reliable:
+          type: boolean
+          title: Reliable
+          description: 失败组占比 ≤ 20% 时为 true；false 表示区间不可靠
+        elapsed_s:
+          type: number
+          title: Elapsed S
+      type: object
+      required:
+      - b
+      - failed
+      - seed
+      - reliable
+      - elapsed_s
+      title: BootstrapInfo
+      description: Parametric bootstrap settings and failures; failures are counted.
+    Comparison:
+      properties:
+        experiment_id:
+          type: integer
+          title: Experiment Id
+        mode:
+          type: string
+          title: Mode
+        scopes:
+          $ref: '#/components/schemas/ComparisonScopes'
+        excluded:
+          items:
+            $ref: '#/components/schemas/ExcludedModel'
+          type: array
+          title: Excluded
+        residual_tests:
+          items:
+            $ref: '#/components/schemas/ResidualTestOut'
+          type: array
+          title: Residual Tests
+      type: object
+      required:
+      - experiment_id
+      - mode
+      - scopes
+      - excluded
+      - residual_tests
+      title: Comparison
+      description: Ranking, errors, coverage and residual tests for the comparison page.
+    ComparisonMetrics:
+      properties:
+        mae:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mae
+        ae:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ae
+        mspe:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mspe
+        rmse:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Rmse
+        r2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: R2
+      type: object
+      required:
+      - mae
+      - ae
+      - mspe
+      - rmse
+      - r2
+      title: ComparisonMetrics
+      description: One model's metrics under one scope; null is undefined, never zero.
+    ComparisonScope:
+      properties:
+        indices:
+          items:
+            type: integer
+          type: array
+          title: Indices
+          description: 该口径的共同评分点；all 口径没有共同横轴，固定为空数组
+        models:
+          items:
+            $ref: '#/components/schemas/ComparisonScore'
+          type: array
+          title: Models
+        cumulative_abs_error:
+          items:
+            $ref: '#/components/schemas/CumulativeAbsError'
+          type: array
+          title: Cumulative Abs Error
+          description: 与 indices 一一对应；all 口径与 holdout 实验固定为空数组
+      type: object
+      required:
+      - indices
+      - models
+      - cumulative_abs_error
+      title: ComparisonScope
+      description: 'One scoring scope with its points, rankings and aligned error curves.
+
+
+        ``common`` keeps every model and uses their shared points; ``comparable``
+
+        first drops models below 50% coverage, then uses the shared points of the
+
+        rest. ``all`` ranks each model on its own valid points and therefore has no
+
+        shared axis: ``indices`` and ``cumulative_abs_error`` are both empty.'
+    ComparisonScopes:
+      properties:
+        all:
+          $ref: '#/components/schemas/ComparisonScope'
+        common:
+          $ref: '#/components/schemas/ComparisonScope'
+        comparable:
+          $ref: '#/components/schemas/ComparisonScope'
+      type: object
+      required:
+      - all
+      - common
+      - comparable
+      title: ComparisonScopes
+      description: 'The three scopes.
+
+
+        ``all`` uses each model''s own valid points and has no shared axis; ``common``
+
+        keeps every model on their shared points; ``comparable`` drops models below
+
+        50% coverage and then uses the shared points of the rest.'
+    ComparisonScore:
+      properties:
+        model:
+          type: string
+          title: Model
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        n_used:
+          type: integer
+          title: N Used
+        metrics:
+          $ref: '#/components/schemas/ComparisonMetrics'
+      type: object
+      required:
+      - model
+      - rank
+      - n_used
+      - metrics
+      title: ComparisonScore
+      description: One model's rank and metrics inside a scope; rank is null when not ranked.
+    Conclusion:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        model:
+          type: string
+          title: Model
+        status:
+          type: string
+          title: Status
+        n:
+          type: integer
+          title: N
+        end_time:
+          type: number
+          title: End Time
+        censored:
+          type: boolean
+          title: Censored
+        mission:
+          type: number
+          title: Mission
+        target_reliability:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Target Reliability
+        target_intensity:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Target Intensity
+        quantities:
+          items:
+            $ref: '#/components/schemas/ConclusionQuantity'
+          type: array
+          title: Quantities
+        bootstrap:
+          $ref: '#/components/schemas/BootstrapInfo'
+        assumptions:
+          items:
+            type: string
+          type: array
+          title: Assumptions
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+      type: object
+      required:
+      - dataset
+      - model
+      - status
+      - n
+      - end_time
+      - censored
+      - mission
+      - target_reliability
+      - target_intensity
+      - quantities
+      - bootstrap
+      - assumptions
+      - warnings
+      title: Conclusion
+      description: 'H4 card computed on all observations up to ``end_time``; not part of any ranking.
+
+
+        A quantity that does not exist or a target that is unreachable has value = null
+
+        and the reason in note; an interval that does not exist is null for the same reason.'
+    ConclusionQuantity:
+      properties:
+        key:
+          type: string
+          title: Key
+        label:
+          type: string
+          title: Label
+        unit:
+          type: string
+          title: Unit
+        value:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Value
+        delta:
+          anyOf:
+          - $ref: '#/components/schemas/QuantityInterval'
+          - type: 'null'
+        bootstrap:
+          anyOf:
+          - $ref: '#/components/schemas/QuantityInterval'
+          - type: 'null'
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - key
+      - label
+      - unit
+      - value
+      - delta
+      - bootstrap
+      - note
+      title: ConclusionQuantity
+      description: One conclusion quantity with a delta-method and a bootstrap 95% interval.
+    CumulativeAbsError:
+      properties:
+        model:
+          type: string
+          title: Model
+        values:
+          items:
+            anyOf:
+            - type: number
+            - type: 'null'
+          type: array
+          title: Values
+          description: 与 indices 一一对应；all 口径与 holdout 实验为空数组，缺失点写 null
+      type: object
+      required:
+      - model
+      - values
+      title: CumulativeAbsError
+      description: Cumulative absolute error; values align with the scope's indices.
     Curve:
       properties:
         t:
@@ -555,6 +1083,13 @@ components:
           - unsupported_data_kind
           - unknown_dataset
           - storage_error
+          - unknown_experiment
+          - unsupported_model
+          - not_applicable
+          - invalid_parameter
+          - not_rolling
+          - prequential_unavailable
+          - fit_not_ok
           title: Code
           description: 机器可判别的错误码；前端分支用它，展示用 message。
         message:
@@ -589,7 +1124,7 @@ components:
       required:
       - error
       title: ErrorResponse
-      description: Fixed failure envelope for uploads and the three new dataset endpoints.
+      description: Fixed failure envelope for uploads, dataset and page endpoints.
     EventObservation:
       properties:
         index:
@@ -608,6 +1143,26 @@ components:
       - interval
       title: EventObservation
       description: 'One failure event: index, cumulative time and the interval it closes.'
+    ExcludedModel:
+      properties:
+        model:
+          type: string
+          title: Model
+        coverage:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Coverage
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - model
+      - coverage
+      - reason
+      title: ExcludedModel
+      description: A model left out of the comparable scope, with its coverage and the reason.
     ExperimentCreated:
       properties:
         id:
@@ -1041,6 +1596,64 @@ components:
         ``end_time`` is only present for right-censored data. Values are returned as
 
         stored, without smoothing or padding.'
+    Plr:
+      properties:
+        reference:
+          type: string
+          title: Reference
+          description: 实际使用的参考模型；请求省略 reference 时回显第一个有预测分布的模型
+        curves:
+          items:
+            $ref: '#/components/schemas/PlrCurve'
+          type: array
+          title: Curves
+      type: object
+      required:
+      - reference
+      - curves
+      title: Plr
+      description: Sequential likelihood ratio of every other model against the reference.
+    PlrCurve:
+      properties:
+        model:
+          type: string
+          title: Model
+        steps:
+          items:
+            type: integer
+          type: array
+          title: Steps
+        values:
+          items:
+            type: number
+          type: array
+          title: Values
+          description: 只累加两个模型都有有限对数密度的共同步，因此保证为有限值；缺失步不进入曲线
+      type: object
+      required:
+      - model
+      - steps
+      - values
+      title: PlrCurve
+      description: One PLR path; positive values favour the model over the reference.
+    PlrFinal:
+      properties:
+        first:
+          type: string
+          title: First
+        second:
+          type: string
+          title: Second
+        final:
+          type: number
+          title: Final
+      type: object
+      required:
+      - first
+      - second
+      - final
+      title: PlrFinal
+      description: Final PLR of ``first`` against ``second`` for the pairwise matrix.
     PredictionOut:
       properties:
         model:
@@ -1101,6 +1714,206 @@ components:
       - fit_status
       title: PredictionOut
       description: One persisted point forecast; status explains any missing value.
+    Prequential:
+      properties:
+        experiment_id:
+          type: integer
+          title: Experiment Id
+        common_steps:
+          type: integer
+          title: Common Steps
+        models:
+          items:
+            $ref: '#/components/schemas/PrequentialModel'
+          type: array
+          title: Models
+        plr:
+          $ref: '#/components/schemas/Plr'
+        plr_matrix:
+          items:
+            $ref: '#/components/schemas/PlrFinal'
+          type: array
+          title: Plr Matrix
+      type: object
+      required:
+      - experiment_id
+      - common_steps
+      - models
+      - plr
+      - plr_matrix
+      title: Prequential
+      description: u-plot, y-plot and PLR for a rolling experiment.
+    PrequentialModel:
+      properties:
+        model:
+          type: string
+          title: Model
+        n:
+          type: integer
+          title: N
+        log_likelihood:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Log Likelihood
+        log_lik_steps:
+          type: integer
+          title: Log Lik Steps
+        u_plot:
+          anyOf:
+          - $ref: '#/components/schemas/UPlot'
+          - type: 'null'
+        y_plot:
+          anyOf:
+          - $ref: '#/components/schemas/YPlot'
+          - type: 'null'
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - model
+      - n
+      - log_likelihood
+      - log_lik_steps
+      - u_plot
+      - y_plot
+      - note
+      title: PrequentialModel
+      description: One model's prequential diagnostics.
+    Profile:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        model:
+          type: string
+          title: Model
+        n:
+          type: integer
+          title: N
+        parameters:
+          items:
+            $ref: '#/components/schemas/ProfileParameter'
+          type: array
+          title: Parameters
+        surface:
+          anyOf:
+          - $ref: '#/components/schemas/Surface'
+          - type: 'null'
+        surface_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Surface Note
+      type: object
+      required:
+      - dataset
+      - model
+      - n
+      - parameters
+      - surface
+      - surface_note
+      title: Profile
+      description: Profile likelihood for go (a, b) or jm (N₀), with the GO surface.
+    ProfileCurve:
+      properties:
+        values:
+          items:
+            type: number
+          type: array
+          title: Values
+        loglik:
+          items:
+            anyOf:
+            - type: number
+            - type: 'null'
+          type: array
+          title: Loglik
+          description: 不可行点（如 JM 剖面的 −∞）序列化为 null，不截断成一个大数
+      type: object
+      required:
+      - values
+      - loglik
+      title: ProfileCurve
+      description: Profile curve points; the log likelihood is the profile value.
+    ProfileInterval:
+      properties:
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - lower
+      - upper
+      - note
+      title: ProfileInterval
+      description: Profile interval; a limit that does not exist is null and explained by note.
+    ProfileParameter:
+      properties:
+        parameter:
+          type: string
+          title: Parameter
+        mle:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mle
+        threshold:
+          type: number
+          title: Threshold
+        interval:
+          $ref: '#/components/schemas/ProfileInterval'
+        wald:
+          $ref: '#/components/schemas/WaldInterval'
+        curve:
+          $ref: '#/components/schemas/ProfileCurve'
+        notes:
+          items:
+            type: string
+          type: array
+          title: Notes
+      type: object
+      required:
+      - parameter
+      - mle
+      - threshold
+      - interval
+      - wald
+      - curve
+      - notes
+      title: ProfileParameter
+      description: One parameter's profile; mle is null when the supremum sits on the boundary.
+    QuantityInterval:
+      properties:
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+      type: object
+      required:
+      - lower
+      - upper
+      title: QuantityInterval
+      description: A 95% interval for one conclusion quantity; a missing limit is null.
     Recommendation:
       properties:
         dataset:
@@ -1234,6 +2047,60 @@ components:
       - reasons
       title: RejectedModel
       description: A model the evidence rules out, with the reason.
+    ResidualTestOut:
+      properties:
+        model:
+          type: string
+          title: Model
+        n:
+          type: integer
+          title: N
+        mean:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean
+        std:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Std
+        skewness:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Skewness
+        ljung_box_p:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Ljung Box P
+        ljung_box_lag:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Ljung Box Lag
+        runs_z:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Runs Z
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - model
+      - n
+      - mean
+      - std
+      - skewness
+      - ljung_box_p
+      - ljung_box_lag
+      - runs_z
+      - note
+      title: ResidualTestOut
+      description: Residual summary and white-noise tests; tests are null for short series.
     RollingSpecIn:
       properties:
         start:
@@ -1354,6 +2221,48 @@ components:
       - curve_note
       title: RunDetail
       description: Persisted fit outcome and metrics for one model.
+    Surface:
+      properties:
+        a_values:
+          items:
+            type: number
+          type: array
+          title: A Values
+        b_values:
+          items:
+            type: number
+          type: array
+          title: B Values
+        delta:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Delta
+        ridge:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Ridge
+        mle:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Mle
+      type: object
+      required:
+      - a_values
+      - b_values
+      - delta
+      - ridge
+      - mle
+      title: Surface
+      description: GO log-likelihood surface around the MLE.
     TrendInfo:
       properties:
         category:
@@ -1395,6 +2304,36 @@ components:
       - threshold
       title: TrendInfo
       description: Heuristic trend verdict and the evidence behind it.
+    UPlot:
+      properties:
+        n:
+          type: integer
+          title: N
+        d:
+          type: number
+          title: D
+        p_value:
+          type: number
+          title: P Value
+        direction:
+          type: string
+          title: Direction
+        points:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Points
+      type: object
+      required:
+      - n
+      - d
+      - p_value
+      - direction
+      - points
+      title: UPlot
+      description: PIT u-plot with the KS distance behind d and its direction.
     ValidationError:
       properties:
         loc:
@@ -1421,3 +2360,47 @@ components:
       - msg
       - type
       title: ValidationError
+    WaldInterval:
+      properties:
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+      type: object
+      required:
+      - lower
+      - upper
+      title: WaldInterval
+      description: Symmetric Wald interval θ̂ ± 1.96·se, shown next to the profile interval.
+    YPlot:
+      properties:
+        n:
+          type: integer
+          title: N
+        d:
+          type: number
+          title: D
+        p_value:
+          type: number
+          title: P Value
+        points:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Points
+      type: object
+      required:
+      - n
+      - d
+      - p_value
+      - points
+      title: YPlot
+      description: y-plot of u against its cumulative mean; points are [i/m, y].
