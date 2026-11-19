@@ -524,11 +524,12 @@ paths:
         in: query
         required: false
         schema:
-          type: string
-          description: PLR 的参考模型，须在该实验的模型列表中
-          default: GO
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 参考模型；省略时取该实验第一个有预测分布的模型，Plr.reference 回显实际值
           title: Reference
-        description: PLR 的参考模型，须在该实验的模型列表中
+        description: 参考模型；省略时取该实验第一个有预测分布的模型，Plr.reference 回显实际值
       responses:
         '200':
           description: Successful Response
@@ -716,6 +717,7 @@ components:
             type: integer
           type: array
           title: Indices
+          description: 该口径的共同评分点；all 口径没有共同横轴，固定为空数组
         models:
           items:
             $ref: '#/components/schemas/ComparisonScore'
@@ -726,13 +728,23 @@ components:
             $ref: '#/components/schemas/CumulativeAbsError'
           type: array
           title: Cumulative Abs Error
+          description: 与 indices 一一对应；all 口径与 holdout 实验固定为空数组
       type: object
       required:
       - indices
       - models
       - cumulative_abs_error
       title: ComparisonScope
-      description: One scoring scope (all / common / comparable) with its shared points and rankings.
+      description: 'One scoring scope with its points, rankings and aligned error curves.
+
+
+        ``common`` keeps every model and uses their shared points; ``comparable``
+
+        first drops models below 50% coverage, then uses the shared points of the
+
+        rest. ``all`` ranks each model on its own valid points and therefore has
+
+        no shared axis: ``indices`` and ``cumulative_abs_error`` are both empty.'
     ComparisonScopes:
       properties:
         all:
@@ -747,7 +759,11 @@ components:
       - common
       - comparable
       title: ComparisonScopes
-      description: The three scopes. ``common`` keeps every model; ``comparable`` drops models below 50% coverage.
+      description: 'The three scopes. ``all`` uses each model''s own valid points and has no shared axis;
+
+        ``common`` keeps every model on their shared points; ``comparable`` drops models
+
+        below 50% coverage and then uses the shared points of the rest.'
     ComparisonScore:
       properties:
         model:
@@ -1593,6 +1609,7 @@ components:
         reference:
           type: string
           title: Reference
+          description: 实际使用的参考模型；请求省略 reference 时回显第一个有预测分布的模型
         curves:
           items:
             $ref: '#/components/schemas/PlrCurve'
@@ -1619,6 +1636,7 @@ components:
             type: number
           type: array
           title: Values
+          description: 只累加两个模型都有有限对数密度的共同步，因此保证为有限值；缺失步不进入曲线
       type: object
       required:
       - model
@@ -1757,9 +1775,12 @@ components:
           title: Values
         loglik:
           items:
-            type: number
+            anyOf:
+            - type: number
+            - type: 'null'
           type: array
           title: Loglik
+          description: 不可行点（如 JM 剖面的 −∞）序列化为 null，不截断成一个大数
       type: object
       required:
       - values
