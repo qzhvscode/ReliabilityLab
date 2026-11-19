@@ -48,7 +48,13 @@ from reliabilitylab.decision.conclusion import (
 )
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
-from reliabilitylab.validation.profile import go_profile, jm_profile
+from reliabilitylab.validation.profile import (
+    Profile as CoreProfile,
+)
+from reliabilitylab.validation.profile import (
+    go_profile,
+    jm_profile,
+)
 from reliabilitylab.validation.recommend import recommend
 from reliabilitylab.validation.residuals import residual_summary
 from reliabilitylab.validation.rolling import RollingSpec
@@ -583,6 +589,17 @@ def _evaluate_prequential(
     )
 
 
+def _profile_notes(profile: CoreProfile) -> list[str]:
+    """Core notes plus the ℓ_max caveat when the supremum has no point estimate."""
+    notes = list(profile.notes)
+    if profile.mle is None and math.isfinite(profile.loglik_max):
+        notes.append(
+            "mle 为 null：loglik_max 是边界或搜索上界上的似然上确界，"
+            "阈值线 ℓ_max − threshold 仍可用"
+        )
+    return notes
+
+
 def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Profile:
     """Profile likelihood for GO or JM on the full data."""
     if not isinstance(data, EventData):
@@ -626,6 +643,7 @@ def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Pr
         ProfileParameter(
             parameter=item.parameter,
             mle=_finite(item.mle),
+            loglik_max=_finite(item.loglik_max),
             threshold=item.threshold,
             interval=ProfileInterval(
                 lower=_finite(item.interval.lower),
@@ -639,7 +657,7 @@ def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Pr
                 values=[float(value) for value in item.curve.values],
                 loglik=[_finite(value) for value in item.curve.loglik],
             ),
-            notes=list(item.notes),
+            notes=_profile_notes(item),
         )
         for item in profiles
     ]
@@ -906,7 +924,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     """Build the application; tests inject an in-memory engine."""
     application = FastAPI(
         title="ReliabilityLab API",
-        version="0.3.0",
+        version="0.3.1",
         description=(
             "软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、"
             "模型注册表、实验运行与持久化结果，以及 Web 对比页、诊断页、结论卡页所需的"

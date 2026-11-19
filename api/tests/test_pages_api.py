@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from reliabilitylab.data.registry import load_dataset
 from reliabilitylab.decision.conclusion import conclusion_card
 from reliabilitylab.experiment import ExperimentSpec, run_experiment
+from reliabilitylab.models.go import GO
+from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.prequential import prequential_table
 from reliabilitylab.validation.profile import go_profile, jm_profile
 from reliabilitylab.validation.rolling import RollingSpec, compare_rolling
@@ -173,6 +175,7 @@ def test_profile_matches_the_core_and_reports_the_hpp_boundary(
     assert [item["parameter"] for item in body["parameters"]] == ["a", "b"]
     for item, core in zip(body["parameters"], (a_profile, b_profile), strict=True):
         assert item["mle"] == pytest.approx(core.mle, rel=1e-10)
+        assert item["loglik_max"] == pytest.approx(core.loglik_max, rel=1e-12)
         assert item["threshold"] == pytest.approx(core.threshold)
         interval = item["interval"]
         assert interval["lower"] == pytest.approx(core.interval.lower, rel=1e-10)
@@ -207,6 +210,57 @@ def test_profile_matches_the_core_and_reports_the_hpp_boundary(
     assert payload["parameters"][0]["mle"] is None
     assert payload["surface"] is None
     assert payload["surface_note"]
+
+
+def test_profile_loglik_max_matches_the_go_lnl_and_marks_the_threshold(
+    client_with_data: TestClient,
+):
+    """#77: loglik_max is GO's lnL, so ℓ_max − threshold is the threshold line."""
+    data = load_dataset("ntds")
+    response = client_with_data.get("/datasets/ntds/profile", params={"model": "go"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    fit = GO().fit(data, default_fit_config())
+    a_profile, b_profile, _ = go_profile(data)
+    for item, core in zip(body["parameters"], (a_profile, b_profile), strict=True):
+        assert item["loglik_max"] == pytest.approx(fit.log_lik, abs=1e-9)
+        target = item["loglik_max"] - item["threshold"]
+        for side, endpoint in (
+            ("lower", core.interval.lower_loglik),
+            ("upper", core.interval.upper_loglik),
+        ):
+            if item["interval"][side] is None:
+                assert endpoint is None
+                continue
+            # The core's endpoint value is the profile at the root, so a line
+            # drawn at loglik_max − threshold passes through it.
+            assert endpoint == pytest.approx(target, abs=1e-6)
+
+
+def test_profile_boundary_keeps_loglik_max_and_explains_it(
+    client_with_data: TestClient,
+):
+    """#77: a boundary supremum has no mle but still reports loglik_max and a note."""
+    uploaded = client_with_data.post(
+        "/datasets",
+        files={
+            "file": (
+                "hpp.csv",
+                ("\n".join(str(10.0) for _ in range(60)) + "\n").encode(),
+                "text/csv",
+            )
+        },
+        data={"name": "hpp_boundary", "data_kind": "interfailure_times", "unit": "h"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    response = client_with_data.get(
+        "/datasets/hpp_boundary/profile", params={"model": "go"}
+    )
+    assert response.status_code == 200, response.text
+    for item in response.json()["parameters"]:
+        assert item["mle"] is None
+        assert item["loglik_max"] is not None
+        assert any("loglik_max" in note for note in item["notes"])
 
     bad = client_with_data.get("/datasets/ntds/profile", params={"model": "bp"})
     assert bad.status_code == 422
