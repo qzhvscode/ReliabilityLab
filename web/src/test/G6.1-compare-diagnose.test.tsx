@@ -13,6 +13,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from './test-utils';
 import { App } from '../App';
+import { buildSurfaceChartOption } from '../utils/surfaceChart';
+import { mockSys1ProfileGo } from '../mocks/w6MockData';
 
 describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
   it('D1: 对比页：切换口径后表格与图同步；rank 为 null 的模型排在末尾并有原因；累计误差中的 null 断线', async () => {
@@ -138,5 +140,28 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
       expect(screen.getByTestId('surface-note-card')).toBeInTheDocument();
       expect(screen.getByText(/纯齐次泊松过程（HPP）数据：故障强度恒定/)).toBeInTheDocument();
     });
+  });
+
+  it('D4-surface: 似然曲面过滤超出绘图范围的山脊点，并按 -0.5、-1.92、-3.00 分段着色', () => {
+    const opt = buildSurfaceChartOption(mockSys1ProfileGo.surface!);
+    const vm = opt.visualMap as { type: string; pieces: Array<{ gte?: number; lt?: number }> };
+    expect(vm.type).toBe('piecewise');
+    expect(vm.pieces).toHaveLength(4);
+    expect(vm.pieces[0].gte).toBe(-0.5);
+    expect(vm.pieces[1]).toMatchObject({ gte: -1.92, lt: -0.5 });
+    expect(vm.pieces[2]).toMatchObject({ gte: -3.0, lt: -1.92 });
+    expect(vm.pieces[3].lt).toBe(-3.0);
+
+    const series = opt.series as Array<{ name: string; data: unknown[] }>;
+    const ridgeSeries = series.find((s) => s.name === '似然山脊线')!;
+    // mockSys1ProfileGo.surface.ridge 有 5 个点，其中 [0.0001, 210] 超出 a_values 上限 160 必须被剔除
+    expect(ridgeSeries.data).toHaveLength(4);
+
+    // 验证 heatmap 按 delta[bIdx][aIdx] 对应 X=aIdx, Y=bIdx
+    const heatmapSeries = series.find((s) => s.name === 'Δln L 曲面')!;
+    const cell_b0_a4 = (heatmapSeries.data as Array<[number, number, number]>).find(
+      ([aIdx, bIdx]) => aIdx === 4 && bIdx === 0
+    );
+    expect(cell_b0_a4?.[2]).toBe(-1.7);
   });
 });

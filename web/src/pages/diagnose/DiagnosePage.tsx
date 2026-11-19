@@ -23,6 +23,7 @@ import type {
 } from '../../types/api';
 import { EChart } from '../../components/common/EChart';
 import { formatScientific } from '../../utils/format';
+import { buildSurfaceChartOption } from '../../utils/surfaceChart';
 
 export const DiagnosePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -200,124 +201,10 @@ export const DiagnosePage: React.FC = () => {
     };
   }, [prequential]);
 
-  // 3. GO 似然曲面等高线 / 热力图
+  // 3. GO 似然曲面分段热力图（按 -0.50、-1.92、-3.00 分段；山脊线仅画绘图范围内的点）
   const surfaceChartOption = useMemo<EChartsOption>(() => {
     if (!profile || !profile.surface) return {};
-    const { a_values, b_values, delta, ridge, mle } = profile.surface;
-
-    // 将 2D delta 矩阵拍平成 [b_idx, a_idx, val]
-    const heatmapData: Array<[number, number, number]> = [];
-    delta.forEach((row, aIdx) => {
-      row.forEach((val, bIdx) => {
-        heatmapData.push([bIdx, aIdx, val]);
-      });
-    });
-
-    const seriesList: Array<Record<string, unknown>> = [
-      {
-        name: 'Δln L 曲面',
-        type: 'heatmap',
-        data: heatmapData,
-        label: { show: false },
-        emphasis: {
-          itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0, 0, 0, 0.5)' },
-        },
-      },
-    ];
-
-    const findNearestIndex = (arr: number[], target: number) => {
-      if (arr.length === 0) return -1;
-      let bestIdx = 0;
-      let bestDist = Math.abs(arr[0] - target);
-      for (let i = 1; i < arr.length; i++) {
-        const d = Math.abs(arr[i] - target);
-        if (d < bestDist) {
-          bestDist = d;
-          bestIdx = i;
-        }
-      }
-      return bestIdx;
-    };
-
-    // 山脊线与 MLE 极值点
-    if (ridge && ridge.length > 0) {
-      seriesList.push({
-        name: '似然山脊线',
-        type: 'line',
-        data: ridge.map((pt) => [
-          findNearestIndex(b_values, pt[0]),
-          findNearestIndex(a_values, pt[1]),
-        ]),
-        lineStyle: { color: '#8C2B1D', width: 2, type: 'dashed' },
-        symbol: 'none',
-        z: 3,
-      });
-    }
-
-    if (mle) {
-      const aIdx = findNearestIndex(a_values, mle[0]);
-      const bIdx = findNearestIndex(b_values, mle[1]);
-      if (aIdx !== -1 && bIdx !== -1) {
-        seriesList.push({
-          name: 'MLE 估计点',
-          type: 'scatter',
-          data: [[bIdx, aIdx]],
-          symbol: 'diamond',
-          symbolSize: 12,
-          itemStyle: { color: '#8C2B1D' },
-          z: 4,
-          label: {
-            show: true,
-            formatter: 'MLE',
-            position: 'top',
-            color: '#8C2B1D',
-            fontWeight: 'bold',
-          },
-        });
-      }
-    }
-
-    return {
-      tooltip: {
-        position: 'top',
-        formatter: (params: unknown) => {
-          const p = params as { data: [number, number, number] };
-          if (!p.data) return '';
-          const bVal = b_values[p.data[0]];
-          const aVal = a_values[p.data[1]];
-          const dVal = p.data[2];
-          return `a = ${formatScientific(aVal)}<br/>b = ${formatScientific(
-            bVal
-          )}<br/>Δln L = ${formatScientific(dVal)}`;
-        },
-      },
-      grid: { left: 65, right: 35, top: 30, bottom: 78 },
-      xAxis: {
-        type: 'category',
-        data: b_values.map((v) => formatScientific(v)),
-        name: '参数 b',
-        nameLocation: 'middle',
-        nameGap: 24,
-      },
-      yAxis: {
-        type: 'category',
-        data: a_values.map((v) => formatScientific(v)),
-        name: '参数 a',
-      },
-      visualMap: {
-        min: -6,
-        max: 0,
-        calculable: true,
-        orient: 'horizontal',
-        left: 'center',
-        bottom: 0,
-        inRange: {
-          color: ['#3A506B', '#5A6B28', '#D4C4A8', '#8C2B1D'],
-        },
-        textStyle: { fontSize: 11 },
-      },
-      series: seriesList,
-    };
+    return buildSurfaceChartOption(profile.surface);
   }, [profile]);
 
   // 4. 单参数剖面似然曲线
@@ -951,7 +838,7 @@ export const DiagnosePage: React.FC = () => {
                   </div>
                   <EChart options={surfaceChartOption} height={320} />
                   <div className="chart-note">
-                    热力值表示相对最大似然差 Δln L；虚线标出极大似然山脊路径，菱形点为 MLE 极值。
+                    颜色按 −0.50、−1.92、−3.00 三档似然比差值（Δln L）分段；白色虚线为绘图范围内的似然山脊 â(b)，白色菱形为 MLE 极值点。
                   </div>
                 </div>
               ) : (
