@@ -82,6 +82,13 @@ def test_prequential_rejects_holdout_and_old_experiments(
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "not_rolling"
 
+    comparison = client_with_data.get(f"/experiments/{holdout.json()['id']}/comparison")
+    assert comparison.status_code == 200
+    scopes = comparison.json()["scopes"]
+    assert scopes["all"]["indices"] == []
+    assert scopes["common"]["models"] == []
+    assert scopes["common"]["cumulative_abs_error"] == []
+
     created = _rolling(client_with_data)
     with Session(engine) as session, session.begin():
         session.execute(
