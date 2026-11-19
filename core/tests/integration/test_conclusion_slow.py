@@ -98,7 +98,10 @@ def test_real_data_cards_agree_with_the_profiles(dataset):
         for item in card.quantities:
             if item.value is None or item.bootstrap is None:
                 continue
-            assert item.bootstrap[0] <= item.bootstrap[1]
+            lower, upper = item.bootstrap
+            assert lower is not None
+            # An upper limit may be absent when unreachable groups fill the tail.
+            assert upper is None or lower <= upper
         remaining = next(entry for entry in card.quantities if entry.key == "remaining_failures")
         assert remaining.value is not None and remaining.value > 0
         print(

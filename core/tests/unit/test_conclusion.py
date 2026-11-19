@@ -10,6 +10,7 @@ from reliabilitylab.data.registry import load_dataset
 from reliabilitylab.decision.conclusion import (
     MAX_BOOTSTRAP,
     SUPPORTED,
+    _bootstrap_interval,
     conclusion_card,
     time_to_target,
 )
@@ -153,6 +154,59 @@ def test_delta_gradient_matches_the_analytic_one_for_intensity():
     half = 1.959963984540054 * math.sqrt(variance)
     assert intensity.delta[0] == pytest.approx(math.exp(centre - half), rel=1e-6)
     assert intensity.delta[1] == pytest.approx(math.exp(centre + half), rel=1e-6)
+
+
+def test_delta_step_is_relative_for_tiny_parameters():
+    """Review: sys1's b = 3.48e-5 made an absolute 1e-5 step 29% of the parameter.
+
+    The interval must match the analytic gradient to 1e-6 relative, which an
+    absolute step cannot achieve for λ(T) on sys1.
+    """
+    data = load_dataset("sys1")
+    mission = float(np.median(data.intervals))
+    fit = GO().fit(data, default_fit_config())
+    card = conclusion_card(data, "GO", mission=mission, bootstrap=5, fit=fit)
+    intensity = _quantity(card, "current_intensity")
+    a, b = fit.params["a"], fit.params["b"]
+    end = data.end_time
+    gradient = np.array([b * math.exp(-b * end), a * math.exp(-b * end) * (1 - b * end)])
+    gradient = gradient / intensity.value
+    variance = float(gradient @ np.asarray(fit.covariance) @ gradient)
+    half = 1.959963984540054 * math.sqrt(variance)
+    centre = math.log(intensity.value)
+    assert intensity.delta[0] == pytest.approx(math.exp(centre - half), rel=1e-6)
+    assert intensity.delta[1] == pytest.approx(math.exp(centre + half), rel=1e-6)
+
+
+def test_unreachable_bootstrap_groups_are_positive_infinity():
+    """Review: τ = None is +∞, not a missing value; >2.5% makes the upper limit None."""
+    finite = [1.0 + index for index in range(190)]
+    interval, note = _bootstrap_interval(finite, 200, 10, "time_to_target_reliability")
+    assert interval is not None and interval[0] > 0
+    assert interval[1] is None
+    assert "10/200" in note and "上端不存在" in note
+
+    interval, note = _bootstrap_interval(finite, 200, 4, "time_to_target_reliability")
+    assert interval is not None and interval[1] is not None
+    assert "4/200" in note
+
+
+def test_card_reports_the_unreachable_share(monkeypatch):
+    """A card wires the +∞ share into the quantity note and the null upper limit."""
+    import reliabilitylab.decision.conclusion as module
+
+    def fake_bootstrap(kind, fit, data, keys, **kwargs):
+        samples = {key: [10.0] * 190 for key in keys}
+        unreachable = {key: (10 if key.startswith("time_to_target") else 0) for key in keys}
+        return samples, 0, {key: 0 for key in keys}, unreachable, 0.0
+
+    monkeypatch.setattr(module, "_bootstrap", fake_bootstrap)
+    card = conclusion_card(_ntds_26(), "GO", mission=MISSION, bootstrap=200)
+    wait = _quantity(card, "time_to_target_reliability")
+    assert wait.bootstrap is not None
+    assert wait.bootstrap[0] == pytest.approx(10.0)
+    assert wait.bootstrap[1] is None
+    assert "10/200" in wait.note
 
 
 def test_unsupported_inputs_are_refused():
