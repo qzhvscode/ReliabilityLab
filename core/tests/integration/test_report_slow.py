@@ -20,7 +20,7 @@ def test_sys1_full_report_within_budget(tmp_path):
     page = (tmp_path / "report.html").read_text(encoding="utf-8")
     for heading in ("5 H1 滚动评测", "6 预测质量诊断（H3）", "8 泄漏审计"):
         assert heading in page
-    for heading in ("10 似然曲面与剖面区间",):
+    for heading in ("10 似然曲面与剖面区间", "11 可靠性结论卡（H4）"):
         assert heading in page
     for name in ("ENS-EQ", "ENS-MSE", "ENS-VAR", "ENS-PLR"):
         assert name in page

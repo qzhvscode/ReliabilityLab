@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -48,7 +48,15 @@ def residual_series(result: EvaluationResult) -> tuple[float, ...]:
 
 def residual_test(model: str, result: EvaluationResult) -> ResidualTest:
     """Describe residuals and apply Ljung–Box and runs tests when n ≥ 10."""
-    values = residual_series(result)
+    return residual_summary(model, residual_series(result))
+
+
+def residual_summary(model: str, values: Sequence[float]) -> ResidualTest:
+    """Describe a residual series and apply Ljung–Box and runs tests when n ≥ 10.
+
+    Accepts values that were rebuilt from persisted predictions, so the API and
+    the report apply exactly the same thresholds and notes.
+    """
     n = len(values)
     if n == 0:
         return ResidualTest(model, 0, None, None, None, None, None, None, "没有有效预测点")

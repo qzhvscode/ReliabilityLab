@@ -70,6 +70,8 @@ class ExperimentResult:
     models: dict
     tuning: dict[str, dict]
     curves: dict[str, dict[str, list[float]] | None] = field(default_factory=dict)
+    prequential_recorded: bool = False
+    """Whether the rolling run recorded ``u`` / ``logpdf`` for diagnostics."""
 
 
 def _commit() -> str | None:
@@ -275,6 +277,7 @@ def run_experiment(
         models=models,
         tuning=tuning,
         curves=curves,
+        prequential_recorded=bool(record_prequential),
     )
 
 

@@ -252,6 +252,13 @@ ErrorCode = Literal[
     "unsupported_data_kind",
     "unknown_dataset",
     "storage_error",
+    "unknown_experiment",
+    "unsupported_model",
+    "not_applicable",
+    "invalid_parameter",
+    "not_rolling",
+    "prequential_unavailable",
+    "fit_not_ok",
 ]
 
 
@@ -275,7 +282,7 @@ class ErrorDetail(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """Fixed failure envelope for uploads and the three new dataset endpoints."""
+    """Fixed failure envelope for uploads, dataset and page endpoints."""
 
     error: ErrorDetail
 
@@ -357,3 +364,282 @@ class Curve(BaseModel):
 
     t: list[float]
     m: list[float]
+
+
+class ComparisonMetrics(BaseModel):
+    """One model's metrics under one scope; null is undefined, never zero."""
+
+    mae: float | None
+    ae: float | None
+    mspe: float | None
+    rmse: float | None
+    r2: float | None
+
+
+class ComparisonScore(BaseModel):
+    """One model's rank and metrics inside a scope; rank is null when not ranked."""
+
+    model: str
+    rank: int | None
+    n_used: int
+    metrics: ComparisonMetrics
+
+
+class CumulativeAbsError(BaseModel):
+    """Cumulative absolute error; values align with the scope's indices."""
+
+    model: str
+    values: list[float | None] = Field(
+        ...,
+        description=(
+            "与 indices 一一对应；all 口径与 holdout 实验为空数组，缺失点写 null"
+        ),
+    )
+
+
+class ComparisonScope(BaseModel):
+    """One scoring scope with its points, rankings and aligned error curves.
+
+    ``common`` keeps every model and uses their shared points; ``comparable``
+    first drops models below 50% coverage, then uses the shared points of the
+    rest. ``all`` ranks each model on its own valid points and therefore has no
+    shared axis: ``indices`` and ``cumulative_abs_error`` are both empty.
+    """
+
+    indices: list[int] = Field(
+        ...,
+        description="该口径的共同评分点；all 口径没有共同横轴，固定为空数组",
+    )
+    models: list[ComparisonScore]
+    cumulative_abs_error: list[CumulativeAbsError] = Field(
+        ...,
+        description="与 indices 一一对应；all 口径与 holdout 实验固定为空数组",
+    )
+
+
+class ComparisonScopes(BaseModel):
+    """The three scopes.
+
+    ``all`` uses each model's own valid points and has no shared axis; ``common``
+    keeps every model on their shared points; ``comparable`` drops models below
+    50% coverage and then uses the shared points of the rest.
+    """
+
+    all: ComparisonScope
+    common: ComparisonScope
+    comparable: ComparisonScope
+
+
+class ExcludedModel(BaseModel):
+    """A model left out of the comparable scope, with its coverage and the reason."""
+
+    model: str
+    coverage: float | None
+    reason: str
+
+
+class ResidualTestOut(BaseModel):
+    """Residual summary and white-noise tests; tests are null for short series."""
+
+    model: str
+    n: int
+    mean: float | None
+    std: float | None
+    skewness: float | None
+    ljung_box_p: float | None
+    ljung_box_lag: int | None
+    runs_z: float | None
+    note: str
+
+
+class Comparison(BaseModel):
+    """Ranking, errors, coverage and residual tests for the comparison page."""
+
+    experiment_id: int
+    mode: str
+    scopes: ComparisonScopes
+    excluded: list[ExcludedModel]
+    residual_tests: list[ResidualTestOut]
+
+
+class UPlot(BaseModel):
+    """PIT u-plot with the KS distance behind d and its direction."""
+
+    n: int
+    d: float
+    p_value: float
+    direction: str
+    points: list[list[float]]
+
+
+class YPlot(BaseModel):
+    """y-plot of u against its cumulative mean; points are [i/m, y]."""
+
+    n: int
+    d: float
+    p_value: float
+    points: list[list[float]]
+
+
+class PrequentialModel(BaseModel):
+    """One model's prequential diagnostics."""
+
+    model: str
+    n: int
+    log_likelihood: float | None
+    log_lik_steps: int
+    u_plot: UPlot | None
+    y_plot: YPlot | None
+    note: str | None
+
+
+class PlrCurve(BaseModel):
+    """One PLR path; positive values favour the model over the reference."""
+
+    model: str
+    steps: list[int]
+    values: list[float] = Field(
+        ...,
+        description="只累加两个模型都有有限对数密度的共同步，因此保证为有限值；缺失步不进入曲线",
+    )
+
+
+class Plr(BaseModel):
+    """Sequential likelihood ratio of every other model against the reference."""
+
+    reference: str = Field(
+        ...,
+        description=(
+            "实际使用的参考模型；请求省略 reference 时回显第一个有预测分布的模型"
+        ),
+    )
+    curves: list[PlrCurve]
+
+
+class PlrFinal(BaseModel):
+    """Final PLR of ``first`` against ``second`` for the pairwise matrix."""
+
+    first: str
+    second: str
+    final: float
+
+
+class Prequential(BaseModel):
+    """u-plot, y-plot and PLR for a rolling experiment."""
+
+    experiment_id: int
+    common_steps: int
+    models: list[PrequentialModel]
+    plr: Plr
+    plr_matrix: list[PlrFinal]
+
+
+class ProfileCurve(BaseModel):
+    """Profile curve points; the log likelihood is the profile value."""
+
+    values: list[float]
+    loglik: list[float | None] = Field(
+        ...,
+        description="不可行点（如 JM 剖面的 −∞）序列化为 null，不截断成一个大数",
+    )
+
+
+class ProfileInterval(BaseModel):
+    """Profile interval; a limit that does not exist is null and explained by note."""
+
+    lower: float | None
+    upper: float | None
+    note: str
+
+
+class WaldInterval(BaseModel):
+    """Symmetric Wald interval θ̂ ± 1.96·se, shown next to the profile interval."""
+
+    lower: float | None
+    upper: float | None
+
+
+class ProfileParameter(BaseModel):
+    """One parameter's profile; mle is null when the supremum sits on the boundary."""
+
+    parameter: str
+    mle: float | None
+    threshold: float
+    interval: ProfileInterval
+    wald: WaldInterval
+    curve: ProfileCurve
+    notes: list[str]
+
+
+class Surface(BaseModel):
+    """GO log-likelihood surface around the MLE."""
+
+    a_values: list[float]
+    b_values: list[float]
+    delta: list[list[float]]
+    ridge: list[list[float]]
+    mle: list[float] | None
+
+
+class Profile(BaseModel):
+    """Profile likelihood for go (a, b) or jm (N₀), with the GO surface."""
+
+    dataset: str
+    model: str
+    n: int
+    parameters: list[ProfileParameter]
+    surface: Surface | None
+    surface_note: str | None
+
+
+class QuantityInterval(BaseModel):
+    """A 95% interval for one conclusion quantity; a missing limit is null."""
+
+    lower: float | None
+    upper: float | None
+
+
+class ConclusionQuantity(BaseModel):
+    """One conclusion quantity with a delta-method and a bootstrap 95% interval."""
+
+    key: str
+    label: str
+    unit: str
+    value: float | None
+    delta: QuantityInterval | None
+    bootstrap: QuantityInterval | None
+    note: str
+
+
+class BootstrapInfo(BaseModel):
+    """Parametric bootstrap settings and failures; failures are counted."""
+
+    b: int
+    failed: int
+    seed: int
+    reliable: bool = Field(
+        ..., description="失败组占比 ≤ 20% 时为 true；false 表示区间不可靠"
+    )
+    elapsed_s: float
+
+
+class Conclusion(BaseModel):
+    """H4 card computed on all observations up to ``end_time``; not part of any ranking.
+
+    A quantity that does not exist or a target that is unreachable has value = null
+    and the reason in note; an interval that does not exist is null for the same reason.
+    """
+
+    dataset: str
+    model: str
+    status: str
+    n: int
+    end_time: float
+    censored: bool
+    mission: float
+    target_reliability: float | None
+    target_intensity: float | None
+    quantities: list[ConclusionQuantity]
+    bootstrap: BootstrapInfo
+    assumptions: list[str]
+    warnings: list[str]
