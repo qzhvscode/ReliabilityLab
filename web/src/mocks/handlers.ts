@@ -19,6 +19,12 @@ import {
   mockTohmaObservations,
   mockTohmaRecommendation,
 } from './data';
+import {
+  mockHppProfile,
+  mockSys1Comparison,
+  mockSys1Prequential,
+  mockSys1ProfileGo,
+} from './w6MockData';
 import type { DatasetDetail, DatasetSummary } from '../types/api';
 
 // 运行时存储上传的数据集
@@ -315,5 +321,113 @@ export const handlers = [
       return HttpResponse.json(mockSys1Predictions);
     }
     return HttpResponse.json({ detail: `未知实验 ID: ${id}` }, { status: 404 });
+  }),
+
+  // ==================== 第 6 周（W6）G6.1 新增接口 ====================
+
+  // GET /experiments/{id}/comparison
+  http.get('/experiments/:id/comparison', ({ params }) => {
+    const { id } = params;
+    if (id === '1' || id === 'rolling') {
+      return HttpResponse.json(mockSys1Comparison);
+    }
+    return HttpResponse.json(
+      {
+        error: {
+          code: 'unknown_experiment',
+          message: `未找到实验 ID: ${id}`,
+          field: null,
+          detail: 'experiment not found',
+        },
+      },
+      { status: 404 }
+    );
+  }),
+
+  // GET /experiments/{id}/prequential
+  http.get('/experiments/:id/prequential', ({ params, request }) => {
+    const { id } = params;
+    const url = new URL(request.url);
+    const reference = url.searchParams.get('reference') || 'go';
+
+    if (id === 'holdout_exp') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'not_rolling',
+            message: '诊断分析需要滚动一步评测（Rolling Step）实验，留出实验不适用',
+            field: 'mode',
+            detail: 'experiment mode is holdout',
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    if (id === 'legacy_exp') {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'prequential_unavailable',
+            message: '该实验未记录序贯预测分布数据，请重新运行该实验',
+            field: null,
+            detail: 'missing u and logpdf columns',
+          },
+        },
+        { status: 409 }
+      );
+    }
+
+    if (id === '1' || id === 'rolling') {
+      return HttpResponse.json({
+        ...mockSys1Prequential,
+        plr: {
+          ...mockSys1Prequential.plr,
+          reference: reference.toLowerCase(),
+        },
+      });
+    }
+
+    return HttpResponse.json(
+      {
+        error: {
+          code: 'unknown_experiment',
+          message: `未找到实验 ID: ${id}`,
+          field: null,
+          detail: 'experiment not found',
+        },
+      },
+      { status: 404 }
+    );
+  }),
+
+  // GET /datasets/{name}/profile
+  http.get('/datasets/:name/profile', ({ params, request }) => {
+    const { name } = params;
+    const url = new URL(request.url);
+    const model = (url.searchParams.get('model') || 'go').toLowerCase();
+
+    if (name === 'hpp_sample') {
+      return HttpResponse.json(mockHppProfile);
+    }
+
+    if (name === 'sys1') {
+      return HttpResponse.json({
+        ...mockSys1ProfileGo,
+        model,
+      });
+    }
+
+    return HttpResponse.json(
+      {
+        error: {
+          code: 'unknown_dataset',
+          message: `未找到数据集: ${name}`,
+          field: 'name',
+          detail: 'dataset not found',
+        },
+      },
+      { status: 422 }
+    );
   }),
 ];

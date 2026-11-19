@@ -4,6 +4,7 @@
  */
 
 import type {
+  Comparison,
   DatasetDetail,
   DatasetObservations,
   DatasetRecommendation,
@@ -15,6 +16,8 @@ import type {
   HealthResponse,
   ModelInfo,
   PredictionOut,
+  Prequential,
+  Profile,
 } from '../types/api';
 
 export interface ApiErrorDetail {
@@ -144,4 +147,12 @@ export const api = {
     const q = model ? `?model=${encodeURIComponent(model)}` : '';
     return request<PredictionOut[]>(`/experiments/${id}/predictions${q}`);
   },
+
+  // 第 6 周（W6）：模型对比与预测诊断
+  getExperimentComparison: (id: number | string) =>
+    request<Comparison>(`/experiments/${id}/comparison`),
+  getExperimentPrequential: (id: number | string, reference = 'go') =>
+    request<Prequential>(`/experiments/${id}/prequential?reference=${encodeURIComponent(reference)}`),
+  getDatasetProfile: (name: string, model = 'go') =>
+    request<Profile>(`/datasets/${encodeURIComponent(name)}/profile?model=${encodeURIComponent(model.toLowerCase())}`),
 };
