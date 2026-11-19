@@ -40,8 +40,17 @@ from reliabilitylab.data.contracts import (
 from reliabilitylab.data.eda import summarize
 from reliabilitylab.data.io import load_table
 from reliabilitylab.data.registry import dataset_sha256, list_datasets, load_dataset
+from reliabilitylab.decision.conclusion import (
+    SUPPORTED as CONCLUSION_MODELS,
+)
+from reliabilitylab.decision.conclusion import (
+    conclusion_card,
+)
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+from reliabilitylab.validation.prequential import plr, u_plot, y_plot
+from reliabilitylab.validation.profile import go_profile, jm_profile
 from reliabilitylab.validation.recommend import recommend
+from reliabilitylab.validation.residuals import residual_summary
 from reliabilitylab.validation.rolling import RollingSpec
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
@@ -59,11 +68,21 @@ from reliabilitylab_api.repository import (
 )
 from reliabilitylab_api.schemas import (
     AicRow,
+    BootstrapInfo,
+    Comparison,
+    ComparisonMetrics,
+    ComparisonScope,
+    ComparisonScopes,
+    ComparisonScore,
+    Conclusion,
+    ConclusionQuantity,
+    CumulativeAbsError,
     Curve,
     DatasetDetail,
     DatasetSummary,
     ErrorResponse,
     EventObservation,
+    ExcludedModel,
     ExperimentCreated,
     ExperimentDetail,
     ExperimentRequest,
@@ -75,13 +94,28 @@ from reliabilitylab_api.schemas import (
     MetricValue,
     ModelInfo,
     Observations,
+    Plr,
+    PlrCurve,
+    PlrFinal,
     PredictionOut,
+    Prequential,
+    PrequentialModel,
+    Profile,
+    ProfileCurve,
+    ProfileInterval,
+    ProfileParameter,
+    QuantityInterval,
     Recommendation,
     RecommendationEvidence,
     RecommendedModel,
     RejectedModel,
+    ResidualTestOut,
     RunDetail,
+    Surface,
     TrendInfo,
+    UPlot,
+    WaldInterval,
+    YPlot,
 )
 
 FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -237,6 +271,490 @@ def _finite_map(values: dict[str, Any] | None) -> dict[str, float | None] | None
     return {str(key): _finite(value) for key, value in values.items()}
 
 
+def _load_detail(session: Session, experiment_id: int) -> dict[str, Any]:
+    """Load a persisted experiment or raise the envelope's 404."""
+    try:
+        return load_experiment(session, experiment_id)
+    except LookupError as exc:
+        raise ApiError(
+            404,
+            "unknown_experiment",
+            f"未知实验：{experiment_id}",
+            field="experiment_id",
+        ) from exc
+
+
+def _metrics_payload(rows: dict[str, Any] | None) -> ComparisonMetrics | None:
+    """Stored metric rows for one scope, or None when the scope was not scored."""
+    if not rows:
+        return None
+    return ComparisonMetrics(
+        mae=_finite(rows.get("mae", {}).get("value")),
+        ae=_finite(rows.get("ae", {}).get("value")),
+        mspe=_finite(rows.get("mspe", {}).get("value")),
+        rmse=_finite(rows.get("rmse", {}).get("value")),
+        r2=_finite(rows.get("r2", {}).get("value")),
+    )
+
+
+def _scope_indices(common: dict[str, Any], scope: str) -> list[int]:
+    if scope == "all":
+        return []
+    key = "indices" if scope == "common" else "comparable_indices"
+    return list(common.get(key) or [])
+
+
+def _scope_ranks(
+    common: dict[str, Any], scope: str, scores: dict[str, float | None]
+) -> dict:
+    if scope == "all":
+        ordered = sorted(
+            (value, name) for name, value in scores.items() if value is not None
+        )
+        ranks = {name: None for name in scores}
+        for rank, (_, name) in enumerate(ordered, 1):
+            ranks[name] = rank
+        return ranks
+    key = "ranks" if scope == "common" else "comparable_ranks"
+    return common.get(key) or {}
+
+
+def _cumulative_curves(
+    runs: dict[str, Any], indices: list[int], names: list[str]
+) -> list[CumulativeAbsError]:
+    """Cumulative |actual − point| on the shared indices, aligned with ``indices``."""
+    curves = []
+    for name in names:
+        points = {point["index"]: point for point in runs[name]["predictions"]}
+        running = 0.0
+        values: list[float | None] = []
+        for index in indices:
+            point = points.get(index)
+            if point is None or point["point"] is None:
+                values.append(None)
+                continue
+            running += abs(float(point["actual"]) - float(point["point"]))
+            values.append(running)
+        curves.append(CumulativeAbsError(model=name, values=values))
+    return curves
+
+
+def _comparison_payload(experiment_id: int, detail: dict[str, Any]) -> Comparison:
+    """Build the comparison page payload from the persisted run and board."""
+    runs = detail["runs"]
+    common = detail.get("common") or {}
+    rolling = detail["mode"] == "rolling"
+
+    def build(scope: str) -> ComparisonScope:
+        indices = _scope_indices(common, scope)
+        scores: dict[str, float | None] = {}
+        metrics_by_name: dict[str, ComparisonMetrics] = {}
+        used: dict[str, int] = {}
+        for name, run in runs.items():
+            metrics = _metrics_payload(run["metrics"].get(scope))
+            if metrics is None:
+                continue
+            metrics_by_name[name] = metrics
+            scores[name] = metrics.mae
+            used[name] = int(run["metrics"][scope]["mae"]["n_used"])
+        ranks = _scope_ranks(common, scope, scores)
+        ordered = sorted(
+            metrics_by_name,
+            key=lambda name: (
+                ranks.get(name) is None,
+                ranks.get(name) or 10**6,
+                name,
+            ),
+        )
+        models = [
+            ComparisonScore(
+                model=name,
+                rank=ranks.get(name),
+                n_used=used[name],
+                metrics=metrics_by_name[name],
+            )
+            for name in ordered
+        ]
+        curves = (
+            _cumulative_curves(runs, indices, ordered)
+            if rolling and scope != "all"
+            else []
+        )
+        return ComparisonScope(
+            indices=indices, models=models, cumulative_abs_error=curves
+        )
+
+    excluded = [
+        ExcludedModel(
+            model=name,
+            coverage=_finite(coverage),
+            reason="覆盖不足（<50%），未参与可比排名",
+        )
+        for name, coverage in sorted((common.get("excluded") or {}).items())
+    ]
+    residual_tests = []
+    for name in sorted(runs):
+        values = [
+            float(point["actual"]) - float(point["point"])
+            for point in runs[name]["predictions"]
+            if point["status"] == "ok"
+            and point["point"] is not None
+            and math.isfinite(float(point["point"]))
+        ]
+        test = residual_summary(name, values)
+        residual_tests.append(
+            ResidualTestOut(
+                model=test.model,
+                n=test.n,
+                mean=_finite(test.mean),
+                std=_finite(test.std),
+                skewness=_finite(test.skewness),
+                ljung_box_p=_finite(test.ljung_box_p),
+                ljung_box_lag=test.ljung_box_lag,
+                runs_z=_finite(test.runs_z),
+                note=test.note,
+            )
+        )
+    return Comparison(
+        experiment_id=experiment_id,
+        mode=detail["mode"],
+        scopes=ComparisonScopes(
+            all=build("all"), common=build("common"), comparable=build("comparable")
+        ),
+        excluded=excluded,
+        residual_tests=residual_tests,
+    )
+
+
+def _predictive_steps(run: dict[str, Any]) -> dict[int, float]:
+    return {
+        int(point["index"]): float(point["logpdf"])
+        for point in run["predictions"]
+        if point.get("logpdf") is not None
+    }
+
+
+def _evaluate_prequential(
+    experiment_id: int, detail: dict[str, Any], reference: str | None
+) -> Prequential:
+    """Compute u/y plots and PLR from the persisted prequential columns."""
+    runs = detail["runs"]
+    logs = {name: _predictive_steps(run) for name, run in runs.items()}
+    if reference is None:
+        candidates = []
+        for name, run in runs.items():
+            has_u = any(point.get("u") is not None for point in run["predictions"])
+            if logs[name] or has_u:
+                candidates.append(name)
+        if not candidates:
+            raise ApiError(
+                422,
+                "invalid_parameter",
+                "实验中没有带预测分布的模型，无法做诊断",
+                field="reference",
+            )
+        reference = candidates[0]
+    else:
+        reference = reference.strip().upper()
+        if reference not in runs:
+            raise ApiError(
+                422,
+                "invalid_parameter",
+                f"参考模型 {reference} 不在该实验中",
+                field="reference",
+            )
+
+    predictive = [name for name in runs if logs[name]]
+    common_steps = (
+        sorted(set.intersection(*(set(logs[name]) for name in predictive)))
+        if predictive
+        else []
+    )
+
+    models = []
+    for name, run in runs.items():
+        us = [
+            float(point["u"])
+            for point in run["predictions"]
+            if point.get("u") is not None
+        ]
+        notes = []
+        u_payload = None
+        try:
+            plotted = u_plot(us)
+            ordered = sorted(us)
+            points = [
+                [float(value), (position + 1) / len(ordered)]
+                for position, value in enumerate(ordered)
+            ]
+            u_payload = UPlot(
+                n=plotted.n,
+                d=plotted.d,
+                p_value=plotted.p_value,
+                direction=plotted.direction,
+                points=points,
+            )
+            if plotted.excluded:
+                notes.append(f"u-plot 排除 {plotted.excluded} 个非有限或越界值")
+        except ValueError:
+            notes.append("有效 u 少于 3 个，u-plot 不可用")
+        y_payload = None
+        try:
+            plotted_y = y_plot(us)
+            y_payload = YPlot(
+                n=plotted_y.n,
+                d=plotted_y.d,
+                p_value=plotted_y.p_value,
+                points=[
+                    [index / plotted_y.n, value] for index, value in plotted_y.points
+                ],
+            )
+            if plotted_y.excluded:
+                notes.append(f"y-plot 排除 {plotted_y.excluded} 个 u=1 或非有限值")
+        except ValueError:
+            notes.append("有效 u 少于 3 个或 u=1 过多，y-plot 不可用")
+        if not logs[name]:
+            notes.append("模型没有预测分布，PLR 不可用")
+        total = (
+            float(sum(logs[name][step] for step in common_steps))
+            if logs[name] and common_steps
+            else None
+        )
+        models.append(
+            PrequentialModel(
+                model=name,
+                n=len(us),
+                log_likelihood=_finite(total),
+                log_lik_steps=len(common_steps) if total is not None else 0,
+                u_plot=u_payload,
+                y_plot=y_payload,
+                note="；".join(notes) or None,
+            )
+        )
+
+    curves = []
+    reference_logs = logs[reference]
+    if reference_logs:
+        for name in sorted(runs):
+            if name == reference or not logs[name]:
+                continue
+            shared = sorted(set(logs[name]) & set(reference_logs))
+            if len(shared) < 3:
+                continue
+            curve = plr(
+                [logs[name][step] for step in shared],
+                [reference_logs[step] for step in shared],
+                shared,
+                (name, reference),
+            )
+            curves.append(
+                PlrCurve(
+                    model=name,
+                    steps=list(curve.steps),
+                    values=list(curve.cumulative),
+                )
+            )
+
+    matrix = []
+    for first in sorted(runs):
+        if not logs[first]:
+            continue
+        for second in sorted(runs):
+            if first == second or not logs[second]:
+                continue
+            shared = sorted(set(logs[first]) & set(logs[second]))
+            if len(shared) < 3:
+                continue
+            matrix.append(
+                PlrFinal(
+                    first=first,
+                    second=second,
+                    final=float(
+                        sum(logs[first][step] - logs[second][step] for step in shared)
+                    ),
+                )
+            )
+    return Prequential(
+        experiment_id=experiment_id,
+        common_steps=len(common_steps),
+        models=models,
+        plr=Plr(reference=reference, curves=curves),
+        plr_matrix=matrix,
+    )
+
+
+def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Profile:
+    """Profile likelihood for GO or JM on the full data."""
+    if not isinstance(data, EventData):
+        raise ApiError(
+            422,
+            "not_applicable",
+            "分组数据没有失效时刻，不做间隔似然剖面",
+            field="name",
+        )
+    key = model.strip().lower()
+    if key == "go":
+        a_profile, b_profile, surface = go_profile(data)
+        profiles = [a_profile, b_profile]
+        surface_payload = None
+        surface_note = surface.note or None
+        if surface.a_values:
+            surface_payload = Surface(
+                a_values=list(surface.a_values),
+                b_values=list(surface.b_values),
+                delta=[[_finite(value) for value in row] for row in surface.delta],
+                ridge=[[float(b), float(a)] for b, a in surface.ridge],
+                mle=None
+                if surface.mle is None
+                else [float(surface.mle[0]), float(surface.mle[1])],
+            )
+            surface_note = None
+        elif not surface_note:
+            surface_note = "似然上确界在边界上，二维曲面没有意义"
+    elif key == "jm":
+        profiles = [jm_profile(data)]
+        surface_payload = None
+        surface_note = "JM 没有二维曲面，只给出 N₀ 剖面"
+    else:
+        raise ApiError(
+            422,
+            "unsupported_model",
+            "剖面接口只支持 model=go 或 model=jm",
+            field="model",
+        )
+    parameters = [
+        ProfileParameter(
+            parameter=item.parameter,
+            mle=_finite(item.mle),
+            threshold=item.threshold,
+            interval=ProfileInterval(
+                lower=_finite(item.interval.lower),
+                upper=_finite(item.interval.upper),
+                note=item.interval.note,
+            ),
+            wald=WaldInterval(
+                lower=_finite(item.wald_lower), upper=_finite(item.wald_upper)
+            ),
+            curve=ProfileCurve(
+                values=[float(value) for value in item.curve.values],
+                loglik=[_finite(value) for value in item.curve.loglik],
+            ),
+            notes=list(item.notes),
+        )
+        for item in profiles
+    ]
+    return Profile(
+        dataset=name,
+        model=key,
+        n=data.n,
+        parameters=parameters,
+        surface=surface_payload,
+        surface_note=surface_note,
+    )
+
+
+def _conclusion_payload(
+    name: str,
+    data: EventData | GroupedData,
+    *,
+    model: str,
+    mission: float,
+    target_reliability: float | None,
+    target_intensity: float | None,
+    bootstrap: int,
+    seed: int,
+) -> Conclusion:
+    """Run the H4 card on all observations, mapping failures to the envelope."""
+    if not isinstance(data, EventData):
+        raise ApiError(422, "not_applicable", "结论卡只支持事件数据", field="name")
+    key = model.strip().upper()
+    if key not in CONCLUSION_MODELS:
+        raise ApiError(
+            422,
+            "unsupported_model",
+            f"{model} 不在结论卡能力表内；只支持 JM、GO、MO、ISS",
+            field="model",
+        )
+    if not math.isfinite(mission) or mission <= 0:
+        raise ApiError(422, "invalid_parameter", "mission 必须为正", field="mission")
+    if not 1 <= bootstrap <= 1000:
+        raise ApiError(
+            422,
+            "invalid_parameter",
+            "bootstrap 次数须在 1–1000 之间",
+            field="bootstrap",
+        )
+    if target_reliability is not None and not 0 < target_reliability < 1:
+        raise ApiError(
+            422,
+            "invalid_parameter",
+            "target_reliability 必须在 (0, 1) 内",
+            field="target_reliability",
+        )
+    if target_intensity is not None and target_intensity <= 0:
+        raise ApiError(
+            422,
+            "invalid_parameter",
+            "target_intensity 必须为正",
+            field="target_intensity",
+        )
+    try:
+        card = conclusion_card(
+            data,
+            key,
+            mission=mission,
+            dataset=name,
+            target_reliability=target_reliability,
+            target_intensity=target_intensity,
+            bootstrap=bootstrap,
+            seed=seed,
+        )
+    except ValueError as exc:
+        message = str(exc)
+        code = "fit_not_ok" if "不出结论卡" in message else "invalid_parameter"
+        raise ApiError(422, code, message, field="model") from exc
+    return Conclusion(
+        dataset=card.dataset,
+        model=card.model,
+        status=card.status,
+        n=card.n,
+        end_time=card.end_time,
+        censored=card.censored,
+        mission=card.mission,
+        target_reliability=card.target_reliability,
+        target_intensity=card.target_intensity,
+        quantities=[
+            ConclusionQuantity(
+                key=item.key,
+                label=item.label,
+                unit=item.unit,
+                value=_finite(item.value),
+                delta=None
+                if item.delta is None
+                else QuantityInterval(
+                    lower=_finite(item.delta[0]), upper=_finite(item.delta[1])
+                ),
+                bootstrap=None
+                if item.bootstrap is None
+                else QuantityInterval(
+                    lower=_finite(item.bootstrap[0]), upper=_finite(item.bootstrap[1])
+                ),
+                note=item.note,
+            )
+            for item in card.quantities
+        ],
+        bootstrap=BootstrapInfo(
+            b=card.bootstrap_b,
+            failed=card.bootstrap_failed,
+            seed=card.seed,
+            reliable=card.bootstrap_failed / card.bootstrap_b <= 0.2,
+            elapsed_s=card.bootstrap_elapsed_s,
+        ),
+        assumptions=list(card.assumptions),
+        warnings=list(card.warnings),
+    )
+
+
 def _engine(request: Request) -> Engine:
     """Return the configured engine, creating it on first use."""
     engine: Engine | None = getattr(request.app.state, "engine", None)
@@ -388,10 +906,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     """Build the application; tests inject an in-memory engine."""
     application = FastAPI(
         title="ReliabilityLab API",
-        version="0.2.0",
+        version="0.3.0",
         description=(
             "软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、"
-            "模型注册表、实验运行与持久化结果。"
+            "模型注册表、实验运行与持久化结果，以及 Web 对比页、诊断页、结论卡页所需的"
+            "对比、预测质量、剖面似然与结论卡。"
             "NaN 和 inf 一律序列化为 null，并保留 status。"
         ),
     )
@@ -782,6 +1301,111 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         )
 
     @application.get(
+        "/datasets/{name}/profile",
+        response_model=Profile,
+        tags=["datasets"],
+        summary="剖面似然与 GO 曲面",
+        description=(
+            "Profile likelihood for GO (a and b) or JM (N₀), with the Wald comparison "
+            "and, for GO, the two-dimensional log-likelihood surface around the MLE. "
+            "A limit that does not exist is null with a note; the search bound is "
+            "never returned as an estimate."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "未知数据集、模型不是 go/jm，或数据不是事件数据"
+                    "（code = unknown_dataset / unsupported_model / not_applicable）"
+                ),
+            }
+        },
+    )
+    def dataset_profile(
+        name: str,
+        model: Annotated[
+            str,
+            Query(
+                description="go 给出 a、b 两个剖面与曲面；jm 只给 N₀ 剖面",
+                json_schema_extra={"enum": ["go", "jm"]},
+            ),
+        ],
+        session: SessionDep,
+    ) -> Profile:
+        """Profile likelihood and the GO surface on the full dataset."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        return _profile_payload(name, data, model)
+
+    @application.get(
+        "/datasets/{name}/conclusion",
+        response_model=Conclusion,
+        tags=["datasets"],
+        summary="可靠性结论卡（H4）",
+        description=(
+            "Build the H4 card on all observations up to the end of the data: "
+            "remaining failures, current intensity, mission reliability and the wait "
+            "for a target reliability or intensity, each with a delta-method and a "
+            "bootstrap interval.\n\n"
+            "The card is a release decision and is not used in any evaluation ranking. "
+            "The delta interval is omitted (null with a note) when the quantity is not "
+            "identifiable; unreachable targets return value = null with the reason."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "未知数据集、模型不在能力表内、分组数据、参数越界或拟合状态不是 OK"
+                    "（code = unknown_dataset / unsupported_model / not_applicable / "
+                    "invalid_parameter / fit_not_ok）"
+                ),
+            }
+        },
+    )
+    def dataset_conclusion(
+        name: str,
+        model: Annotated[
+            str,
+            Query(
+                description="只支持 JM、GO、MO、ISS（能力表）",
+                json_schema_extra={"enum": ["jm", "go", "mo", "iss"]},
+            ),
+        ],
+        mission: Annotated[
+            float, Query(description="任务时长 Δ，与数据同单位，必须为正")
+        ],
+        session: SessionDep,
+        target_reliability: Annotated[
+            float | None, Query(description="目标可靠度 R*，须在 (0, 1) 内；默认 0.9")
+        ] = 0.9,
+        target_intensity: Annotated[
+            float | None,
+            Query(description="目标失效强度 λ*，必须为正；不给则不计算对应测试时间"),
+        ] = None,
+        bootstrap: Annotated[
+            int,
+            Query(
+                description=(
+                    "bootstrap 次数，1–1000；超过 1000 返回 422"
+                    "（code = invalid_parameter）"
+                )
+            ),
+        ] = 200,
+        seed: Annotated[int, Query(description="bootstrap 随机种子，记录在响应中")] = 0,
+    ) -> Conclusion:
+        """H4 conclusion card on all observations up to the end of the data."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        return _conclusion_payload(
+            name,
+            data,
+            model=model,
+            mission=mission,
+            target_reliability=target_reliability,
+            target_intensity=target_intensity,
+            bootstrap=bootstrap,
+            seed=seed,
+        )
+
+    @application.get(
         "/models",
         response_model=list[ModelInfo],
         tags=["models"],
@@ -821,11 +1445,18 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         """Run the experiment synchronously, persist it and return its summary."""
         spec = _experiment_spec(payload, session)
         data, source, sha256 = _resolve_dataset(session, payload.dataset)
+        record = payload.mode == "rolling"
         try:
             result = (
-                run_experiment(spec)
+                run_experiment(spec, record_logpdf=record, record_prequential=record)
                 if source == "builtin"
-                else run_experiment(spec, data=data, sha256=sha256)
+                else run_experiment(
+                    spec,
+                    record_logpdf=record,
+                    record_prequential=record,
+                    data=data,
+                    sha256=sha256,
+                )
             )
         except ValueError as exc:
             raise HTTPException(422, f"实验参数不合法：{exc}") from exc
@@ -937,6 +1568,95 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     )
                 )
         return rows
+
+    @application.get(
+        "/experiments/{experiment_id}/comparison",
+        response_model=Comparison,
+        tags=["experiments"],
+        summary="对比页数据",
+        description=(
+            "Ranking and metrics under three scopes (all / common / comparable), the "
+            "cumulative absolute error curve on the shared points, models excluded for "
+            "low coverage and the residual tests. Every number is computed here; the "
+            "front end only renders it.\n\n"
+            "``cumulative_abs_error`` is aligned one-to-one with ``indices``; holdout "
+            "experiments have no rolling curve, so the list is empty."
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            }
+        },
+    )
+    def experiment_comparison(experiment_id: int, session: SessionDep) -> Comparison:
+        """Ranking, cumulative errors, coverage and residual tests."""
+        detail = _load_detail(session, experiment_id)
+        return _comparison_payload(experiment_id, detail)
+
+    @application.get(
+        "/experiments/{experiment_id}/prequential",
+        response_model=Prequential,
+        tags=["experiments"],
+        summary="预测质量诊断（H3）",
+        description=(
+            "u-plot, y-plot and the sequential likelihood ratio for a rolling "
+            "experiment. Holdout experiments have no prequential predictions and "
+            "return 422 ``not_rolling``; experiments created before the ``u`` / "
+            "``logpdf`` columns existed return 409 ``prequential_unavailable``. Both "
+            "tell the user to rerun the experiment."
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            },
+            409: {
+                "model": ErrorResponse,
+                "description": (
+                    "迁移前的实验没有 u / logpdf 数据，需重新运行"
+                    "（code = prequential_unavailable）"
+                ),
+            },
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "holdout 实验没有诊断数据，或 reference 不在模型列表中"
+                    "（code = not_rolling / invalid_parameter）"
+                ),
+            },
+        },
+    )
+    def experiment_prequential(
+        experiment_id: int,
+        session: SessionDep,
+        reference: Annotated[
+            str | None,
+            Query(
+                description=(
+                    "参考模型；省略时取该实验第一个有预测分布的模型，"
+                    "Plr.reference 回显实际值"
+                )
+            ),
+        ] = None,
+    ) -> Prequential:
+        """u-plot, y-plot and PLR for a rolling experiment."""
+        detail = _load_detail(session, experiment_id)
+        if detail["mode"] != "rolling":
+            raise ApiError(
+                422,
+                "not_rolling",
+                "holdout 实验没有逐步预测，无法做预测质量诊断",
+                field="experiment_id",
+            )
+        if not detail["prequential_available"]:
+            raise ApiError(
+                409,
+                "prequential_unavailable",
+                "该实验创建于迁移之前，没有 u / logpdf 数据；请重新运行实验",
+                field="experiment_id",
+            )
+        return _evaluate_prequential(experiment_id, detail, reference)
 
     return application
 
