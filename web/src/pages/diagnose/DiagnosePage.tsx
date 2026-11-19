@@ -23,6 +23,7 @@ import type {
 } from '../../types/api';
 import { EChart } from '../../components/common/EChart';
 import { formatScientific } from '../../utils/format';
+import { buildProfileCurveOption } from '../../utils/profileCurveChart';
 import { buildSurfaceChartOption } from '../../utils/surfaceChart';
 
 export const DiagnosePage: React.FC = () => {
@@ -206,141 +207,6 @@ export const DiagnosePage: React.FC = () => {
     if (!profile || !profile.surface) return {};
     return buildSurfaceChartOption(profile.surface);
   }, [profile]);
-
-  // 4. 单参数剖面似然曲线
-  const createProfileCurveOption = (
-    param: Profile['parameters'][number]
-  ): EChartsOption => {
-    const { mle, threshold, interval, curve, parameter } = param;
-    const curvePoints = curve.values.map((v, i) => [v, curve.loglik[i]]);
-
-    // 标示端点（端点为 null 时绝不将曲线末端当作端点）
-    const markPointData: Array<{
-      name: string;
-      coord: [number, number];
-      value?: string;
-      symbol: string;
-      symbolSize: number;
-      itemStyle: { color: string };
-      label: {
-        show: boolean;
-        position?: 'top' | 'inside';
-        formatter: string;
-        fontSize?: number;
-        color?: string;
-      };
-    }> = [];
-    if (mle != null) {
-      markPointData.push({
-        name: 'MLE',
-        coord: [mle, 0],
-        value: `MLE=${formatScientific(mle)}`,
-        symbol: 'circle',
-        symbolSize: 8,
-        itemStyle: { color: '#8C2B1D' },
-        label: { show: true, position: 'top', formatter: 'MLE' },
-      });
-    }
-
-    if (interval.lower != null) {
-      markPointData.push({
-        name: '下限',
-        coord: [interval.lower, threshold],
-        symbol: 'pin',
-        symbolSize: 22,
-        itemStyle: { color: '#2D4A6E' },
-        label: { show: true, formatter: 'L', fontSize: 10, color: '#FFF' },
-      });
-    }
-
-    if (interval.upper != null) {
-      markPointData.push({
-        name: '上限',
-        coord: [interval.upper, threshold],
-        symbol: 'pin',
-        symbolSize: 22,
-        itemStyle: { color: '#2D4A6E' },
-        label: { show: true, formatter: 'U', fontSize: 10, color: '#FFF' },
-      });
-    }
-
-    const graphicItems: Array<{
-      type: 'text';
-      left?: number;
-      right?: number;
-      top: number;
-      style: { text: string; fill: string; font: string };
-    }> = [];
-    if (interval.lower == null) {
-      graphicItems.push({
-        type: 'text',
-        left: 65,
-        top: 16,
-        style: {
-          text: `← ${interval.note || '下限不存在'}`,
-          fill: '#8C2B1D',
-          font: 'bold 12px "Microsoft YaHei", sans-serif',
-        },
-      });
-    }
-    if (interval.upper == null) {
-      graphicItems.push({
-        type: 'text',
-        right: 35,
-        top: 16,
-        style: {
-          text: `${interval.note || '上限不存在'} →`,
-          fill: '#8C2B1D',
-          font: 'bold 12px "Microsoft YaHei", sans-serif',
-        },
-      });
-    }
-
-    return {
-      graphic: graphicItems,
-      tooltip: {
-        trigger: 'axis',
-        formatter: (params: unknown) => {
-          const arr = params as Array<{ data: [number, number] }>;
-          if (!arr || arr.length === 0) return '';
-          return `参数 ${parameter}: ${formatScientific(arr[0].data[0])}<br/>相对似然 Δln L: ${formatScientific(
-            arr[0].data[1]
-          )}`;
-        },
-      },
-      grid: { left: 55, right: 30, top: 30, bottom: 40 },
-      xAxis: {
-        type: 'value',
-        name: `参数 ${parameter}`,
-        nameLocation: 'middle',
-        nameGap: 24,
-        scale: true,
-      },
-      yAxis: {
-        type: 'value',
-        name: 'Δln L',
-        scale: true,
-      },
-      series: [
-        {
-          name: `剖面曲线 ${parameter}`,
-          type: 'line',
-          data: curvePoints,
-          lineStyle: { color: '#2D4A6E', width: 2 },
-          symbol: 'none',
-          markLine: {
-            silent: true,
-            data: [{ yAxis: threshold }],
-            lineStyle: { color: '#8C2B1D', type: 'dashed', width: 1.5 },
-            label: { formatter: `95% 阈值 (${threshold})`, position: 'insideEndTop' },
-          },
-          markPoint: {
-            data: markPointData,
-          },
-        },
-      ],
-    };
-  };
 
   // 判别序贯诊断 API 错误
   const preApiErr = preError as ApiError | undefined;
@@ -796,7 +662,7 @@ export const DiagnosePage: React.FC = () => {
                           <td className="text-right font-mono">
                             {hasMle ? formatScientific(p.mle!) : <span className="null-text">无（上确界在边界）</span>}
                           </td>
-                          <td className="text-right font-mono">{p.threshold}</td>
+                          <td className="text-right font-mono">{formatScientific(p.threshold)}</td>
                           <td className="font-mono">
                             [
                             {hasProfLower ? formatScientific(p.interval.lower!) : <span className="null-text">无</span>}
@@ -863,7 +729,7 @@ export const DiagnosePage: React.FC = () => {
             {/* 3. 参数剖面曲线 */}
             <div>
               <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '8px', color: 'var(--ink)' }}>
-                ③ 单参数剖面似然曲线检验（阈值线 −1.92 对应 95% 置信界限）
+                ③ 单参数剖面似然曲线检验（红色虚线为 ℓ_max − 阈值 对应 95% 置信界限）
               </div>
               <div
                 style={{
@@ -872,28 +738,38 @@ export const DiagnosePage: React.FC = () => {
                   gap: '16px',
                 }}
               >
-                {profile.parameters.map((p) => (
-                  <div key={p.parameter} className="chart-card" data-testid={`profile-curve-${p.parameter}`}>
-                    <div className="chart-header">
-                      <span className="chart-no">{p.parameter}</span>
-                      <span className="chart-title">
-                        参数 {p.parameter} 剖面似然曲线
-                        {p.interval.upper == null && (
-                          <span style={{ color: 'var(--rubric)', marginLeft: '8px' }}>
-                            (上限不存在：{p.interval.note})
-                          </span>
+                {profile.parameters.map((p) => {
+                  const cutoff = p.loglik_max != null ? p.loglik_max - p.threshold : null;
+                  return (
+                    <div key={p.parameter} className="chart-card" data-testid={`profile-curve-${p.parameter}`}>
+                      <div className="chart-header">
+                        <span className="chart-no">{p.parameter}</span>
+                        <span className="chart-title">
+                          参数 {p.parameter} 剖面似然曲线
+                          {p.interval.upper == null && (
+                            <span style={{ color: 'var(--rubric)', marginLeft: '8px' }}>
+                              (上限不存在：{p.interval.note})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <EChart options={buildProfileCurveOption(p)} height={240} />
+                      <div className="chart-note" style={{ fontSize: '12px' }}>
+                        {cutoff != null ? (
+                          <>
+                            红色虚线为 95% 置信阈值线 ln L = ℓ_max − {formatScientific(p.threshold)}（
+                            {formatScientific(cutoff)}，其中 ℓ_max = {formatScientific(p.loglik_max!)}）。
+                          </>
+                        ) : (
+                          <>95% 似然比阈值差为 {formatScientific(p.threshold)}（未返回 ℓ_max，暂无法绘制阈值线）。</>
                         )}
-                      </span>
+                        {p.interval.upper == null
+                          ? ' 注意：上限不存在，右侧曲线末端不作为置信端点。'
+                          : ' 剖面曲线与阈值线交点为精确置信界限。'}
+                      </div>
                     </div>
-                    <EChart options={createProfileCurveOption(p)} height={240} />
-                    <div className="chart-note" style={{ fontSize: '12px' }}>
-                      红色虚线为 95% 置信阈值线（{p.threshold}）。
-                      {p.interval.upper == null
-                        ? '注意：上限不存在，右侧曲线末端不作为置信端点。'
-                        : '剖面曲线与阈值线交点为精确置信界限。'}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </>

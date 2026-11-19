@@ -1054,6 +1054,11 @@ export interface components {
             parameter: string;
             /** Mle */
             mle: number | null;
+            /**
+             * Loglik Max
+             * @description 剖面上确界 ℓ_max；mle 为 null 时仍给出边界上的上确界，阈值线取 ℓ_max − threshold
+             */
+            loglik_max: number | null;
             /** Threshold */
             threshold: number;
             interval: components["schemas"]["ProfileInterval"];

@@ -13,8 +13,9 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from './test-utils';
 import { App } from '../App';
+import { buildProfileCurveOption } from '../utils/profileCurveChart';
 import { buildSurfaceChartOption } from '../utils/surfaceChart';
-import { mockSys1ProfileGo } from '../mocks/w6MockData';
+import { mockHppProfile, mockSys1ProfileGo } from '../mocks/w6MockData';
 
 describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
   it('D1: 对比页：切换口径后表格与图同步；rank 为 null 的模型排在末尾并有原因；累计误差中的 null 断线', async () => {
@@ -171,5 +172,39 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
       ([aIdx, bIdx]) => aIdx === 4 && bIdx === 0
     );
     expect(cell_b0_a4?.[2]).toBe(-1.7);
+  });
+
+  it('D4-profile: 单参数剖面纵轴为 ln L，按 loglik_max - threshold 画阈值线并标注 MLE/L/U；mle 为 null 时仍照常画线', () => {
+    // 1. 常规有界参数 a：MLE 与 L / U 均准确标出
+    const paramA = mockSys1ProfileGo.parameters[0];
+    const optA = buildProfileCurveOption(paramA);
+    expect((optA.yAxis as { name: string }).name).toBe('ln L');
+    const seriesA = (optA.series as Array<{
+      markLine?: { data: Array<{ yAxis: number }> };
+      markPoint?: { data: Array<{ name: string; coord: [number, number] }> };
+    }>)[0];
+    const expectedCutoffA = paramA.loglik_max! - paramA.threshold;
+    expect(seriesA.markLine?.data[0].yAxis).toBeCloseTo(expectedCutoffA, 6);
+    expect(seriesA.markPoint?.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'MLE', coord: [paramA.mle, paramA.loglik_max] }),
+        expect.objectContaining({ name: '下限', coord: [paramA.interval.lower, expectedCutoffA] }),
+        expect.objectContaining({ name: '上限', coord: [paramA.interval.upper, expectedCutoffA] }),
+      ])
+    );
+
+    // 2. mle 为 null 的边界数据：不画 MLE 点，但仍按 loglik_max - threshold 画阈值线
+    const boundaryParam = mockHppProfile.parameters[0];
+    const optBoundary = buildProfileCurveOption(boundaryParam);
+    expect((optBoundary.yAxis as { name: string }).name).toBe('ln L');
+    const seriesB = (optBoundary.series as Array<{
+      markLine?: { data: Array<{ yAxis: number }> };
+      markPoint?: { data: Array<{ name: string }> };
+    }>)[0];
+    expect(seriesB.markLine?.data[0].yAxis).toBeCloseTo(
+      boundaryParam.loglik_max! - boundaryParam.threshold,
+      6
+    );
+    expect(seriesB.markPoint?.data.some((p) => p.name === 'MLE')).toBe(false);
   });
 });
