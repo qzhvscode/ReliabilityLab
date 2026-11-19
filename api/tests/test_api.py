@@ -204,17 +204,21 @@ def test_openapi_yaml_matches_generated_schema():
         "/datasets/{name}",
         "/datasets/{name}/observations",
         "/datasets/{name}/recommendation",
+        "/datasets/{name}/profile",
+        "/datasets/{name}/conclusion",
         "/models",
         "/experiments",
         "/experiments/{experiment_id}",
         "/experiments/{experiment_id}/predictions",
+        "/experiments/{experiment_id}/comparison",
+        "/experiments/{experiment_id}/prequential",
     }
     operations = sum(
         method in {"get", "post", "put", "patch", "delete"}
         for item in paths.values()
         for method in item
     )
-    assert operations == 11
+    assert operations == 15
     schemas = committed["components"]["schemas"]
     for name in (
         "ErrorResponse",
@@ -222,6 +226,10 @@ def test_openapi_yaml_matches_generated_schema():
         "Observations",
         "Recommendation",
         "Curve",
+        "Comparison",
+        "Prequential",
+        "Profile",
+        "Conclusion",
     ):
         assert name in schemas
     assert "source" in schemas["DatasetSummary"]["required"]

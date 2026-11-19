@@ -115,6 +115,13 @@ class FitResult:
     warnings: tuple[str, ...]
     solver: str
     elapsed_s: float
+    covariance: tuple[tuple[float, ...], ...] | None = None
+    """Covariance of the estimates in original parameter space.
+
+    Rows and columns follow the key order of ``params``. ``None`` when the fit
+    is not OK or the Hessian is not positive definite; ``std_err`` holds the
+    square roots of the diagonal.
+    """
 
 
 @dataclass(frozen=True)
@@ -220,6 +227,7 @@ class ReliabilityModel(ABC):
             raise ValueError("solver returned invalid parameters or objective")
         params = dict(zip(problem.param_names, map(float, result.x), strict=True))
         std_err = None
+        covariance = None
         warnings = []
         if status is FitStatus.OK:
             try:
@@ -262,10 +270,18 @@ class ReliabilityModel(ABC):
                         ) / (4 * step[i] * step[j])
                 if not np.all(np.isfinite(hessian)) or np.any(np.linalg.eigvalsh(hessian) <= 0):
                     raise ValueError("Hessian is not positive definite")
-                errors = np.sqrt(np.diag(np.linalg.inv(hessian)))
+                inverse = np.linalg.inv(hessian)
+                # The reported standard errors keep the original expression so that
+                # existing numbers do not change by a last-bit rounding difference.
+                errors = np.sqrt(np.diag(inverse))
                 if problem.transform == "log":
+                    # Cov_θ = diag(θ) Cov_z diag(θ), with z = log θ.
+                    covariance = inverse * np.outer(x, x)
                     errors = x * errors
+                else:
+                    covariance = inverse
                 std_err = dict(zip(problem.param_names, map(float, errors), strict=True))
+                covariance = tuple(tuple(float(value) for value in row) for row in covariance)
             except Exception as exc:
                 warnings.append(f"Standard errors unavailable: {exc}")
         else:
@@ -283,6 +299,7 @@ class ReliabilityModel(ABC):
             tuple(warnings),
             result.method,
             elapsed,
+            covariance,
         )
 
     def metrics(self, actual: Sequence[float], predicted: Sequence[float | None]) -> Any:
