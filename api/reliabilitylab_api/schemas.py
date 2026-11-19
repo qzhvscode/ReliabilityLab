@@ -564,6 +564,13 @@ class ProfileParameter(BaseModel):
 
     parameter: str
     mle: float | None
+    loglik_max: float | None = Field(
+        ...,
+        description=(
+            "剖面上确界 ℓ_max；mle 为 null 时仍给出边界上的上确界，"
+            "阈值线取 ℓ_max − threshold"
+        ),
+    )
     threshold: float
     interval: ProfileInterval
     wald: WaldInterval
