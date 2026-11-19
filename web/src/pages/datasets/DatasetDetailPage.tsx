@@ -336,9 +336,17 @@ export const DatasetDetailPage: React.FC = () => {
             </span>
           </div>
 
-          <Link to={`/modeling?dataset=${detail.name}`} className="btn btn-primary">
-            使用此数据集建模 →
-          </Link>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <Link
+              to={`/diagnose?dataset=${encodeURIComponent(detail.name)}&profile_model=go`}
+              className="btn btn-sm"
+            >
+              参数剖面诊断 →
+            </Link>
+            <Link to={`/modeling?dataset=${detail.name}`} className="btn btn-primary btn-sm">
+              使用此数据集建模 →
+            </Link>
+          </div>
         </div>
         <div className="ornament">
           <span />

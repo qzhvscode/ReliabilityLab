@@ -55,3 +55,26 @@ export type Curve = components['schemas']['Curve'];
 export type CurveData = Curve;
 export type MetricValue = components['schemas']['MetricValue'];
 export type PredictionOut = components['schemas']['PredictionOut'];
+
+// ==================== 第 6 周（W6）对比与诊断契约类型（权威来源于 OpenAPI） ====================
+
+// 对比页 (Comparison)
+export type Comparison = components['schemas']['Comparison'];
+export type ComparisonScope = components['schemas']['ComparisonScope'];
+export type ComparisonScopeModel = components['schemas']['ComparisonScore'];
+export type ComparisonCumulativeAbsError = components['schemas']['CumulativeAbsError'];
+export type ComparisonExcluded = components['schemas']['ExcludedModel'];
+export type ResidualTestRow = components['schemas']['ResidualTestOut'];
+
+// 诊断页 - 预测质量 (Prequential)
+export type Prequential = components['schemas']['Prequential'];
+export type PrequentialModel = components['schemas']['PrequentialModel'];
+export type PrequentialUPlot = components['schemas']['UPlot'];
+export type PrequentialYPlot = components['schemas']['YPlot'];
+export type PlrCurve = components['schemas']['PlrCurve'];
+export type PlrMatrixEntry = components['schemas']['PlrFinal'];
+
+// 诊断页 - 似然曲面与剖面区间 (Profile)
+export type Profile = components['schemas']['Profile'];
+export type ProfileParameter = components['schemas']['ProfileParameter'];
+export type ProfileSurface = components['schemas']['Surface'];

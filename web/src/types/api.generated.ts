@@ -111,6 +111,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{name}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 剖面似然与 GO 曲面
+         * @description Profile likelihood for GO (a and b) or JM (N₀), with the Wald comparison and, for GO, the two-dimensional log-likelihood surface around the MLE. A limit that does not exist is null with a note; the search bound is never returned as an estimate.
+         */
+        get: operations["dataset_profile_datasets__name__profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/conclusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 可靠性结论卡（H4）
+         * @description Build the H4 card on all observations up to the end of the data: remaining failures, current intensity, mission reliability and the wait for a target reliability or intensity, each with a delta-method and a bootstrap interval.
+         *
+         *     The card is a release decision and is not used in any evaluation ranking. The delta interval is omitted (null with a note) when the quantity is not identifiable; unreachable targets return value = null with the reason.
+         */
+        get: operations["dataset_conclusion_datasets__name__conclusion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models": {
         parameters: {
             query?: never;
@@ -195,6 +237,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiments/{experiment_id}/comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 对比页数据
+         * @description Ranking and metrics under three scopes (all / common / comparable), the cumulative absolute error curve on the shared points, models excluded for low coverage and the residual tests. Every number is computed here; the front end only renders it.
+         *
+         *     ``cumulative_abs_error`` is aligned one-to-one with ``indices``; holdout experiments have no rolling curve, so the list is empty.
+         */
+        get: operations["experiment_comparison_experiments__experiment_id__comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{experiment_id}/prequential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 预测质量诊断（H3）
+         * @description u-plot, y-plot and the sequential likelihood ratio for a rolling experiment. Holdout experiments have no prequential predictions and return 422 ``not_rolling``; experiments created before the ``u`` / ``logpdf`` columns existed return 409 ``prequential_unavailable``. Both tell the user to rerun the experiment.
+         */
+        get: operations["experiment_prequential_experiments__experiment_id__prequential_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -240,6 +324,170 @@ export interface components {
              * @description 右删失的观测截止时刻
              */
             end_time?: number | null;
+        };
+        /**
+         * BootstrapInfo
+         * @description Parametric bootstrap settings and failures; failures are counted.
+         */
+        BootstrapInfo: {
+            /** B */
+            b: number;
+            /** Failed */
+            failed: number;
+            /** Seed */
+            seed: number;
+            /**
+             * Reliable
+             * @description 失败组占比 ≤ 20% 时为 true；false 表示区间不可靠
+             */
+            reliable: boolean;
+            /** Elapsed S */
+            elapsed_s: number;
+        };
+        /**
+         * Comparison
+         * @description Ranking, errors, coverage and residual tests for the comparison page.
+         */
+        Comparison: {
+            /** Experiment Id */
+            experiment_id: number;
+            /** Mode */
+            mode: string;
+            scopes: components["schemas"]["ComparisonScopes"];
+            /** Excluded */
+            excluded: components["schemas"]["ExcludedModel"][];
+            /** Residual Tests */
+            residual_tests: components["schemas"]["ResidualTestOut"][];
+        };
+        /**
+         * ComparisonMetrics
+         * @description One model's metrics under one scope; null is undefined, never zero.
+         */
+        ComparisonMetrics: {
+            /** Mae */
+            mae: number | null;
+            /** Ae */
+            ae: number | null;
+            /** Mspe */
+            mspe: number | null;
+            /** Rmse */
+            rmse: number | null;
+            /** R2 */
+            r2: number | null;
+        };
+        /**
+         * ComparisonScope
+         * @description One scoring scope with its points, rankings and aligned error curves.
+         *
+         *     ``common`` keeps every model and uses their shared points; ``comparable``
+         *     first drops models below 50% coverage, then uses the shared points of the
+         *     rest. ``all`` ranks each model on its own valid points and therefore has no
+         *     shared axis: ``indices`` and ``cumulative_abs_error`` are both empty.
+         */
+        ComparisonScope: {
+            /**
+             * Indices
+             * @description 该口径的共同评分点；all 口径没有共同横轴，固定为空数组
+             */
+            indices: number[];
+            /** Models */
+            models: components["schemas"]["ComparisonScore"][];
+            /**
+             * Cumulative Abs Error
+             * @description 与 indices 一一对应；all 口径与 holdout 实验固定为空数组
+             */
+            cumulative_abs_error: components["schemas"]["CumulativeAbsError"][];
+        };
+        /**
+         * ComparisonScopes
+         * @description The three scopes.
+         *
+         *     ``all`` uses each model's own valid points and has no shared axis; ``common``
+         *     keeps every model on their shared points; ``comparable`` drops models below
+         *     50% coverage and then uses the shared points of the rest.
+         */
+        ComparisonScopes: {
+            all: components["schemas"]["ComparisonScope"];
+            common: components["schemas"]["ComparisonScope"];
+            comparable: components["schemas"]["ComparisonScope"];
+        };
+        /**
+         * ComparisonScore
+         * @description One model's rank and metrics inside a scope; rank is null when not ranked.
+         */
+        ComparisonScore: {
+            /** Model */
+            model: string;
+            /** Rank */
+            rank: number | null;
+            /** N Used */
+            n_used: number;
+            metrics: components["schemas"]["ComparisonMetrics"];
+        };
+        /**
+         * Conclusion
+         * @description H4 card computed on all observations up to ``end_time``; not part of any ranking.
+         *
+         *     A quantity that does not exist or a target that is unreachable has value = null
+         *     and the reason in note; an interval that does not exist is null for the same reason.
+         */
+        Conclusion: {
+            /** Dataset */
+            dataset: string;
+            /** Model */
+            model: string;
+            /** Status */
+            status: string;
+            /** N */
+            n: number;
+            /** End Time */
+            end_time: number;
+            /** Censored */
+            censored: boolean;
+            /** Mission */
+            mission: number;
+            /** Target Reliability */
+            target_reliability: number | null;
+            /** Target Intensity */
+            target_intensity: number | null;
+            /** Quantities */
+            quantities: components["schemas"]["ConclusionQuantity"][];
+            bootstrap: components["schemas"]["BootstrapInfo"];
+            /** Assumptions */
+            assumptions: string[];
+            /** Warnings */
+            warnings: string[];
+        };
+        /**
+         * ConclusionQuantity
+         * @description One conclusion quantity with a delta-method and a bootstrap 95% interval.
+         */
+        ConclusionQuantity: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number | null;
+            delta: components["schemas"]["QuantityInterval"] | null;
+            bootstrap: components["schemas"]["QuantityInterval"] | null;
+            /** Note */
+            note: string;
+        };
+        /**
+         * CumulativeAbsError
+         * @description Cumulative absolute error; values align with the scope's indices.
+         */
+        CumulativeAbsError: {
+            /** Model */
+            model: string;
+            /**
+             * Values
+             * @description 与 indices 一一对应；all 口径与 holdout 实验为空数组，缺失点写 null
+             */
+            values: (number | null)[];
         };
         /**
          * Curve
@@ -330,7 +578,7 @@ export interface components {
              * @description 机器可判别的错误码；前端分支用它，展示用 message。
              * @enum {string}
              */
-            code: "invalid_name" | "duplicate_name" | "file_too_large" | "too_many_rows" | "invalid_encoding" | "empty_file" | "invalid_number" | "negative_value" | "non_monotonic_times" | "missing_end_time" | "unsupported_data_kind" | "unknown_dataset" | "storage_error";
+            code: "invalid_name" | "duplicate_name" | "file_too_large" | "too_many_rows" | "invalid_encoding" | "empty_file" | "invalid_number" | "negative_value" | "non_monotonic_times" | "missing_end_time" | "unsupported_data_kind" | "unknown_dataset" | "storage_error" | "unknown_experiment" | "unsupported_model" | "not_applicable" | "invalid_parameter" | "not_rolling" | "prequential_unavailable" | "fit_not_ok";
             /**
              * Message
              * @description 面向用户的可读原因，直接展示，不再拼接英文前缀。
@@ -349,7 +597,7 @@ export interface components {
         };
         /**
          * ErrorResponse
-         * @description Fixed failure envelope for uploads and the three new dataset endpoints.
+         * @description Fixed failure envelope for uploads, dataset and page endpoints.
          */
         ErrorResponse: {
             error: components["schemas"]["ErrorDetail"];
@@ -365,6 +613,18 @@ export interface components {
             time: number;
             /** Interval */
             interval: number;
+        };
+        /**
+         * ExcludedModel
+         * @description A model left out of the comparable scope, with its coverage and the reason.
+         */
+        ExcludedModel: {
+            /** Model */
+            model: string;
+            /** Coverage */
+            coverage: number | null;
+            /** Reason */
+            reason: string;
         };
         /**
          * ExperimentCreated
@@ -643,6 +903,46 @@ export interface components {
             groups: components["schemas"]["GroupObservation"][] | null;
         };
         /**
+         * Plr
+         * @description Sequential likelihood ratio of every other model against the reference.
+         */
+        Plr: {
+            /**
+             * Reference
+             * @description 实际使用的参考模型；请求省略 reference 时回显第一个有预测分布的模型
+             */
+            reference: string;
+            /** Curves */
+            curves: components["schemas"]["PlrCurve"][];
+        };
+        /**
+         * PlrCurve
+         * @description One PLR path; positive values favour the model over the reference.
+         */
+        PlrCurve: {
+            /** Model */
+            model: string;
+            /** Steps */
+            steps: number[];
+            /**
+             * Values
+             * @description 只累加两个模型都有有限对数密度的共同步，因此保证为有限值；缺失步不进入曲线
+             */
+            values: number[];
+        };
+        /**
+         * PlrFinal
+         * @description Final PLR of ``first`` against ``second`` for the pairwise matrix.
+         */
+        PlrFinal: {
+            /** First */
+            first: string;
+            /** Second */
+            second: string;
+            /** Final */
+            final: number;
+        };
+        /**
          * PredictionOut
          * @description One persisted point forecast; status explains any missing value.
          */
@@ -669,6 +969,113 @@ export interface components {
             refitted: boolean | null;
             /** Fit Status */
             fit_status: string | null;
+        };
+        /**
+         * Prequential
+         * @description u-plot, y-plot and PLR for a rolling experiment.
+         */
+        Prequential: {
+            /** Experiment Id */
+            experiment_id: number;
+            /** Common Steps */
+            common_steps: number;
+            /** Models */
+            models: components["schemas"]["PrequentialModel"][];
+            plr: components["schemas"]["Plr"];
+            /** Plr Matrix */
+            plr_matrix: components["schemas"]["PlrFinal"][];
+        };
+        /**
+         * PrequentialModel
+         * @description One model's prequential diagnostics.
+         */
+        PrequentialModel: {
+            /** Model */
+            model: string;
+            /** N */
+            n: number;
+            /** Log Likelihood */
+            log_likelihood: number | null;
+            /** Log Lik Steps */
+            log_lik_steps: number;
+            u_plot: components["schemas"]["UPlot"] | null;
+            y_plot: components["schemas"]["YPlot"] | null;
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * Profile
+         * @description Profile likelihood for go (a, b) or jm (N₀), with the GO surface.
+         */
+        Profile: {
+            /** Dataset */
+            dataset: string;
+            /** Model */
+            model: string;
+            /** N */
+            n: number;
+            /** Parameters */
+            parameters: components["schemas"]["ProfileParameter"][];
+            surface: components["schemas"]["Surface"] | null;
+            /** Surface Note */
+            surface_note: string | null;
+        };
+        /**
+         * ProfileCurve
+         * @description Profile curve points; the log likelihood is the profile value.
+         */
+        ProfileCurve: {
+            /** Values */
+            values: number[];
+            /**
+             * Loglik
+             * @description 不可行点（如 JM 剖面的 −∞）序列化为 null，不截断成一个大数
+             */
+            loglik: (number | null)[];
+        };
+        /**
+         * ProfileInterval
+         * @description Profile interval; a limit that does not exist is null and explained by note.
+         */
+        ProfileInterval: {
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+            /** Note */
+            note: string;
+        };
+        /**
+         * ProfileParameter
+         * @description One parameter's profile; mle is null when the supremum sits on the boundary.
+         */
+        ProfileParameter: {
+            /** Parameter */
+            parameter: string;
+            /** Mle */
+            mle: number | null;
+            /**
+             * Loglik Max
+             * @description 剖面上确界 ℓ_max；mle 为 null 时仍给出边界上的上确界，阈值线取 ℓ_max − threshold
+             */
+            loglik_max: number | null;
+            /** Threshold */
+            threshold: number;
+            interval: components["schemas"]["ProfileInterval"];
+            wald: components["schemas"]["WaldInterval"];
+            curve: components["schemas"]["ProfileCurve"];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * QuantityInterval
+         * @description A 95% interval for one conclusion quantity; a missing limit is null.
+         */
+        QuantityInterval: {
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
         };
         /**
          * Recommendation
@@ -748,6 +1155,30 @@ export interface components {
             reasons: string[];
         };
         /**
+         * ResidualTestOut
+         * @description Residual summary and white-noise tests; tests are null for short series.
+         */
+        ResidualTestOut: {
+            /** Model */
+            model: string;
+            /** N */
+            n: number;
+            /** Mean */
+            mean: number | null;
+            /** Std */
+            std: number | null;
+            /** Skewness */
+            skewness: number | null;
+            /** Ljung Box P */
+            ljung_box_p: number | null;
+            /** Ljung Box Lag */
+            ljung_box_lag: number | null;
+            /** Runs Z */
+            runs_z: number | null;
+            /** Note */
+            note: string;
+        };
+        /**
          * RollingSpecIn
          * @description Rolling window request; omitted values follow the core defaults.
          */
@@ -819,6 +1250,22 @@ export interface components {
             curve_note: string | null;
         };
         /**
+         * Surface
+         * @description GO log-likelihood surface around the MLE.
+         */
+        Surface: {
+            /** A Values */
+            a_values: number[];
+            /** B Values */
+            b_values: number[];
+            /** Delta */
+            delta: number[][];
+            /** Ridge */
+            ridge: number[][];
+            /** Mle */
+            mle: number[] | null;
+        };
+        /**
          * TrendInfo
          * @description Heuristic trend verdict and the evidence behind it.
          */
@@ -838,6 +1285,22 @@ export interface components {
             /** Segment U */
             segment_u?: number | null;
         };
+        /**
+         * UPlot
+         * @description PIT u-plot with the KS distance behind d and its direction.
+         */
+        UPlot: {
+            /** N */
+            n: number;
+            /** D */
+            d: number;
+            /** P Value */
+            p_value: number;
+            /** Direction */
+            direction: string;
+            /** Points */
+            points: number[][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -850,6 +1313,30 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WaldInterval
+         * @description Symmetric Wald interval θ̂ ± 1.96·se, shown next to the profile interval.
+         */
+        WaldInterval: {
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+        };
+        /**
+         * YPlot
+         * @description y-plot of u against its cumulative mean; points are [i/m, y].
+         */
+        YPlot: {
+            /** N */
+            n: number;
+            /** D */
+            d: number;
+            /** P Value */
+            p_value: number;
+            /** Points */
+            points: number[][];
         };
     };
     responses: never;
@@ -1062,6 +1549,84 @@ export interface operations {
             };
         };
     };
+    dataset_profile_datasets__name__profile_get: {
+        parameters: {
+            query: {
+                /** @description go 给出 a、b 两个剖面与曲面；jm 只给 N₀ 剖面 */
+                model: "go" | "jm";
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description 未知数据集、模型不是 go/jm，或数据不是事件数据（code = unknown_dataset / unsupported_model / not_applicable） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_conclusion_datasets__name__conclusion_get: {
+        parameters: {
+            query: {
+                /** @description 只支持 JM、GO、MO、ISS（能力表） */
+                model: "jm" | "go" | "mo" | "iss";
+                /** @description 任务时长 Δ，与数据同单位，必须为正 */
+                mission: number;
+                /** @description 目标可靠度 R*，须在 (0, 1) 内；默认 0.9 */
+                target_reliability?: number | null;
+                /** @description 目标失效强度 λ*，必须为正；不给则不计算对应测试时间 */
+                target_intensity?: number | null;
+                /** @description bootstrap 次数，1–1000；超过 1000 返回 422（code = invalid_parameter） */
+                bootstrap?: number;
+                /** @description bootstrap 随机种子，记录在响应中 */
+                seed?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conclusion"];
+                };
+            };
+            /** @description 未知数据集、模型不在能力表内、分组数据、参数越界或拟合状态不是 OK（code = unknown_dataset / unsupported_model / not_applicable / invalid_parameter / fit_not_ok） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     models_models_get: {
         parameters: {
             query?: never;
@@ -1228,6 +1793,98 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    experiment_comparison_experiments__experiment_id__comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            /** @description 未知实验（code = unknown_experiment） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    experiment_prequential_experiments__experiment_id__prequential_get: {
+        parameters: {
+            query?: {
+                /** @description 参考模型；省略时取该实验第一个有预测分布的模型，Plr.reference 回显实际值 */
+                reference?: string | null;
+            };
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prequential"];
+                };
+            };
+            /** @description 未知实验（code = unknown_experiment） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 迁移前的实验没有 u / logpdf 数据，需重新运行（code = prequential_unavailable） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description holdout 实验没有诊断数据，或 reference 不在模型列表中（code = not_rolling / invalid_parameter） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

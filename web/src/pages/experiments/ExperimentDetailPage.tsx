@@ -127,12 +127,12 @@ export const ExperimentDetailPage: React.FC = () => {
       },
       legend: {
         data: legendData,
-        top: 6,
+        top: 4,
         right: 10,
         type: 'scroll',
         textStyle: { fontSize: 12 },
       },
-      grid: { left: 65, right: 30, bottom: 45, top: 45 },
+      grid: { left: 65, right: 30, bottom: 45, top: 56 },
       xAxis: {
         type: 'value',
         name: `时间 (${observations.unit})`,
@@ -264,12 +264,12 @@ export const ExperimentDetailPage: React.FC = () => {
       },
       legend: {
         data: legendData,
-        top: 6,
+        top: 4,
         right: 10,
         type: 'scroll',
         textStyle: { fontSize: 12 },
       },
-      grid: { left: 65, right: 35, bottom: 45, top: 45 },
+      grid: { left: 65, right: 35, bottom: 45, top: 56 },
       xAxis: {
         type: 'value',
         name: '失效序号',
@@ -333,7 +333,13 @@ export const ExperimentDetailPage: React.FC = () => {
             </span>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link to={`/experiments/${experiment.id}/compare`} className="btn btn-sm">
+              模型对比 →
+            </Link>
+            <Link to={`/diagnose?experiment_id=${experiment.id}`} className="btn btn-sm">
+              序贯诊断 →
+            </Link>
             <Link to={`/datasets/${encodeURIComponent(experiment.dataset)}`} className="btn btn-sm">
               查看数据集 →
             </Link>
@@ -401,7 +407,7 @@ export const ExperimentDetailPage: React.FC = () => {
             </thead>
             <tbody>
               {experiment.runs?.map((run) => {
-                const isFailed = run.status !== 'OK';
+                const isFailed = run.status?.toUpperCase() !== 'OK';
                 // 格式化参数及标准误
                 const paramEntries = Object.entries(run.params || {}).map(([pName, pVal]) => {
                   if (pVal == null) return `${pName}: 无`;
