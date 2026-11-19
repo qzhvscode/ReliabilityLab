@@ -1902,7 +1902,7 @@ components:
       - curve
       - notes
       title: ProfileParameter
-      description: One parameter's profile; mle is null when the supremum sits on the boundary, but loglik_max still reports that supremum so the threshold line can be drawn.
+      description: One parameter's profile; mle is null when the supremum sits on the boundary.
     QuantityInterval:
       properties:
         lower:
