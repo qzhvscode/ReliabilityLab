@@ -550,6 +550,14 @@ export const ConclusionPage: React.FC = () => {
                 onChange={(e) => setMissionInput(e.target.value)}
                 data-testid="input-mission"
               />
+              {datasetDetail?.median != null && datasetDetail.median > 0 && (
+                <div
+                  style={{ fontSize: '11.5px', color: 'var(--ink-soft)', marginTop: '4px' }}
+                  data-testid="mission-median-hint"
+                >
+                  默认取中位间隔 {formatScientific(datasetDetail.median)}，已取 3 位有效数字
+                </div>
+              )}
             </div>
 
             {/* 目标可靠度 R* */}
