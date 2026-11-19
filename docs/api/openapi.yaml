@@ -3,7 +3,7 @@ info:
   title: ReliabilityLab API
   description: 软件可靠性分析平台的 REST 接口：数据集（含上传）、趋势与模型推荐、模型注册表、实验运行与持久化结果，以及 Web 对比页、诊断页、结论卡页所需的对比、预测质量、剖面似然与结论卡。NaN
     和 inf 一律序列化为 null，并保留 status。
-  version: 0.3.0
+  version: 0.3.1
 paths:
   /health:
     get:
@@ -1871,6 +1871,12 @@ components:
           - type: number
           - type: 'null'
           title: Mle
+        loglik_max:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Loglik Max
+          description: 剖面上确界 ℓ_max；mle 为 null 时仍给出边界上的上确界，阈值线取 ℓ_max − threshold
         threshold:
           type: number
           title: Threshold
@@ -1889,13 +1895,14 @@ components:
       required:
       - parameter
       - mle
+      - loglik_max
       - threshold
       - interval
       - wald
       - curve
       - notes
       title: ProfileParameter
-      description: One parameter's profile; mle is null when the supremum sits on the boundary.
+      description: One parameter's profile; mle is null when the supremum sits on the boundary, but loglik_max still reports that supremum so the threshold line can be drawn.
     QuantityInterval:
       properties:
         lower:
