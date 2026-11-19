@@ -553,6 +553,44 @@ def _body_8(report: RunReport) -> str:
     )
 
 
+def _body_conclusion(report: RunReport) -> str:
+    if report.grouped:
+        return '<div class="note">分组数据没有失效时刻，不出结论卡。</div>'
+    if not report.conclusions:
+        return '<div class="note">H2 没有给出拟合成功的首选经典模型，本次未生成结论卡。</div>'
+    parts = [
+        '<p class="meta">默认任务时长 Δ 取失效间隔的中位数 '
+        f"{number(report.conclusion_mission)}；目标可靠度 R* = 0.9。"
+        "结论卡基于全部观测数据，不参与评测排名。</p>"
+    ]
+    for card in report.conclusions:
+        rows = []
+        for item in card.quantities:
+            delta = (
+                "—" if item.delta is None else f"{number(item.delta[0])} – {number(item.delta[1])}"
+            )
+            boot = (
+                "—"
+                if item.bootstrap is None
+                else f"{number(item.bootstrap[0])} – {number(item.bootstrap[1])}"
+            )
+            rows.append([item.label, item.unit, item.value, delta, boot, item.note or "—"])
+        summary = (
+            f"n = {card.n}；T = {number(card.end_time)}；"
+            f"删失 {'是' if card.censored else '否'}；bootstrap B = {card.bootstrap_b}，"
+            f"失败 {card.bootstrap_failed}，种子 {card.seed}，"
+            f"用时 {card.bootstrap_elapsed_s:.1f} 秒"
+        )
+        parts.append(f"<h3>{_esc(card.model)}</h3>")
+        parts.append(f'<p class="meta">{summary}</p>')
+        parts.append(_table(["量", "单位", "点估计", "delta 95%", "bootstrap 95%", "说明"], rows))
+        if card.warnings:
+            parts.append(
+                '<p class="meta">' + "；".join(_esc(item) for item in card.warnings) + "</p>"
+            )
+    return "".join(parts)
+
+
 def _body_9(report: RunReport) -> str:
     versions = report.versions()
     rows = [
@@ -592,6 +630,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("audit", "泄漏审计", _body_7),
     Section("residual", "残差检验", _body_8),
     Section("profile", "似然曲面与剖面区间", _body_profile),
+    Section("conclusion", "可靠性结论卡（H4）", _body_conclusion),
     Section("repro", "可复现信息", _body_9),
 )
 
