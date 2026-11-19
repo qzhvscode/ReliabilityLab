@@ -107,7 +107,18 @@ pip install -e "core[dev,data]" -e "api[dev]"
 uvicorn reliabilitylab_api.main:app --reload
 ```
 
-浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 11 个端点：健康检查、数据集列表/详情/上传、原始观测、模型推荐、模型注册表、实验创建/列表/详情、逐点预测。实验同步执行，结果写入 MySQL。
+浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 15 个端点：健康检查、数据集列表/详情/上传、原始观测、模型推荐、剖面似然、结论卡、模型注册表、实验创建/列表/详情、逐点预测、对比页、预测质量诊断。实验同步执行，结果写入 MySQL。
+
+### 对比页、诊断页与结论卡
+
+| 方法与路径 | 返回 | 说明 |
+|---|---|---|
+| `GET /experiments/{id}/comparison` | `Comparison` | all / common / comparable 三种口径的名次与指标、共同点上的累计绝对误差、覆盖不足清单、残差检验；`all` 口径没有共同横轴，`indices` 与 `cumulative_abs_error` 为空 |
+| `GET /experiments/{id}/prequential?reference=GO` | `Prequential` | u-plot、y-plot、PLR；holdout 返回 422 `not_rolling`，迁移前的旧实验返回 409 `prequential_unavailable` |
+| `GET /datasets/{name}/profile?model=go\|jm` | `Profile` | 剖面似然、Wald 对照与 GO 曲面；上限不存在时为 `null` 并附原因 |
+| `GET /datasets/{name}/conclusion?model=go&mission=7` | `Conclusion` | H4 结论卡；复用 `reliabilitylab.decision.conclusion`，B 上限 1000 |
+
+滚动实验在 `POST /experiments` 时自动记录 `u` 与 `logpdf`（迁移 `0003_prequential`），旧实验需要重新运行才有诊断数据。
 
 ### 上传数据集
 
