@@ -151,8 +151,10 @@ export const api = {
   // 第 6 周（W6）：模型对比与预测诊断
   getExperimentComparison: (id: number | string) =>
     request<Comparison>(`/experiments/${id}/comparison`),
-  getExperimentPrequential: (id: number | string, reference = 'go') =>
-    request<Prequential>(`/experiments/${id}/prequential?reference=${encodeURIComponent(reference)}`),
+  getExperimentPrequential: (id: number | string, reference?: string) => {
+    const q = reference ? `?reference=${encodeURIComponent(reference)}` : '';
+    return request<Prequential>(`/experiments/${id}/prequential${q}`);
+  },
   getDatasetProfile: (name: string, model = 'go') =>
     request<Profile>(`/datasets/${encodeURIComponent(name)}/profile?model=${encodeURIComponent(model.toLowerCase())}`),
 };

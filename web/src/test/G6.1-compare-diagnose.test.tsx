@@ -35,23 +35,25 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
     expect(rows[0]).toHaveTextContent('第 1 名');
     expect(rows[0]).toHaveTextContent('GO');
 
-    // 末行应为未入榜的 BP，且注明未收敛原因
+    // 末行应为未入榜的 BP，且注明原因
     const lastRow = rows[rows.length - 1];
     expect(lastRow).toHaveTextContent('未入榜');
     expect(lastRow).toHaveTextContent('BP');
-    expect(lastRow).toHaveTextContent('滚动步优化发散，有效样本不足');
+    expect(lastRow).toHaveTextContent('低于 50% 准入门槛');
 
     // 验证 R² 负数柱状图卡片与累计绝对误差图卡片正常渲染
     expect(screen.getByTestId('chart-card-r2')).toBeInTheDocument();
     expect(screen.getByTestId('chart-card-cumulative-error')).toBeInTheDocument();
 
-    // 切换口径至严格层 (comparable)
+    // 切换口径至可比层 (comparable)
     const comparableBtn = screen.getByTestId('scope-btn-comparable');
     await user.click(comparableBtn);
 
-    // 切换后，名次表同步刷新（ARIMA 在 comparable 下未入榜并注明原因）
+    // 切换后，名次表同步刷新（ARIMA 在 comparable 下未入榜且样本数为 60）
     await waitFor(() => {
-      expect(screen.getByText('时序模型不满足严格同分布物理假设')).toBeInTheDocument();
+      const arimaRow = screen.getByTestId('compare-row-arima');
+      expect(arimaRow).toHaveTextContent('未入榜');
+      expect(arimaRow).toHaveTextContent('60');
     });
   });
 

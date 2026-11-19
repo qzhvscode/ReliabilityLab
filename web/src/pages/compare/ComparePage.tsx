@@ -321,6 +321,9 @@ export const ComparePage: React.FC = () => {
                 <tbody>
                   {sortedModels.map((row) => {
                     const isUnranked = row.rank == null;
+                    const excludedEntry = comparison.excluded?.find(
+                      (ex) => ex.model === row.model
+                    );
                     return (
                       <tr
                         key={row.model}
@@ -389,7 +392,8 @@ export const ComparePage: React.FC = () => {
                             color: isUnranked ? 'var(--rubric)' : 'var(--ink-soft)',
                           }}
                         >
-                          {row.reason || (isUnranked ? '未收敛或优化停机' : '正常入榜')}
+                          {excludedEntry?.reason ||
+                            (isUnranked ? '覆盖率不足或求解异常，未进入该口径排名' : '正常入榜')}
                         </td>
                       </tr>
                     );
@@ -478,7 +482,9 @@ export const ComparePage: React.FC = () => {
               </div>
             ) : (
               <div className="parch-card" style={{ padding: '24px', color: 'var(--ink-soft)' }}>
-                ◆ 当前实验为时间顺序留出评测 (Holdout)，逐点累计绝对误差曲线仅在滚动一步评测 (Rolling Step) 下生成。
+                {comparison.mode === 'rolling'
+                  ? `◆ 当前口径（${metricScope}）未包含逐点累计绝对误差曲线，请切换至「共同点 (common)」或「可比层 (comparable)」查看。`
+                  : '◆ 当前实验为时间顺序留出评测 (Holdout)，逐点累计绝对误差曲线仅在滚动一步评测 (Rolling Step) 下生成。'}
               </div>
             )}
           </section>

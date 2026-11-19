@@ -30,7 +30,7 @@ export const DiagnosePage: React.FC = () => {
 
   // (1) 序贯诊断状态
   const expId = searchParams.get('experiment_id') || '1';
-  const [referenceModel, setReferenceModel] = useState<string>('go');
+  const [referenceModel, setReferenceModel] = useState<string>('');
 
   // (2) 剖面似然状态
   const datasetName = searchParams.get('dataset') || 'sys1';
@@ -54,7 +54,7 @@ export const DiagnosePage: React.FC = () => {
     error: preError,
   } = useQuery<Prequential>({
     queryKey: ['experiment-prequential', expId, referenceModel],
-    queryFn: () => api.getExperimentPrequential(expId, referenceModel),
+    queryFn: () => api.getExperimentPrequential(expId, referenceModel || undefined),
     retry: false,
   });
 
@@ -420,7 +420,7 @@ export const DiagnosePage: React.FC = () => {
               <span style={{ fontSize: '13px', color: 'var(--ink-soft)' }}>PLR 参考基准：</span>
               <select
                 aria-label="选择 PLR 参考基准模型"
-                value={referenceModel}
+                value={referenceModel || prequential?.plr?.reference || ''}
                 onChange={(e) => setReferenceModel(e.target.value)}
                 className="font-mono"
                 style={{
@@ -430,10 +430,15 @@ export const DiagnosePage: React.FC = () => {
                   fontSize: '13px',
                 }}
               >
-                <option value="go">GO (默认)</option>
-                <option value="mo">MO</option>
-                <option value="jm">JM</option>
-                <option value="iss">ISS</option>
+                {(prequential?.models
+                  ?.filter((m) => m.log_likelihood != null)
+                  .map((m) => m.model) || ['go', 'mo', 'jm', 'iss', 'arima']
+                ).map((mKey) => (
+                  <option key={mKey} value={mKey}>
+                    {mKey.toUpperCase()}
+                    {prequential?.plr?.reference === mKey ? ' (当前)' : ''}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -838,7 +843,7 @@ export const DiagnosePage: React.FC = () => {
                   </div>
                   <EChart options={surfaceChartOption} height={320} />
                   <div className="chart-note">
-                    颜色按 −0.50、−1.92、−3.00 三档似然比差值（Δln L）分段；白色虚线为绘图范围内的似然山脊 â(b)，白色菱形为 MLE 极值点。
+                    颜色按 −0.50、−1.92、−3.00 三档似然比差值（Δln L）分段；白色虚线为似然山脊 â(b)，白色菱形为 MLE 极值点；山脊线超出绘图范围的部分未画出。
                   </div>
                 </div>
               ) : (

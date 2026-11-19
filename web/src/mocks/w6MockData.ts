@@ -18,28 +18,24 @@ export const mockSys1Comparison: Comparison = {
           rank: 1,
           n_used: 68,
           metrics: { mae: 215.4, ae: 12.3, mspe: 58240, rmse: 241.3, r2: 0.812 },
-          reason: null,
         },
         {
           model: 'mo',
           rank: 2,
           n_used: 68,
           metrics: { mae: 228.1, ae: 15.6, mspe: 61400, rmse: 247.8, r2: 0.795 },
-          reason: null,
         },
         {
           model: 'jm',
           rank: 3,
           n_used: 68,
           metrics: { mae: 245.0, ae: 18.2, mspe: 69200, rmse: 263.1, r2: 0.751 },
-          reason: null,
         },
         {
           model: 'iss',
           rank: 4,
           n_used: 68,
           metrics: { mae: 260.5, ae: -22.1, mspe: 74100, rmse: 272.2, r2: 0.724 },
-          reason: null,
         },
         {
           model: 'arima',
@@ -47,14 +43,12 @@ export const mockSys1Comparison: Comparison = {
           n_used: 68,
           // R² 为负，测试柱状图向下画不截断坐标轴
           metrics: { mae: 310.2, ae: 35.4, mspe: 98500, rmse: 313.8, r2: -0.152 },
-          reason: null,
         },
         {
           model: 'bp',
           rank: null,
           n_used: 0,
           metrics: { mae: null, ae: null, mspe: null, rmse: null, r2: null },
-          reason: '滚动步优化发散，有效样本不足',
         },
       ],
       cumulative_abs_error: [
@@ -121,7 +115,6 @@ export const mockSys1Comparison: Comparison = {
           rank: null,
           n_used: 0,
           metrics: { mae: null, ae: null, mspe: null, rmse: null, r2: null },
-          reason: '在共同评测步缺失数据点',
         },
       ],
       cumulative_abs_error: [
@@ -179,7 +172,6 @@ export const mockSys1Comparison: Comparison = {
           rank: null,
           n_used: 60,
           metrics: { mae: 302.5, ae: 33.0, mspe: 96000, rmse: 309.8, r2: -0.138 },
-          reason: '时序模型不满足严格同分布物理假设',
         },
       ],
       cumulative_abs_error: [
@@ -219,7 +211,7 @@ export const mockSys1Comparison: Comparison = {
       ljung_box_p: 0.435,
       ljung_box_lag: 10,
       runs_z: 0.32,
-      note: null,
+      note: '',
     },
     {
       model: 'mo',
@@ -230,7 +222,7 @@ export const mockSys1Comparison: Comparison = {
       ljung_box_p: 0.392,
       ljung_box_lag: 10,
       runs_z: -0.45,
-      note: null,
+      note: '',
     },
     {
       model: 'jm',
@@ -241,7 +233,7 @@ export const mockSys1Comparison: Comparison = {
       ljung_box_p: 0.280,
       ljung_box_lag: 10,
       runs_z: 0.88,
-      note: null,
+      note: '',
     },
     {
       model: 'iss',
@@ -252,7 +244,7 @@ export const mockSys1Comparison: Comparison = {
       ljung_box_p: 0.195,
       ljung_box_lag: 10,
       runs_z: -1.02,
-      note: null,
+      note: '',
     },
     {
       model: 'arima',
@@ -263,7 +255,7 @@ export const mockSys1Comparison: Comparison = {
       ljung_box_p: 0.021,
       ljung_box_lag: 10,
       runs_z: 2.15,
-      note: null,
+      note: '',
     },
     {
       model: 'bp',
@@ -434,7 +426,7 @@ export const mockSys1ProfileGo: Profile = {
       parameter: 'a',
       mle: 142.3,
       threshold: -1.92,
-      interval: { lower: 132.5, upper: 158.2, note: null },
+      interval: { lower: 132.5, upper: 158.2, note: '' },
       wald: { lower: 130.1, upper: 154.5 },
       curve: {
         values: [120, 125, 130, 135, 140, 142.3, 145, 150, 155, 160, 165],
