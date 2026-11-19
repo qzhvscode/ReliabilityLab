@@ -45,6 +45,11 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
     expect(screen.getByTestId('chart-card-r2')).toBeInTheDocument();
     expect(screen.getByTestId('chart-card-cumulative-error')).toBeInTheDocument();
 
+    // 验证残差检验表仅展示后端提供的 note，绝不自行伪造独立性结论
+    const residualTable = screen.getByTestId('residual-tests-table');
+    expect(residualTable).toHaveTextContent('样本量不足，残差白噪声检验不适用');
+    expect(residualTable).not.toHaveTextContent('残差满足随机独立性假设');
+
     // 切换口径至可比层 (comparable)
     const comparableBtn = screen.getByTestId('scope-btn-comparable');
     await user.click(comparableBtn);
@@ -80,10 +85,11 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
     expect(posCell).toHaveStyle({ color: 'var(--olive)' });
     expect(negCell).toHaveStyle({ color: 'var(--rubric)' });
 
-    // 验证对数似然评估表中 BP 的 log_likelihood 为 null 时显示“无（没有预测分布）”
+    // 验证对数似然评估表中仅展示后端 note，不擅自补充“拥有完整的条件预测概率分布”
     const loglikTable = screen.getByTestId('loglik-table');
     expect(loglikTable).toHaveTextContent('BP');
     expect(loglikTable).toHaveTextContent('无（没有预测分布）');
+    expect(loglikTable).not.toHaveTextContent('拥有完整的条件预测概率分布');
   });
 
   it('D3: 422 not_rolling 与 409 prequential_unavailable 各显示对应的提示', async () => {

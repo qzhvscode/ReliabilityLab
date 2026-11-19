@@ -560,40 +560,37 @@ export const ComparePage: React.FC = () => {
                       <th className="text-right">标准差</th>
                       <th className="text-right">Ljung-Box (p)</th>
                       <th className="text-right">Runs (z)</th>
-                      <th>诊断结论说明</th>
+                      <th>说明</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {comparison.residual_tests?.map((r) => {
-                      const hasResult = r.mean != null && r.ljung_box_p != null;
-                      return (
-                        <tr key={r.model}>
-                          <td className="font-mono" style={{ fontWeight: 700 }}>
-                            {r.model.toUpperCase()}
-                          </td>
-                          <td className="text-right font-mono">{r.n}</td>
-                          <td className="text-right font-mono">
-                            {r.mean != null ? formatScientific(r.mean) : <span className="null-text">无</span>}
-                          </td>
-                          <td className="text-right font-mono">
-                            {r.std != null ? formatScientific(r.std) : <span className="null-text">无</span>}
-                          </td>
-                          <td className="text-right font-mono">
-                            {r.ljung_box_p != null ? (
-                              formatScientific(r.ljung_box_p)
-                            ) : (
-                              <span className="null-text">无</span>
-                            )}
-                          </td>
-                          <td className="text-right font-mono">
-                            {r.runs_z != null ? formatScientific(r.runs_z) : <span className="null-text">无</span>}
-                          </td>
-                          <td style={{ fontSize: '12.5px', color: hasResult ? 'var(--ink)' : 'var(--rubric)' }}>
-                            {r.note || (hasResult ? '残差满足随机独立性假设' : '检验不适用')}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {comparison.residual_tests?.map((r) => (
+                      <tr key={r.model}>
+                        <td className="font-mono" style={{ fontWeight: 700 }}>
+                          {r.model.toUpperCase()}
+                        </td>
+                        <td className="text-right font-mono">{r.n}</td>
+                        <td className="text-right font-mono">
+                          {r.mean != null ? formatScientific(r.mean) : <span className="null-text">无</span>}
+                        </td>
+                        <td className="text-right font-mono">
+                          {r.std != null ? formatScientific(r.std) : <span className="null-text">无</span>}
+                        </td>
+                        <td className="text-right font-mono">
+                          {r.ljung_box_p != null ? (
+                            formatScientific(r.ljung_box_p)
+                          ) : (
+                            <span className="null-text">无</span>
+                          )}
+                        </td>
+                        <td className="text-right font-mono">
+                          {r.runs_z != null ? formatScientific(r.runs_z) : <span className="null-text">无</span>}
+                        </td>
+                        <td style={{ fontSize: '12.5px', color: r.note ? 'var(--rubric)' : 'var(--ink-soft)' }}>
+                          {r.note ? r.note : <span className="null-text">—</span>}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

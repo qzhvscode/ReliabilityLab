@@ -501,7 +501,7 @@ export const DiagnosePage: React.FC = () => {
                       <th className="text-right">评测样本数 (n)</th>
                       <th className="text-right">共同评测步数</th>
                       <th className="text-right">序贯联合对数似然 (ln L)</th>
-                      <th>分布说明</th>
+                      <th>说明</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -520,7 +520,7 @@ export const DiagnosePage: React.FC = () => {
                           )}
                         </td>
                         <td style={{ fontSize: '12.5px', color: 'var(--ink-soft)' }}>
-                          {m.note || (m.log_likelihood != null ? '拥有完整的条件预测概率分布' : '无（没有预测分布）')}
+                          {m.note ? m.note : <span className="null-text">—</span>}
                         </td>
                       </tr>
                     ))}
