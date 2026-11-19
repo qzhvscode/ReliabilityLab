@@ -19,6 +19,12 @@ import {
   mockTohmaObservations,
   mockTohmaRecommendation,
 } from './data';
+import {
+  mockSys1ConclusionGo,
+  mockSys1ConclusionJm,
+  mockSys1ConclusionMo,
+  mockUnreliableBootstrapConclusion,
+} from './conclusionMockData';
 import type { DatasetDetail, DatasetSummary } from '../types/api';
 
 // 运行时存储上传的数据集
@@ -315,5 +321,54 @@ export const handlers = [
       return HttpResponse.json(mockSys1Predictions);
     }
     return HttpResponse.json({ detail: `未知实验 ID: ${id}` }, { status: 404 });
+  }),
+
+  // ==================== 第 6 周（W6）G6.2 结论卡接口 ====================
+  http.get('/datasets/:name/conclusion', ({ params, request }) => {
+    const { name } = params;
+    const url = new URL(request.url);
+    const model = (url.searchParams.get('model') || 'go').toLowerCase();
+    const bootstrapStr = url.searchParams.get('bootstrap') || '200';
+    const bootstrapB = Number(bootstrapStr);
+
+    if (bootstrapB > 1000 || bootstrapB < 1) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'invalid_parameter',
+            message: 'bootstrap 次数必须在 1 至 1000 之间',
+            field: 'bootstrap',
+            detail: `bootstrap=${bootstrapB}`,
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    if (!['jm', 'go', 'mo', 'iss'].includes(model)) {
+      return HttpResponse.json(
+        {
+          error: {
+            code: 'unsupported_model',
+            message: `模型 ${model.toUpperCase()} 不支持结论卡分析，仅支持经典模型 JM、GO、MO、ISS`,
+            field: 'model',
+            detail: `unsupported model: ${model}`,
+          },
+        },
+        { status: 422 }
+      );
+    }
+
+    const baseDataset = String(name);
+    if (model === 'mo') {
+      return HttpResponse.json({ ...mockSys1ConclusionMo, dataset: baseDataset });
+    }
+    if (model === 'jm') {
+      return HttpResponse.json({ ...mockSys1ConclusionJm, dataset: baseDataset });
+    }
+    if (model === 'iss') {
+      return HttpResponse.json({ ...mockUnreliableBootstrapConclusion, dataset: baseDataset });
+    }
+    return HttpResponse.json({ ...mockSys1ConclusionGo, dataset: baseDataset });
   }),
 ];

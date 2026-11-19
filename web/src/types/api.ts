@@ -55,3 +55,45 @@ export type Curve = components['schemas']['Curve'];
 export type CurveData = Curve;
 export type MetricValue = components['schemas']['MetricValue'];
 export type PredictionOut = components['schemas']['PredictionOut'];
+
+// ==================== 第 6 周（W6）G6.2 结论卡契约类型 ====================
+// 待 T6.2 合并后通过 npm run gen:api 刷新 api.generated.ts
+
+export interface QuantityInterval {
+  lower: number | null;
+  upper: number | null;
+}
+
+export interface ConclusionQuantity {
+  key: string;
+  label: string;
+  unit: string;
+  value: number | null;
+  delta: QuantityInterval | null;
+  bootstrap: QuantityInterval | null;
+  note: string;
+}
+
+export interface BootstrapInfo {
+  b: number;
+  failed: number;
+  seed: number;
+  reliable: boolean;
+  elapsed_s: number;
+}
+
+export interface Conclusion {
+  dataset: string;
+  model: string;
+  status: string;
+  n: number;
+  end_time: number;
+  censored: boolean;
+  mission: number;
+  target_reliability: number | null;
+  target_intensity: number | null;
+  quantities: ConclusionQuantity[];
+  bootstrap: BootstrapInfo;
+  assumptions: string[];
+  warnings: string[];
+}
