@@ -84,9 +84,12 @@ export const AppLayout: React.FC = () => {
                 </NavLink>
               </li>
               <li>
-                <span className="nav-link-disabled">
-                  结论 <span className="badge-w6">第 6 周</span>
-                </span>
+                <NavLink
+                  to="/conclusion"
+                  className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                >
+                  结论
+                </NavLink>
               </li>
             </ul>
           </nav>

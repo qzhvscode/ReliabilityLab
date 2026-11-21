@@ -8,6 +8,7 @@ import { ExperimentListPage } from './pages/experiments/ExperimentListPage';
 import { ExperimentDetailPage } from './pages/experiments/ExperimentDetailPage';
 import { ComparePage } from './pages/compare/ComparePage';
 import { DiagnosePage } from './pages/diagnose/DiagnosePage';
+import { ConclusionPage } from './pages/conclusion/ConclusionPage';
 
 export const App: React.FC = () => {
   return (
@@ -22,6 +23,7 @@ export const App: React.FC = () => {
         <Route path="experiments/:id/compare" element={<ComparePage />} />
         <Route path="compare" element={<ComparePage />} />
         <Route path="diagnose" element={<DiagnosePage />} />
+        <Route path="conclusion" element={<ConclusionPage />} />
         <Route path="*" element={<Navigate to="/datasets" replace />} />
       </Route>
     </Routes>

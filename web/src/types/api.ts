@@ -56,7 +56,7 @@ export type CurveData = Curve;
 export type MetricValue = components['schemas']['MetricValue'];
 export type PredictionOut = components['schemas']['PredictionOut'];
 
-// ==================== 第 6 周（W6）对比与诊断契约类型（权威来源于 OpenAPI） ====================
+// ==================== 第 6 周（W6）对比、诊断与结论卡契约类型（权威来源于 OpenAPI） ====================
 
 // 对比页 (Comparison)
 export type Comparison = components['schemas']['Comparison'];
@@ -78,3 +78,9 @@ export type PlrMatrixEntry = components['schemas']['PlrFinal'];
 export type Profile = components['schemas']['Profile'];
 export type ProfileParameter = components['schemas']['ProfileParameter'];
 export type ProfileSurface = components['schemas']['Surface'];
+
+// 结论卡页 (Conclusion)
+export type QuantityInterval = components['schemas']['QuantityInterval'];
+export type ConclusionQuantity = components['schemas']['ConclusionQuantity'];
+export type BootstrapInfo = components['schemas']['BootstrapInfo'];
+export type Conclusion = components['schemas']['Conclusion'];

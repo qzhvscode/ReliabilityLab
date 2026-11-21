@@ -5,6 +5,7 @@
 
 import type {
   Comparison,
+  Conclusion,
   DatasetDetail,
   DatasetObservations,
   DatasetRecommendation,
@@ -157,4 +158,36 @@ export const api = {
   },
   getDatasetProfile: (name: string, model = 'go') =>
     request<Profile>(`/datasets/${encodeURIComponent(name)}/profile?model=${encodeURIComponent(model.toLowerCase())}`),
+
+  // 第 6 周（W6）G6.2：可靠性结论卡（H4）
+  getDatasetConclusion: (
+    name: string,
+    params: {
+      model: string;
+      mission: number;
+      target_reliability?: number | null;
+      target_intensity?: number | null;
+      bootstrap?: number;
+      seed?: number;
+    }
+  ) => {
+    const sp = new URLSearchParams();
+    sp.set('model', params.model.toLowerCase());
+    sp.set('mission', String(params.mission));
+    if (params.target_reliability != null) {
+      sp.set('target_reliability', String(params.target_reliability));
+    }
+    if (params.target_intensity != null) {
+      sp.set('target_intensity', String(params.target_intensity));
+    }
+    if (params.bootstrap != null) {
+      sp.set('bootstrap', String(params.bootstrap));
+    }
+    if (params.seed != null) {
+      sp.set('seed', String(params.seed));
+    }
+    return request<Conclusion>(
+      `/datasets/${encodeURIComponent(name)}/conclusion?${sp.toString()}`
+    );
+  },
 };
