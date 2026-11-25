@@ -306,6 +306,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/insights:
+    get:
+      tags:
+      - datasets
+      summary: 数据集解读（规则生成）
+      description: Trend, data conditions, recommendation and fit anomalies as rule-based sentences. Computed
+        on the full data and exploratory, like the recommendation it is derived from.
+      operationId: dataset_insights_datasets__name__insights_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insights'
+        '422':
+          description: 未知数据集或数据无法读取（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /models:
     get:
       tags:
@@ -543,6 +571,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /experiments/{experiment_id}/insights:
+    get:
+      tags:
+      - experiments
+      summary: 实验解读（规则生成）
+      description: Accuracy, coverage, residual and calibration readings of a stored experiment as rule-based
+        sentences. Nothing is refitted.
+      operationId: experiment_insights_experiments__experiment_id__insights_get
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insights'
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AicRow:
@@ -828,6 +890,11 @@ components:
             type: string
           type: array
           title: Warnings
+        findings:
+          items:
+            $ref: '#/components/schemas/FindingOut'
+          type: array
+          title: Findings
       type: object
       required:
       - dataset
@@ -843,6 +910,7 @@ components:
       - bootstrap
       - assumptions
       - warnings
+      - findings
       title: Conclusion
       description: 'H4 card computed on all observations up to ``end_time``; not part of any ranking.
 
@@ -1380,6 +1448,51 @@ components:
       - finished_at
       title: ExperimentSummary
       description: Compact experiment record for lists and creation responses.
+    FindingOut:
+      properties:
+        code:
+          type: string
+          title: Code
+        topic:
+          type: string
+          title: Topic
+          description: trend / data / selection / accuracy / residual / calibration / release
+        level:
+          type: string
+          enum:
+          - info
+          - notice
+          - warning
+          title: Level
+          description: info / notice / warning
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        statement:
+          type: string
+          title: Statement
+          description: 结论：给读者看的一句话
+        method:
+          type: string
+          title: Method
+          description: 方法：检验统计量与依据
+        principle:
+          type: string
+          title: Principle
+          description: 原理：这个判断是什么意思、有什么局限
+      type: object
+      required:
+      - code
+      - topic
+      - level
+      - model
+      - statement
+      - method
+      - principle
+      title: FindingOut
+      description: One rule-based result in three wordings, with the evidence behind it.
     GroupObservation:
       properties:
         index:
@@ -1436,6 +1549,18 @@ components:
       - database
       title: HealthResponse
       description: Service and database readiness, without hiding a degraded database.
+    Insights:
+      properties:
+        findings:
+          items:
+            $ref: '#/components/schemas/FindingOut'
+          type: array
+          title: Findings
+      type: object
+      required:
+      - findings
+      title: Insights
+      description: Rule-based findings; every sentence is derived from computed results.
     LaplacePoint:
       properties:
         k:

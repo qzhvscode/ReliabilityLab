@@ -630,6 +630,31 @@ class BootstrapInfo(BaseModel):
     elapsed_s: float
 
 
+class FindingOut(BaseModel):
+    """One rule-based result in three wordings, with the evidence behind it."""
+
+    code: str
+    topic: str = Field(
+        description=(
+            "trend / data / selection / accuracy / residual / calibration / release"
+        )
+    )
+    level: str = Field(
+        description="info / notice / warning",
+        json_schema_extra={"enum": ["info", "notice", "warning"]},
+    )
+    model: str | None
+    statement: str = Field(description="结论：给读者看的一句话")
+    method: str = Field(description="方法：检验统计量与依据")
+    principle: str = Field(description="原理：这个判断是什么意思、有什么局限")
+
+
+class Insights(BaseModel):
+    """Rule-based findings; every sentence is derived from computed results."""
+
+    findings: list[FindingOut]
+
+
 class Conclusion(BaseModel):
     """H4 card computed on all observations up to ``end_time``; not part of any ranking.
 
@@ -650,3 +675,4 @@ class Conclusion(BaseModel):
     bootstrap: BootstrapInfo
     assumptions: list[str]
     warnings: list[str]
+    findings: list[FindingOut]

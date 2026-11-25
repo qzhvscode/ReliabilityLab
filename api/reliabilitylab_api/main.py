@@ -12,7 +12,7 @@ import math
 import re
 import tempfile
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import UTC
 from functools import lru_cache
 from pathlib import Path
@@ -47,6 +47,17 @@ from reliabilitylab.decision.conclusion import (
 )
 from reliabilitylab.decision.conclusion import (
     conclusion_card,
+)
+from reliabilitylab.decision.insights import (
+    Finding,
+    ModelScore,
+    accuracy_findings,
+    calibration_findings,
+    coverage_finding,
+    dataset_findings,
+    likelihood_finding,
+    release_findings,
+    residual_findings,
 )
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
@@ -95,8 +106,10 @@ from reliabilitylab_api.schemas import (
     ExperimentDetail,
     ExperimentRequest,
     ExperimentSummary,
+    FindingOut,
     GroupObservation,
     HealthResponse,
+    Insights,
     LaplacePoint,
     MeanTest,
     MetricValue,
@@ -700,6 +713,99 @@ def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Pr
     )
 
 
+def _findings(items: Iterable[Finding | None]) -> list[FindingOut]:
+    return [
+        FindingOut(
+            code=item.code,
+            topic=item.topic,
+            level=item.level,
+            model=item.model,
+            statement=item.statement,
+            method=item.method,
+            principle=item.principle,
+        )
+        for item in items
+        if item is not None
+    ]
+
+
+def _experiment_findings(
+    experiment_id: int, detail: dict[str, Any]
+) -> list[Finding | None]:
+    """Findings for one stored experiment, built from the page payloads."""
+    runs = detail["runs"]
+    comparison = _comparison_payload(experiment_id, detail)
+    rolling = detail["mode"] == "rolling"
+    if rolling:
+        scope, label = comparison.scopes.common, "严格层"
+        points = len(scope.indices)
+        if points < 10 and len(comparison.scopes.comparable.indices) > points:
+            scope, label = comparison.scopes.comparable, "可比层"
+            points = len(scope.indices)
+        scored = scope.models
+    else:
+        # Holdout stores no shared points: compare only models scored on every point.
+        totals = {name: len(run["predictions"]) for name, run in runs.items()}
+        scored = [
+            row
+            for row in comparison.scopes.all.models
+            if totals.get(row.model) and row.n_used == totals[row.model]
+        ]
+        label = "留出评测中全部点都有预测的模型"
+        points = max((row.n_used for row in scored), default=0)
+    out: list[Finding | None] = list(
+        accuracy_findings(
+            [
+                ModelScore(
+                    row.model,
+                    row.n_used,
+                    row.metrics.mae,
+                    row.metrics.rmse,
+                    row.metrics.ae,
+                    row.metrics.r2,
+                )
+                for row in scored
+            ],
+            points,
+            scope=label,
+        )
+    )
+    for name, run in runs.items():
+        used = sum(
+            point["status"] == "ok" and point["point"] is not None
+            for point in run["predictions"]
+        )
+        out.append(coverage_finding(name, run["status"], used, len(run["predictions"])))
+    for test in comparison.residual_tests:
+        out.extend(
+            residual_findings(
+                test.model, test.n, test.ljung_box_p, test.ljung_box_lag, test.runs_z
+            )
+        )
+    if rolling and detail["prequential_available"]:
+        try:
+            quality = _evaluate_prequential(experiment_id, detail, None)
+        except ApiError:
+            return out  # no model in this experiment has a predictive density
+        for row in quality.models:
+            u, y = row.u_plot, row.y_plot
+            out.extend(
+                calibration_findings(
+                    row.model,
+                    row.n,
+                    None if u is None else (u.d, u.p_value, u.direction),
+                    None if y is None else (y.d, y.p_value),
+                )
+            )
+        out.append(
+            likelihood_finding(
+                {row.model: row.log_likelihood for row in quality.models},
+                quality.common_steps,
+            )
+        )
+    return out
+
+
 def _conclusion_payload(
     name: str,
     data: EventData | GroupedData,
@@ -799,6 +905,7 @@ def _conclusion_payload(
         ),
         assumptions=list(card.assumptions),
         warnings=list(card.warnings),
+        findings=_findings(release_findings(card)),
     )
 
 
@@ -1453,6 +1560,29 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         )
 
     @application.get(
+        "/datasets/{name}/insights",
+        response_model=Insights,
+        tags=["datasets"],
+        summary="数据集解读（规则生成）",
+        description=(
+            "Trend, data conditions, recommendation and fit anomalies as rule-based "
+            "sentences. Computed on the full data and exploratory, like the "
+            "recommendation it is derived from."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": "未知数据集或数据无法读取（code = unknown_dataset）",
+            }
+        },
+    )
+    def dataset_insights(name: str, session: SessionDep) -> Insights:
+        """Rule-based findings for one dataset."""
+        data, source, sha = _resolve_dataset(session, name)
+        advice = cached_recommendation(name, source, sha, data)
+        return Insights(findings=_findings(dataset_findings(summarize(data), advice)))
+
+    @application.get(
         "/models",
         response_model=list[ModelInfo],
         tags=["models"],
@@ -1704,6 +1834,27 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 field="experiment_id",
             )
         return _evaluate_prequential(experiment_id, detail, reference)
+
+    @application.get(
+        "/experiments/{experiment_id}/insights",
+        response_model=Insights,
+        tags=["experiments"],
+        summary="实验解读（规则生成）",
+        description=(
+            "Accuracy, coverage, residual and calibration readings of a stored "
+            "experiment as rule-based sentences. Nothing is refitted."
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            }
+        },
+    )
+    def experiment_insights(experiment_id: int, session: SessionDep) -> Insights:
+        """Rule-based findings for one experiment."""
+        detail = _load_detail(session, experiment_id)
+        return Insights(findings=_findings(_experiment_findings(experiment_id, detail)))
 
     return application
 

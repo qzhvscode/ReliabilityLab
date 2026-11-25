@@ -15,6 +15,7 @@ import type {
   ExperimentRequest,
   ExperimentSummary,
   HealthResponse,
+  Insights,
   ModelInfo,
   PredictionOut,
   Prequential,
@@ -130,6 +131,12 @@ export const api = {
       method: 'POST',
       body: formData,
     }),
+
+  // 规则解读
+  getDatasetInsights: (name: string) =>
+    request<Insights>(`/datasets/${encodeURIComponent(name)}/insights`),
+  getExperimentInsights: (id: number | string) =>
+    request<Insights>(`/experiments/${id}/insights`),
 
   // 模型注册表
   getModels: () => request<ModelInfo[]>('/models'),

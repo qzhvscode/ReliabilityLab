@@ -4,6 +4,7 @@
  * 严格红线：空值显式显示为“无”，绝不填充为 0
  */
 
+import { InsightsBlock } from '../../components/common/InsightsBlock';
 import { Term } from '../../components/common/Term';
 import React, { useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
@@ -447,6 +448,8 @@ export const DatasetDetailPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      {name && <InsightsBlock kind="dataset" id={name} title="数据解读" />}
 
       {/* 四张学术图表容器 */}
       <section style={{ marginBottom: '36px' }}>

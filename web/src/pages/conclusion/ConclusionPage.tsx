@@ -10,6 +10,7 @@
  * 5. 结论卡基于全部观测数据用于发布决策，不参与评测排名。
  */
 
+import { FindingsPanel } from '../../components/common/Findings';
 import { Term } from '../../components/common/Term';
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -269,6 +270,8 @@ const renderConclusionCard = (card: Conclusion, unitFallback: string) => {
 
       {/* 6. 前提假设、告警与固定声明 */}
       <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <FindingsPanel findings={card.findings} title="发布决策解读" />
+
         {card.assumptions && card.assumptions.length > 0 && (
           <div>
             <b style={{ color: 'var(--ink)' }}>模型前提假设：</b>

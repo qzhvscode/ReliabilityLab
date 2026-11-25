@@ -31,12 +31,17 @@ import {
   mockSys1Prequential,
   mockSys1ProfileGo,
 } from './w6MockData';
+import { mockFindings } from './insightsMockData';
 import type { DatasetDetail, DatasetSummary } from '../types/api';
 
 // 运行时存储上传的数据集
 const uploadedDatasets = new Map<string, DatasetDetail>();
 
 export const handlers = [
+  // 规则解读（模拟）
+  http.get('/datasets/:name/insights', () => HttpResponse.json({ findings: mockFindings })),
+  http.get('/experiments/:id/insights', () => HttpResponse.json({ findings: mockFindings })),
+
   // /health
   http.get('/health', () => {
     return HttpResponse.json(mockHealthOk);
