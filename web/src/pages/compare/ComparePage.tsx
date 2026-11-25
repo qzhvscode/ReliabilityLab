@@ -10,6 +10,7 @@
  * 5. 残差检验表结果为 null 时原样展示 note 说明。
  */
 
+import { Term } from '../../components/common/Term';
 import React, { useState, useMemo, useCallback } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -313,8 +314,8 @@ export const ComparePage: React.FC = () => {
                     <th className="text-right">平均绝对误差 (MAE)</th>
                     <th className="text-right">均方根误差 (RMSE)</th>
                     <th className="text-right">判定系数 (R²)</th>
-                    <th className="text-right">累积相对误差 (AE)</th>
-                    <th className="text-right">均方预测误差 (MSPE)</th>
+                    <th className="text-right">平均相对误差 (AE)<Term k="ae" /></th>
+                    <th className="text-right">均方百分比误差 (MSPE)<Term k="mspe" /></th>
                     <th>评测状态与未入榜原因</th>
                   </tr>
                 </thead>
@@ -393,7 +394,7 @@ export const ComparePage: React.FC = () => {
                           }}
                         >
                           {excludedEntry?.reason ||
-                            (isUnranked ? '覆盖率不足或求解异常，未进入该口径排名' : '正常入榜')}
+                            (isUnranked ? '未排名（接口未给出原因）' : '已排名')}
                         </td>
                       </tr>
                     );
@@ -447,7 +448,7 @@ export const ComparePage: React.FC = () => {
               <div className="chart-card">
                 <div className="chart-header">
                   <span className="chart-no">图 4</span>
-                  <span className="chart-title">累积相对误差 (AE)</span>
+                  <span className="chart-title">平均相对误差 (AE) · 越小越优</span>
                 </div>
                 <EChart options={aeBarOption} height={220} />
               </div>
@@ -456,7 +457,7 @@ export const ComparePage: React.FC = () => {
               <div className="chart-card">
                 <div className="chart-header">
                   <span className="chart-no">图 5</span>
-                  <span className="chart-title">均方预测误差 (MSPE) · 越小越优</span>
+                  <span className="chart-title">均方百分比误差 (MSPE) · 越小越优</span>
                 </div>
                 <EChart options={mspeBarOption} height={220} />
               </div>
@@ -477,7 +478,7 @@ export const ComparePage: React.FC = () => {
                 </div>
                 <EChart options={cumulativeErrorOption} height={320} />
                 <div className="chart-note">
-                  横轴为测试失效序号；曲线斜率越平缓表明该阶段预测越精准。缺失预测或异常未收敛步自动断开连线，不伪造连接。
+                  横轴为测试失效序号；每一步的增量等于该步的绝对误差。没有预测的点断开，不连线。
                 </div>
               </div>
             ) : (

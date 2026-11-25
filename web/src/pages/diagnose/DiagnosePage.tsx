@@ -11,6 +11,7 @@
  * 6. 422 not_rolling 与 409 prequential_unavailable 给出明确针对性引导。
  */
 
+import { Term } from '../../components/common/Term';
 import React, { useState, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -398,7 +399,7 @@ export const DiagnosePage: React.FC = () => {
             {/* 2. u-plot 概率积分校准宫格 */}
             <div style={{ marginBottom: '24px' }}>
               <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '8px', color: 'var(--ink)' }}>
-                ② u-plot 概率积分校准分布检验（每个模型独立考察预测分布形状）
+                ② u-plot 概率积分校准分布检验（每个模型独立考察预测分布形状）<Term k="uplot" />
               </div>
               <div
                 style={{
@@ -419,7 +420,7 @@ export const DiagnosePage: React.FC = () => {
                       </div>
                       <EChart options={createCalibrationPlotOption(m, 'u')} height={200} />
                       <div className="chart-note" style={{ fontSize: '11.5px', color: 'var(--ink-soft)' }}>
-                        曲线在对角线上方表示实际间隔普遍短于预测（偏乐观）
+                        曲线在对角线上方表示偏乐观（实际间隔普遍短于预测），在下方表示偏悲观
                       </div>
                     </div>
                   ))}
@@ -429,7 +430,7 @@ export const DiagnosePage: React.FC = () => {
             {/* 3. y-plot 偏差漂移检验 */}
             <div style={{ marginBottom: '24px' }}>
               <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '8px', color: 'var(--ink)' }}>
-                ③ y-plot 时间漂移校准检验（检验偏差是否随时间漂移）
+                ③ y-plot 时间漂移校准检验（检验偏差是否随时间漂移）<Term k="yplot" />
               </div>
               <div
                 style={{
@@ -470,7 +471,7 @@ export const DiagnosePage: React.FC = () => {
                 <div className="chart-header">
                   <span className="chart-no">图 A</span>
                   <span className="chart-title">
-                    相对基准 ({prequential.plr.reference.toUpperCase()}) 的累计 ln PLR 曲线
+                    相对基准 ({prequential.plr.reference.toUpperCase()}) 的累计 ln PLR 曲线<Term k="plr" />
                   </span>
                 </div>
                 <EChart options={plrChartOption} height={280} />
@@ -644,7 +645,7 @@ export const DiagnosePage: React.FC = () => {
                       <th>参数</th>
                       <th className="text-right">MLE 点估计</th>
                       <th className="text-right">似然比阈值</th>
-                      <th>剖面似然 95% 置信区间</th>
+                      <th>剖面似然 95% 置信区间<Term k="profile" /></th>
                       <th>Wald 95% 置信区间</th>
                       <th>区间可辨识性审计说明</th>
                     </tr>
@@ -720,7 +721,7 @@ export const DiagnosePage: React.FC = () => {
                 >
                   <b>◆ 似然曲面未绘制说明：</b>
                   <div style={{ marginTop: '6px', fontSize: '13.5px', color: 'var(--ink)' }}>
-                    {profile.surface_note || '该模型或数据集下似然曲面未收敛或无有限极值。'}
+                    {profile.surface_note || '接口未给出原因'}
                   </div>
                 </div>
               )}

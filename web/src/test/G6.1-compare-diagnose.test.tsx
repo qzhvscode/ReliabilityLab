@@ -73,7 +73,7 @@ describe('G6.1 对比页与诊断页验收测试 (D1 - D4)', () => {
     const uplotGo = screen.getByTestId('uplot-go');
     expect(uplotGo).toHaveTextContent('D=0.118');
     expect(uplotGo).toHaveTextContent('偏乐观');
-    expect(uplotGo).toHaveTextContent('曲线在对角线上方表示实际间隔普遍短于预测（偏乐观）');
+    expect(uplotGo).toHaveTextContent('曲线在对角线上方表示偏乐观（实际间隔普遍短于预测），在下方表示偏悲观');
 
     // 验证 PLR 终值矩阵按符号着色
     const matrixTable = screen.getByTestId('plr-matrix-table');

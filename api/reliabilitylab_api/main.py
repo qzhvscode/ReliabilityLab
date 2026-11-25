@@ -11,10 +11,12 @@ import hashlib
 import math
 import re
 import tempfile
+from collections import OrderedDict
 from collections.abc import Iterator
 from datetime import UTC
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Any
 
 from fastapi import (
@@ -268,6 +270,33 @@ def _finite(value: Any) -> float | None:
 def cached_summary(name: str, sha256: str) -> Any:
     """EDA summary keyed by (name, checksum); a registry update changes the key."""
     return summarize(load_dataset(name))
+
+
+_RECOMMENDATIONS: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_RECOMMENDATION_LIMIT = 128
+_RECOMMENDATION_LOCK = Lock()
+
+
+def cached_recommendation(
+    name: str, source: str, sha256: str, data: EventData | GroupedData
+) -> Any:
+    """Full-data recommendation; the key holds everything the result depends on.
+
+    An uploaded file's checksum covers its bytes only, so the observation kind, unit
+    and end time are part of the key: the same numbers read another way are other data.
+    """
+    end = float(data.end_time) if isinstance(data, EventData) else None
+    key = (name, source, sha256, data.meta.data_kind.value, data.unit, end)
+    with _RECOMMENDATION_LOCK:
+        if key in _RECOMMENDATIONS:
+            _RECOMMENDATIONS.move_to_end(key)
+            return _RECOMMENDATIONS[key]
+    advice = recommend(data, scope="full_data")
+    with _RECOMMENDATION_LOCK:
+        _RECOMMENDATIONS[key] = advice
+        while len(_RECOMMENDATIONS) > _RECOMMENDATION_LIMIT:
+            _RECOMMENDATIONS.popitem(last=False)
+    return advice
 
 
 def _finite_map(values: dict[str, Any] | None) -> dict[str, float | None] | None:
@@ -1264,8 +1293,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     )
     def dataset_recommendation(name: str, session: SessionDep) -> Recommendation:
         """Run the four-step recommendation on the full data (exploratory)."""
-        data, _source, _sha = _resolve_dataset(session, name)
-        advice = recommend(data, scope="full_data")
+        data, source, sha = _resolve_dataset(session, name)
+        advice = cached_recommendation(name, source, sha, data)
         verdict = advice.trend
         return Recommendation(
             dataset=name,

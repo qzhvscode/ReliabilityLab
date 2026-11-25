@@ -174,7 +174,7 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ isOpen, onClose, onS
 
           <div className="form-group">
             <label className="form-label" htmlFor="upload-endtime">
-              观测截止时间 (可选，用于删失数据)
+              观测截止时间 (可选，仅用于累计失效时刻)
             </label>
             <input
               id="upload-endtime"

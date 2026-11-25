@@ -124,6 +124,6 @@ describe('G5.2 建模页验收测试 (M1 - M4)', () => {
     // 预测对比图渲染
     const predCard = screen.getByTestId('chart-pred');
     expect(predCard).toHaveTextContent('失效间隔点预测对比');
-    expect(predCard).toHaveTextContent('红标为不可辨识/缺失预测点');
+    expect(predCard).toHaveTextContent('红标为没有给出预测的点');
   });
 });

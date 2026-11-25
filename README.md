@@ -35,6 +35,15 @@
 | v0.6.0 | 结论卡（H4）；Web 对比页、诊断页、结论卡页 | 计划中 |
 | v1.0.0 | 答辩版 | 计划中 |
 
+## 一键启动演示
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1        # 启动并打开浏览器
+powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -Stop  # 停止
+```
+
+默认使用独立的 SQLite 演示库 `artifacts/demo.db`，并预置 sys1 的滚动与留出实验、NTDS 前 26 个间隔的数据集。加 `-UseEnv` 时改用 `api/.env` 中配置的数据库。
+
 ## 架构
 
 ```text

@@ -12,25 +12,26 @@ import { EChart } from '../../components/common/EChart';
 import { formatScientific } from '../../utils/format';
 import type { EChartsOption } from 'echarts';
 import type { PredictionOut } from '../../types/api';
+import { Term } from '../../components/common/Term';
 
 const STATUS_EXPLANATIONS: Record<
   string,
   { label: string; badgeClass: string; desc: string }
 > = {
   ok: {
-    label: '求解全部收敛 (OK)',
+    label: '全部点都有预测 (OK)',
     badgeClass: 'badge-olive',
-    desc: '所有模型均成功收敛，预测点均有有效解，无异常截断。',
+    desc: '所有模型在全部评测点上都给出了预测。',
   },
   ok_with_missing: {
     label: '存在缺失预测 (OK with missing)',
     badgeClass: 'badge-amber',
-    desc: '模型拟合成功，但部分预测点无有限解（如中位数不存在、超越定义域等），按科学规则显式记录为缺失。',
+    desc: '没有程序失败，但有模型在部分或全部点上不给出预测（例如参数不可辨识、没有有限中位数、错误已耗尽）。各模型的状态与原因见下表。',
   },
   partial_failure: {
-    label: '部分模型求解失败 (Partial failure)',
+    label: '存在程序失败 (Partial failure)',
     badgeClass: 'badge-rubric',
-    desc: '部分候选模型在优化求解过程中未达到收敛条件或位于边界，单模型失败已隔离，不影响其他模型。',
+    desc: '至少有一次拟合或预测的状态为 FAILED；失败已隔离，不影响其他模型。',
   },
 };
 
@@ -399,7 +400,7 @@ export const ExperimentDetailPage: React.FC = () => {
                 <th>收敛状态</th>
                 <th>估计参数 (± 标准误)</th>
                 <th className="text-right">最大对数似然 (ln L)</th>
-                <th className="text-right">赤池信息量 (AIC)</th>
+                <th className="text-right">赤池信息量 (AIC)<Term k="aic" /></th>
                 <th className="text-right">耗时 (s)</th>
                 <th>求解器</th>
                 <th>求解告警与异常原因</th>
@@ -455,9 +456,7 @@ export const ExperimentDetailPage: React.FC = () => {
                     <td style={{ color: isFailed ? 'var(--rubric)' : 'var(--ink-soft)', fontSize: '12.5px' }}>
                       {run.warnings && run.warnings.length > 0
                         ? run.warnings.join('；')
-                        : isFailed
-                        ? '未收敛或优化停机'
-                        : '正常收敛'}
+                        : '—'}
                     </td>
                   </tr>
                 );
@@ -494,7 +493,7 @@ export const ExperimentDetailPage: React.FC = () => {
                   onClick={() => setMetricScope(sc)}
                   data-testid={`scope-tab-${sc}`}
                 >
-                  {sc === 'all' ? '全部点 (all)' : sc === 'common' ? '共同点 (common)' : '严格层 (comparable)'}
+                  {sc === 'all' ? '全部点 (all)' : sc === 'common' ? '严格层 (common)' : '可比层 (comparable)'}
                 </button>
               ))}
             </div>
@@ -510,8 +509,8 @@ export const ExperimentDetailPage: React.FC = () => {
                 <th className="text-right">平均绝对误差 (MAE)</th>
                 <th className="text-right">均方根误差 (RMSE)</th>
                 <th className="text-right">判定系数 (R²)</th>
-                <th className="text-right">累积相对误差 (AE)</th>
-                <th className="text-right">均方预测误差 (MSPE)</th>
+                <th className="text-right">平均相对误差 (AE)<Term k="ae" /></th>
+                <th className="text-right">均方百分比误差 (MSPE)<Term k="mspe" /></th>
                 <th className="text-right">缺失预测数</th>
               </tr>
             </thead>
@@ -577,7 +576,7 @@ export const ExperimentDetailPage: React.FC = () => {
               {experiment.runs?.filter((r) => !r.curve).map((r) => (
                 <div key={r.model} style={{ color: 'var(--rubric)' }}>
                   ★ <b>{r.model.toUpperCase()} 未绘制均值曲线：</b>
-                  {r.curve_note || '未提供均值函数或优化未收敛'}
+                  {r.curve_note || '—'}
                 </div>
               ))}
             </div>
@@ -595,7 +594,7 @@ export const ExperimentDetailPage: React.FC = () => {
               <EChart options={predictionComparisonChartOption} height={340} />
             )}
             <div className="chart-note">
-              实线为实际失效间隔，虚线为模型预测；图例 RMSE 直接来自指标，红标为不可辨识/缺失预测点。
+              实线为实际失效间隔，虚线为模型预测；图例 RMSE 直接来自指标，红标为没有给出预测的点，悬停查看状态与原因。
             </div>
           </div>
         </div>
