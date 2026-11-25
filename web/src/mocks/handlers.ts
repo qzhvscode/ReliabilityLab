@@ -31,13 +31,21 @@ import {
   mockSys1Prequential,
   mockSys1ProfileGo,
 } from './w6MockData';
-import { mockFindings } from './insightsMockData';
+import { mockAudit, mockFindings, mockSensitivity } from './insightsMockData';
 import type { DatasetDetail, DatasetSummary } from '../types/api';
 
 // 运行时存储上传的数据集
 const uploadedDatasets = new Map<string, DatasetDetail>();
 
 export const handlers = [
+  // 泄漏审计与敏感性（模拟）
+  http.get('/datasets/:name/audit', ({ params }) =>
+    params.name === 'bad'
+      ? HttpResponse.json({ error: { code: 'invalid_parameter', message: '窗口不合法', field: 'n_train', detail: null } }, { status: 422 })
+      : HttpResponse.json(mockAudit)
+  ),
+  http.get('/datasets/:name/sensitivity', () => HttpResponse.json(mockSensitivity)),
+
   // 规则解读（模拟）
   http.get('/datasets/:name/insights', () => HttpResponse.json({ findings: mockFindings })),
   http.get('/experiments/:id/insights', () => HttpResponse.json({ findings: mockFindings })),

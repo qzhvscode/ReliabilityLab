@@ -85,6 +85,10 @@ export type ConclusionQuantity = components['schemas']['ConclusionQuantity'];
 export type BootstrapInfo = components['schemas']['BootstrapInfo'];
 export type Conclusion = components['schemas']['Conclusion'];
 
+// 泄漏审计与敏感性曲线
+export type Audit = components['schemas']['Audit'];
+export type Sensitivity = components['schemas']['Sensitivity'];
+
 // 规则解读
 export type FindingOut = components['schemas']['FindingOut'];
 export type Insights = components['schemas']['Insights'];

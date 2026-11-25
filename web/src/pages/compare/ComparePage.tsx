@@ -25,6 +25,7 @@ export const ComparePage: React.FC = () => {
   const { id: paramId } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const [ensembles, setEnsembles] = useState(false);
   const expId = paramId || searchParams.get('experiment_id') || '1';
 
   // 口径切换：all / common / comparable
@@ -42,8 +43,8 @@ export const ComparePage: React.FC = () => {
     isLoading,
     error,
   } = useQuery<Comparison>({
-    queryKey: ['experiment-comparison', expId],
-    queryFn: () => api.getExperimentComparison(expId),
+    queryKey: ['experiment-comparison', expId, ensembles],
+    queryFn: () => api.getExperimentComparison(expId, ensembles),
   });
 
   // 当前选中口径的数据
@@ -262,6 +263,12 @@ export const ComparePage: React.FC = () => {
       {comparison && (
         <>
           <InsightsBlock kind="experiment" id={String(expId)} title="实验解读" />
+
+          {comparison.mode === 'rolling' && (
+            <label style={{ display: 'block', marginBottom: 12 }}>
+              <input type="checkbox" checked={ensembles} onChange={(e) => setEnsembles(e.target.checked)} /> 加入四种组合模型（权重只用之前的误差；加入后共同点与名次重新计算，解读面板仍只针对单模型）
+            </label>
+          )}
 
           {/* 口径切换面板 */}
           <section className="parch-card" style={{ marginBottom: '24px' }}>

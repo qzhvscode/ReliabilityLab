@@ -173,6 +173,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{name}/sensitivity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 还需测试时间随目标可靠度的变化
+         * @description Required test time over targets from 0.5 to 0.999, from one fit on all observations, with delta intervals. Unreachable targets have wait = null.
+         */
+        get: operations["dataset_sensitivity_datasets__name__sensitivity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 泄漏审计（H5）
+         * @description Same members and test segment, three weight sources: A uses test truth (reproduces the sample project), B a validation tail of the training segment, C only earlier test errors. Synchronous, possibly tens of seconds.
+         */
+        get: operations["dataset_audit_datasets__name__audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 下载完整 HTML 报告
+         * @description Run the whole pipeline (``rlab run``) with default windows and return the single-file report. Built-in event datasets and grouped datasets only; synchronous, about a minute.
+         */
+        get: operations["dataset_report_datasets__name__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models": {
         parameters: {
             query?: never;
@@ -336,6 +396,69 @@ export interface components {
             aic: number | null;
             /** Log Lik */
             log_lik: number | null;
+        };
+        /**
+         * Audit
+         * @description H5 leakage audit: same members and test segment, different weight sources.
+         */
+        Audit: {
+            /** Dataset */
+            dataset: string;
+            /** N Train */
+            n_train: number;
+            /** N Test */
+            n_test: number;
+            /** Tail */
+            tail: number;
+            /** Best Single */
+            best_single: string | null;
+            /** Members */
+            members: components["schemas"]["AuditMember"][];
+            /** Rows */
+            rows: components["schemas"]["AuditRowOut"][];
+        };
+        /**
+         * AuditMember
+         * @description One member's own metrics and how many test points it predicted.
+         */
+        AuditMember: {
+            /** Model */
+            model: string;
+            /** N Used */
+            n_used: number;
+            /** N Total */
+            n_total: number;
+            metrics: components["schemas"]["ComparisonMetrics"];
+        };
+        /**
+         * AuditRowOut
+         * @description One approach (A leaky, B validation tail, C dynamic) with one weighting.
+         */
+        AuditRowOut: {
+            /**
+             * Approach
+             * @enum {string}
+             */
+            approach: "A" | "B" | "C";
+            /** Method */
+            method: string;
+            metrics: components["schemas"]["ComparisonMetrics"];
+            /** N Used */
+            n_used: number;
+            /** Weights */
+            weights: components["schemas"]["AuditWeight"][];
+            /** Note */
+            note: string;
+        };
+        /**
+         * AuditWeight
+         * @description Weight of one member at the last test step.
+         */
+        AuditWeight: {
+            /** Model */
+            model: string;
+            /** Weight */
+            weight: number;
         };
         /** Body_upload_dataset_datasets_post */
         Body_upload_dataset_datasets_post: {
@@ -1336,6 +1459,38 @@ export interface components {
             curve_note: string | null;
         };
         /**
+         * Sensitivity
+         * @description Wait against target reliability; null means unreachable, with the reason.
+         */
+        Sensitivity: {
+            /** Dataset */
+            dataset: string;
+            /** Model */
+            model: string;
+            /** Mission */
+            mission: number;
+            /** Unit */
+            unit: string;
+            /** Points */
+            points: components["schemas"]["SensitivityPointOut"][];
+        };
+        /**
+         * SensitivityPointOut
+         * @description Required test time for one target reliability.
+         */
+        SensitivityPointOut: {
+            /** Target */
+            target: number;
+            /** Wait */
+            wait: number | null;
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+            /** Note */
+            note: string;
+        };
+        /**
          * Surface
          * @description GO log-likelihood surface around the MLE.
          */
@@ -1744,6 +1899,111 @@ export interface operations {
             };
         };
     };
+    dataset_sensitivity_datasets__name__sensitivity_get: {
+        parameters: {
+            query: {
+                /** @description 只支持 JM、GO、MO、ISS */
+                model: "jm" | "go" | "mo" | "iss";
+                /** @description 任务时长 Δ，必须为正 */
+                mission: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sensitivity"];
+                };
+            };
+            /** @description 未知数据集、模型不支持、分组数据、参数越界或拟合状态不是 OK（code = unknown_dataset / unsupported_model / not_applicable / invalid_parameter / fit_not_ok） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_audit_datasets__name__audit_get: {
+        parameters: {
+            query: {
+                /** @description 训练段间隔数 */
+                n_train: number;
+                /** @description 测试段间隔数 */
+                n_test: number;
+                /** @description 验证尾段长度；0 表示训练段的 20% */
+                tail?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Audit"];
+                };
+            };
+            /** @description 未知数据集、分组数据或窗口不合法（code = unknown_dataset / not_applicable / invalid_parameter） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_report_datasets__name__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description 未知数据集，或上传数据集（code = unknown_dataset / not_applicable） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     models_models_get: {
         parameters: {
             query?: never;
@@ -1915,7 +2175,10 @@ export interface operations {
     };
     experiment_comparison_experiments__experiment_id__comparison_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 滚动实验是否加入四种组合模型（由已存预测现算，不落库）；加入后共同点与名次重新计算 */
+                ensembles?: boolean;
+            };
             header?: never;
             path: {
                 experiment_id: number;
