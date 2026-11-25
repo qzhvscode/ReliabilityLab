@@ -205,6 +205,9 @@ def test_openapi_yaml_matches_generated_schema():
         "/datasets/{name}/observations",
         "/datasets/{name}/recommendation",
         "/datasets/{name}/insights",
+        "/datasets/{name}/sensitivity",
+        "/datasets/{name}/audit",
+        "/datasets/{name}/report",
         "/datasets/{name}/profile",
         "/datasets/{name}/conclusion",
         "/models",
@@ -220,7 +223,7 @@ def test_openapi_yaml_matches_generated_schema():
         for item in paths.values()
         for method in item
     )
-    assert operations == 17
+    assert operations == 20
     schemas = committed["components"]["schemas"]
     for name in (
         "ErrorResponse",

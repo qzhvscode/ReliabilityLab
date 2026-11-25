@@ -30,7 +30,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from reliabilitylab.data.contracts import (
     DataKind,
     EventData,
@@ -59,7 +59,17 @@ from reliabilitylab.decision.insights import (
     release_findings,
     residual_findings,
 )
-from reliabilitylab.experiment import ExperimentSpec, model_registry, run_experiment
+from reliabilitylab.decision.sensitivity import sensitivity_curve
+from reliabilitylab.ensemble.audit import AuditReport, AuditSpec
+from reliabilitylab.ensemble.rolling import combine_all
+from reliabilitylab.experiment import (
+    ExperimentSpec,
+    model_registry,
+    run_audit,
+    run_experiment,
+)
+from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
+from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
 from reliabilitylab.validation.profile import (
     Profile as CoreProfile,
@@ -70,7 +80,12 @@ from reliabilitylab.validation.profile import (
 )
 from reliabilitylab.validation.recommend import recommend
 from reliabilitylab.validation.residuals import residual_summary
-from reliabilitylab.validation.rolling import RollingSpec
+from reliabilitylab.validation.rolling import (
+    RollingPoint,
+    RollingResult,
+    RollingSpec,
+    compare_rolling,
+)
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -87,6 +102,10 @@ from reliabilitylab_api.repository import (
 )
 from reliabilitylab_api.schemas import (
     AicRow,
+    Audit,
+    AuditMember,
+    AuditRowOut,
+    AuditWeight,
     BootstrapInfo,
     Comparison,
     ComparisonMetrics,
@@ -132,6 +151,8 @@ from reliabilitylab_api.schemas import (
     RejectedModel,
     ResidualTestOut,
     RunDetail,
+    Sensitivity,
+    SensitivityPointOut,
     Surface,
     TrendInfo,
     UPlot,
@@ -711,6 +732,155 @@ def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Pr
         surface=surface_payload,
         surface_note=surface_note,
     )
+
+
+def _metric_rows(metrics: MetricSet) -> dict[str, dict[str, Any]]:
+    """Metric set in the stored row shape used by the page builders."""
+    shared = {
+        "n_used": metrics.n_used,
+        "n_total": metrics.n_total,
+        "n_missing_pred": metrics.n_missing_pred,
+        "n_ae_undefined": metrics.n_ae_undefined,
+    }
+    return {
+        key: {"value": getattr(metrics, key), **shared}
+        for key in ("mae", "ae", "mspe", "rmse", "r2")
+    }
+
+
+def _with_ensembles(detail: dict[str, Any]) -> dict[str, Any]:
+    """Add the four ensembles to a stored rolling experiment, without persisting them.
+
+    Members are the models of the experiment; weights at each step use earlier steps
+    only (T4.1). Ranks are recomputed because the shared points and the field change.
+    """
+    results: dict[str, RollingResult] = {}
+    for name, run in detail["runs"].items():
+        points = []
+        for row in run["predictions"]:
+            ok = row["status"] == PredStatus.OK.value and row["point"] is not None
+            points.append(
+                RollingPoint(
+                    row["index"] - 1,
+                    float(row["actual"]),
+                    IntervalForecast(
+                        row["index"],
+                        None,
+                        None,
+                        PredStatus.OK if ok else PredStatus.FAILED,
+                        point=float(row["point"]) if ok else None,
+                    ),
+                    False,
+                    FitStatus.OK,
+                    None,
+                    logpdf=row.get("logpdf"),
+                )
+            )
+        metrics = compute_metrics(
+            [p.actual for p in points], [p.forecast.point for p in points]
+        )
+        results[name] = RollingResult(tuple(points), metrics, None, {})
+    combined = combine_all(results)
+    results.update(combined)
+    board = compare_rolling(results)
+    runs: dict[str, Any] = {}
+    for name, result in results.items():
+        base = detail["runs"].get(name)
+        metrics = {"all": _metric_rows(result.metrics)}
+        if name in board.common:
+            metrics["common"] = _metric_rows(board.common[name])
+        if name in board.comparable:
+            metrics["comparable"] = _metric_rows(board.comparable[name])
+        runs[name] = {
+            "status": base["status"] if base else FitStatus.OK.value,
+            "metrics": metrics,
+            "predictions": base["predictions"]
+            if base
+            else [
+                {
+                    "index": point.index,
+                    "actual": point.actual,
+                    "point": point.forecast.point,
+                    "status": point.forecast.status.value,
+                }
+                for point in result.points
+            ],
+        }
+    common = {
+        "indices": list(board.indices),
+        "ranks": board.ranks,
+        "excluded": board.excluded,
+        "comparable_indices": list(board.comparable_indices),
+        "comparable_ranks": board.comparable_ranks,
+    }
+    return {**detail, "runs": runs, "common": common}
+
+
+def _comparison_metrics(metrics: MetricSet) -> ComparisonMetrics:
+    return ComparisonMetrics(
+        mae=_finite(metrics.mae),
+        ae=_finite(metrics.ae),
+        mspe=_finite(metrics.mspe),
+        rmse=_finite(metrics.rmse),
+        r2=_finite(metrics.r2),
+    )
+
+
+def _audit_payload(report: AuditReport) -> Audit:
+    try:
+        best: str | None = report.best_single()[0]
+    except ValueError:
+        best = None  # no member covers half of the test segment
+    return Audit(
+        dataset=report.dataset,
+        n_train=report.spec.n_train,
+        n_test=report.spec.n_test,
+        tail=report.spec.resolved_tail(),
+        best_single=best,
+        members=[
+            AuditMember(
+                model=name,
+                n_used=metrics.n_used,
+                n_total=metrics.n_total,
+                metrics=_comparison_metrics(metrics),
+            )
+            for name, metrics in report.single.items()
+        ],
+        rows=[
+            AuditRowOut(
+                approach=row.approach,
+                method=row.method,
+                metrics=_comparison_metrics(row.metrics),
+                n_used=row.metrics.n_used,
+                weights=[
+                    AuditWeight(model=name, weight=float(weight))
+                    for name, weight in row.weights
+                ],
+                note=row.note,
+            )
+            for row in report.rows
+        ],
+    )
+
+
+_REPORT_LOCK = Lock()
+
+
+def _render_report(name: str) -> bytes:
+    """Run the full pipeline once and return the single-file HTML report.
+
+    pyplot keeps global state, so only one report is built at a time, without a GUI.
+    """
+    import matplotlib
+
+    with _REPORT_LOCK:
+        matplotlib.use("Agg", force=True)
+        from reliabilitylab.report.html import write
+        from reliabilitylab.report.pipeline import RunSpec, run
+
+        with tempfile.TemporaryDirectory() as folder:
+            report = run(RunSpec(name, out=Path(folder)))
+            return write(report, Path(folder) / "report.html").read_bytes()
 
 
 def _findings(items: Iterable[Finding | None]) -> list[FindingOut]:
@@ -1583,6 +1753,162 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return Insights(findings=_findings(dataset_findings(summarize(data), advice)))
 
     @application.get(
+        "/datasets/{name}/sensitivity",
+        response_model=Sensitivity,
+        tags=["datasets"],
+        summary="还需测试时间随目标可靠度的变化",
+        description=(
+            "Required test time over targets from 0.5 to 0.999, from one fit on all "
+            "observations, with delta intervals. Unreachable targets have wait = null."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "未知数据集、模型不支持、分组数据、参数越界或拟合状态不是 OK"
+                    "（code = unknown_dataset / unsupported_model / not_applicable / "
+                    "invalid_parameter / fit_not_ok）"
+                ),
+            }
+        },
+    )
+    def dataset_sensitivity(
+        name: str,
+        model: Annotated[
+            str,
+            Query(
+                description="只支持 JM、GO、MO、ISS",
+                json_schema_extra={"enum": ["jm", "go", "mo", "iss"]},
+            ),
+        ],
+        mission: Annotated[float, Query(description="任务时长 Δ，必须为正")],
+        session: SessionDep,
+    ) -> Sensitivity:
+        """Wait against target reliability for one classical model."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        if not isinstance(data, EventData):
+            raise ApiError(
+                422, "not_applicable", "敏感性曲线只支持事件数据", field="name"
+            )
+        if model.strip().upper() not in CONCLUSION_MODELS:
+            raise ApiError(
+                422, "unsupported_model", "只支持 JM、GO、MO、ISS", field="model"
+            )
+        if not math.isfinite(mission) or mission <= 0:
+            raise ApiError(
+                422, "invalid_parameter", "mission 必须为正", field="mission"
+            )
+        try:
+            curve = sensitivity_curve(data, model, mission=mission)
+        except ValueError as exc:
+            raise ApiError(422, "fit_not_ok", str(exc), field="model") from exc
+        return Sensitivity(
+            dataset=name,
+            model=curve.model,
+            mission=curve.mission,
+            unit=curve.unit,
+            points=[
+                SensitivityPointOut(
+                    target=point.target,
+                    wait=_finite(point.wait),
+                    lower=_finite(point.lower),
+                    upper=_finite(point.upper),
+                    note=point.note,
+                )
+                for point in curve.points
+            ],
+        )
+
+    @application.get(
+        "/datasets/{name}/audit",
+        response_model=Audit,
+        tags=["datasets"],
+        summary="泄漏审计（H5）",
+        description=(
+            "Same members and test segment, three weight sources: A uses test truth "
+            "(reproduces the sample project), B a validation tail of the training "
+            "segment, C only earlier test errors. Synchronous, possibly tens of "
+            "seconds."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "未知数据集、分组数据或窗口不合法"
+                    "（code = unknown_dataset / not_applicable / invalid_parameter）"
+                ),
+            }
+        },
+    )
+    def dataset_audit(
+        name: str,
+        n_train: Annotated[int, Query(description="训练段间隔数")],
+        n_test: Annotated[int, Query(description="测试段间隔数")],
+        session: SessionDep,
+        tail: Annotated[int, Query(description="验证尾段长度；0 表示训练段的 20%")] = 0,
+    ) -> Audit:
+        """Leakage audit with every registered model as a member."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        if not isinstance(data, EventData):
+            raise ApiError(
+                422, "not_applicable", "泄漏审计只支持事件数据", field="name"
+            )
+        if n_train < 1 or n_test < 1 or n_train + n_test > data.n:
+            raise ApiError(
+                422,
+                "invalid_parameter",
+                f"训练段与测试段须为正，且合计不超过 {data.n}",
+                field="n_train",
+            )
+        if tail < 0 or tail >= n_train:
+            raise ApiError(
+                422,
+                "invalid_parameter",
+                "验证尾段须短于训练段且不为负",
+                field="tail",
+            )
+        try:
+            report = run_audit(name, AuditSpec(n_train, n_test, tail=tail), data=data)
+        except ValueError as exc:
+            raise ApiError(422, "invalid_parameter", str(exc), field="n_train") from exc
+        return _audit_payload(report)
+
+    @application.get(
+        "/datasets/{name}/report",
+        response_class=HTMLResponse,
+        tags=["datasets"],
+        summary="下载完整 HTML 报告",
+        description=(
+            "Run the whole pipeline (``rlab run``) with default windows and return the "
+            "single-file report. Built-in event datasets and grouped datasets only; "
+            "synchronous, about a minute."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "未知数据集，或上传数据集"
+                    "（code = unknown_dataset / not_applicable）"
+                ),
+            }
+        },
+    )
+    def dataset_report(name: str, session: SessionDep) -> Response:
+        """Single-file HTML report as a download."""
+        _data, source, _sha = _resolve_dataset(session, name)
+        if source != "builtin":
+            raise ApiError(
+                422, "not_applicable", "完整报告目前只支持内置数据集", field="name"
+            )
+        return Response(
+            _render_report(name),
+            media_type="text/html; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}-report.html"'
+            },
+        )
+
+    @application.get(
         "/models",
         response_model=list[ModelInfo],
         tags=["models"],
@@ -1766,9 +2092,23 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             }
         },
     )
-    def experiment_comparison(experiment_id: int, session: SessionDep) -> Comparison:
+    def experiment_comparison(
+        experiment_id: int,
+        session: SessionDep,
+        ensembles: Annotated[
+            bool,
+            Query(
+                description=(
+                    "滚动实验是否加入四种组合模型（由已存预测现算，不落库）；"
+                    "加入后共同点与名次重新计算"
+                )
+            ),
+        ] = False,
+    ) -> Comparison:
         """Ranking, cumulative errors, coverage and residual tests."""
         detail = _load_detail(session, experiment_id)
+        if ensembles and detail["mode"] == "rolling" and len(detail["runs"]) > 1:
+            detail = _with_ensembles(detail)
         return _comparison_payload(experiment_id, detail)
 
     @application.get(

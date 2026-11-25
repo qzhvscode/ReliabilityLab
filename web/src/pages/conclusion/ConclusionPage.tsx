@@ -10,6 +10,7 @@
  * 5. 结论卡基于全部观测数据用于发布决策，不参与评测排名。
  */
 
+import { SensitivityChart } from '../../components/common/SensitivityChart';
 import { FindingsPanel } from '../../components/common/Findings';
 import { Term } from '../../components/common/Term';
 import React, { useEffect, useState } from 'react';
@@ -271,6 +272,7 @@ const renderConclusionCard = (card: Conclusion, unitFallback: string) => {
       {/* 6. 前提假设、告警与固定声明 */}
       <div style={{ fontSize: '13px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <FindingsPanel findings={card.findings} title="发布决策解读" />
+        <SensitivityChart dataset={card.dataset} model={card.model} mission={card.mission} />
 
         {card.assumptions && card.assumptions.length > 0 && (
           <div>
@@ -496,6 +498,7 @@ export const ConclusionPage: React.FC = () => {
             <Link to={`/datasets/${encodeURIComponent(dataset)}`} className="btn btn-sm">
               查看 {dataset} 数据详情 →
             </Link>
+          <button type="button" className="btn btn-sm" onClick={() => window.print()}>打印 / 导出 PDF</button>
           </div>
         </div>
         <div className="ornament">
@@ -559,7 +562,7 @@ export const ConclusionPage: React.FC = () => {
                   style={{ fontSize: '11.5px', color: 'var(--ink-soft)', marginTop: '4px' }}
                   data-testid="mission-median-hint"
                 >
-                  默认取中位间隔 {formatScientific(datasetDetail.median)}，已取 3 位有效数字
+                  该数据集的中位间隔为 {formatScientific(datasetDetail.median)}，可作参考
                 </div>
               )}
             </div>

@@ -663,3 +663,22 @@ table.academic-table .text-center {
   text-align: left;
   white-space: normal;
 }
+
+/* 打印 / 导出 PDF */
+@media print {
+  .top-nav,
+  .app-footer,
+  button,
+  form,
+  .term-tip {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  .parch-card,
+  .chart-card,
+  table {
+    break-inside: avoid;
+  }
+}

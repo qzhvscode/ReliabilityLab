@@ -334,6 +334,138 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/sensitivity:
+    get:
+      tags:
+      - datasets
+      summary: 还需测试时间随目标可靠度的变化
+      description: Required test time over targets from 0.5 to 0.999, from one fit on all observations,
+        with delta intervals. Unreachable targets have wait = null.
+      operationId: dataset_sensitivity_datasets__name__sensitivity_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+          description: 只支持 JM、GO、MO、ISS
+          enum:
+          - jm
+          - go
+          - mo
+          - iss
+          title: Model
+        description: 只支持 JM、GO、MO、ISS
+      - name: mission
+        in: query
+        required: true
+        schema:
+          type: number
+          description: 任务时长 Δ，必须为正
+          title: Mission
+        description: 任务时长 Δ，必须为正
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sensitivity'
+        '422':
+          description: 未知数据集、模型不支持、分组数据、参数越界或拟合状态不是 OK（code = unknown_dataset / unsupported_model / not_applicable
+            / invalid_parameter / fit_not_ok）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/audit:
+    get:
+      tags:
+      - datasets
+      summary: 泄漏审计（H5）
+      description: 'Same members and test segment, three weight sources: A uses test truth (reproduces
+        the sample project), B a validation tail of the training segment, C only earlier test errors.
+        Synchronous, possibly tens of seconds.'
+      operationId: dataset_audit_datasets__name__audit_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: n_train
+        in: query
+        required: true
+        schema:
+          type: integer
+          description: 训练段间隔数
+          title: N Train
+        description: 训练段间隔数
+      - name: n_test
+        in: query
+        required: true
+        schema:
+          type: integer
+          description: 测试段间隔数
+          title: N Test
+        description: 测试段间隔数
+      - name: tail
+        in: query
+        required: false
+        schema:
+          type: integer
+          description: 验证尾段长度；0 表示训练段的 20%
+          default: 0
+          title: Tail
+        description: 验证尾段长度；0 表示训练段的 20%
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Audit'
+        '422':
+          description: 未知数据集、分组数据或窗口不合法（code = unknown_dataset / not_applicable / invalid_parameter）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/report:
+    get:
+      tags:
+      - datasets
+      summary: 下载完整 HTML 报告
+      description: Run the whole pipeline (``rlab run``) with default windows and return the single-file
+        report. Built-in event datasets and grouped datasets only; synchronous, about a minute.
+      operationId: dataset_report_datasets__name__report_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/html:
+              schema:
+                type: string
+        '422':
+          description: 未知数据集，或上传数据集（code = unknown_dataset / not_applicable）
+          content:
+            text/html:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /models:
     get:
       tags:
@@ -500,6 +632,15 @@ paths:
         schema:
           type: integer
           title: Experiment Id
+      - name: ensembles
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: 滚动实验是否加入四种组合模型（由已存预测现算，不落库）；加入后共同点与名次重新计算
+          default: false
+          title: Ensembles
+        description: 滚动实验是否加入四种组合模型（由已存预测现算，不落库）；加入后共同点与名次重新计算
       responses:
         '200':
           description: Successful Response
@@ -633,6 +774,116 @@ components:
       - log_lik
       title: AicRow
       description: AIC of a likelihood model on the same data; supporting evidence only.
+    Audit:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        n_train:
+          type: integer
+          title: N Train
+        n_test:
+          type: integer
+          title: N Test
+        tail:
+          type: integer
+          title: Tail
+        best_single:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Best Single
+        members:
+          items:
+            $ref: '#/components/schemas/AuditMember'
+          type: array
+          title: Members
+        rows:
+          items:
+            $ref: '#/components/schemas/AuditRowOut'
+          type: array
+          title: Rows
+      type: object
+      required:
+      - dataset
+      - n_train
+      - n_test
+      - tail
+      - best_single
+      - members
+      - rows
+      title: Audit
+      description: 'H5 leakage audit: same members and test segment, different weight sources.'
+    AuditMember:
+      properties:
+        model:
+          type: string
+          title: Model
+        n_used:
+          type: integer
+          title: N Used
+        n_total:
+          type: integer
+          title: N Total
+        metrics:
+          $ref: '#/components/schemas/ComparisonMetrics'
+      type: object
+      required:
+      - model
+      - n_used
+      - n_total
+      - metrics
+      title: AuditMember
+      description: One member's own metrics and how many test points it predicted.
+    AuditRowOut:
+      properties:
+        approach:
+          type: string
+          enum:
+          - A
+          - B
+          - C
+          title: Approach
+        method:
+          type: string
+          title: Method
+        metrics:
+          $ref: '#/components/schemas/ComparisonMetrics'
+        n_used:
+          type: integer
+          title: N Used
+        weights:
+          items:
+            $ref: '#/components/schemas/AuditWeight'
+          type: array
+          title: Weights
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - approach
+      - method
+      - metrics
+      - n_used
+      - weights
+      - note
+      title: AuditRowOut
+      description: One approach (A leaky, B validation tail, C dynamic) with one weighting.
+    AuditWeight:
+      properties:
+        model:
+          type: string
+          title: Model
+        weight:
+          type: number
+          title: Weight
+      type: object
+      required:
+      - model
+      - weight
+      title: AuditWeight
+      description: Weight of one member at the last test step.
     Body_upload_dataset_datasets_post:
       properties:
         file:
@@ -2353,6 +2604,66 @@ components:
       - curve_note
       title: RunDetail
       description: Persisted fit outcome and metrics for one model.
+    Sensitivity:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        model:
+          type: string
+          title: Model
+        mission:
+          type: number
+          title: Mission
+        unit:
+          type: string
+          title: Unit
+        points:
+          items:
+            $ref: '#/components/schemas/SensitivityPointOut'
+          type: array
+          title: Points
+      type: object
+      required:
+      - dataset
+      - model
+      - mission
+      - unit
+      - points
+      title: Sensitivity
+      description: Wait against target reliability; null means unreachable, with the reason.
+    SensitivityPointOut:
+      properties:
+        target:
+          type: number
+          title: Target
+        wait:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Wait
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+        note:
+          type: string
+          title: Note
+      type: object
+      required:
+      - target
+      - wait
+      - lower
+      - upper
+      - note
+      title: SensitivityPointOut
+      description: Required test time for one target reliability.
     Surface:
       properties:
         a_values:

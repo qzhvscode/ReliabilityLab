@@ -4,6 +4,8 @@
  */
 
 import type {
+  Audit,
+  Sensitivity,
   Comparison,
   Conclusion,
   DatasetDetail,
@@ -132,6 +134,23 @@ export const api = {
       body: formData,
     }),
 
+  // 泄漏审计、敏感性曲线、完整报告
+  getDatasetAudit: (name: string, p: { n_train: number; n_test: number; tail: number }) =>
+    request<Audit>(`/datasets/${encodeURIComponent(name)}/audit?n_train=${p.n_train}&n_test=${p.n_test}&tail=${p.tail}`),
+  getSensitivity: (name: string, model: string, mission: number) =>
+    request<Sensitivity>(`/datasets/${encodeURIComponent(name)}/sensitivity?model=${model.toLowerCase()}&mission=${mission}`),
+  // 不能用普通链接：开发代理会把 Accept 含 text/html 的请求当作页面
+  getReport: async (name: string): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/datasets/${encodeURIComponent(name)}/report`, {
+      headers: { Accept: 'application/octet-stream' },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.error?.message ?? `报告生成失败 (${response.status})`);
+    }
+    return response.blob();
+  },
+
   // 规则解读
   getDatasetInsights: (name: string) =>
     request<Insights>(`/datasets/${encodeURIComponent(name)}/insights`),
@@ -157,8 +176,8 @@ export const api = {
   },
 
   // 第 6 周（W6）：模型对比与预测诊断
-  getExperimentComparison: (id: number | string) =>
-    request<Comparison>(`/experiments/${id}/comparison`),
+  getExperimentComparison: (id: number | string, ensembles = false) =>
+    request<Comparison>(`/experiments/${id}/comparison${ensembles ? '?ensembles=true' : ''}`),
   getExperimentPrequential: (id: number | string, reference?: string) => {
     const q = reference ? `?reference=${encodeURIComponent(reference)}` : '';
     return request<Prequential>(`/experiments/${id}/prequential${q}`);

@@ -282,14 +282,19 @@ def run_experiment(
 
 
 def run_audit(
-    dataset: str, spec: AuditSpec, names: list[str] | tuple[str, ...] | None = None
+    dataset: str,
+    spec: AuditSpec,
+    names: list[str] | tuple[str, ...] | None = None,
+    *,
+    data: EventData | None = None,
 ) -> AuditReport:
     """Fit once on the training segment and run the H5 weight audit.
 
     Lives here rather than in :mod:`reliabilitylab.ensemble.audit` because model
     fitting and the registry sit above the ensemble layer.
     """
-    data = load_dataset(dataset)
+    if data is None:
+        data = load_dataset(dataset)
     if not isinstance(data, EventData):
         raise ValueError("leakage audit requires event data")
     if spec.n_train < 1 or spec.n_test < 1 or spec.n_train + spec.n_test > data.n:

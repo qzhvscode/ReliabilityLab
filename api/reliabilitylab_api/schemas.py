@@ -630,6 +630,65 @@ class BootstrapInfo(BaseModel):
     elapsed_s: float
 
 
+class SensitivityPointOut(BaseModel):
+    """Required test time for one target reliability."""
+
+    target: float
+    wait: float | None
+    lower: float | None
+    upper: float | None
+    note: str
+
+
+class Sensitivity(BaseModel):
+    """Wait against target reliability; null means unreachable, with the reason."""
+
+    dataset: str
+    model: str
+    mission: float
+    unit: str
+    points: list[SensitivityPointOut]
+
+
+class AuditMember(BaseModel):
+    """One member's own metrics and how many test points it predicted."""
+
+    model: str
+    n_used: int
+    n_total: int
+    metrics: ComparisonMetrics
+
+
+class AuditWeight(BaseModel):
+    """Weight of one member at the last test step."""
+
+    model: str
+    weight: float
+
+
+class AuditRowOut(BaseModel):
+    """One approach (A leaky, B validation tail, C dynamic) with one weighting."""
+
+    approach: str = Field(json_schema_extra={"enum": ["A", "B", "C"]})
+    method: str
+    metrics: ComparisonMetrics
+    n_used: int
+    weights: list[AuditWeight]
+    note: str
+
+
+class Audit(BaseModel):
+    """H5 leakage audit: same members and test segment, different weight sources."""
+
+    dataset: str
+    n_train: int
+    n_test: int
+    tail: int
+    best_single: str | None
+    members: list[AuditMember]
+    rows: list[AuditRowOut]
+
+
 class FindingOut(BaseModel):
     """One rule-based result in three wordings, with the evidence behind it."""
 

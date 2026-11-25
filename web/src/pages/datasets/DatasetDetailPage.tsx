@@ -4,6 +4,7 @@
  * 严格红线：空值显式显示为“无”，绝不填充为 0
  */
 
+import { ReportButton } from '../../components/datasets/ReportButton';
 import { InsightsBlock } from '../../components/common/InsightsBlock';
 import { Term } from '../../components/common/Term';
 import React, { useMemo } from 'react';
@@ -351,7 +352,13 @@ export const DatasetDetailPage: React.FC = () => {
             >
               发布结论卡 →
             </Link>
-            <Link to={`/modeling?dataset=${encodeURIComponent(detail.name)}`} className="btn btn-primary btn-sm">
+            {detail.source === 'builtin' && (
+            <ReportButton name={detail.name} />
+          )}
+          {detail.data_kind !== 'grouped_counts' && (
+            <Link to={`/audit?dataset=${encodeURIComponent(detail.name)}`} className="btn btn-sm">泄漏审计 →</Link>
+          )}
+          <Link to={`/modeling?dataset=${encodeURIComponent(detail.name)}`} className="btn btn-primary btn-sm">
               使用此数据集建模 →
             </Link>
           </div>
