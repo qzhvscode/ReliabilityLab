@@ -162,7 +162,7 @@ export const AppLayout: React.FC = () => {
       <footer className="app-footer">
         <div className="footer-inner">
           <div>
-            <span>ReliabilityLab · 软件可靠性分析与评测系统 (v0.5.0-dev)</span>
+            <span>ReliabilityLab · 软件可靠性分析与评测系统</span>
           </div>
           <div className="health-indicator">
             {isError ? (

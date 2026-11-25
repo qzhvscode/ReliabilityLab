@@ -10,6 +10,7 @@
  * 5. 结论卡基于全部观测数据用于发布决策，不参与评测排名。
  */
 
+import { Term } from '../../components/common/Term';
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -131,17 +132,17 @@ const renderConclusionCard = (card: Conclusion, unitFallback: string) => {
             <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--ink)' }}>
               {isRelReached ? (
                 <>
-                  达到 R* = {card.target_reliability ?? '0.9'} ：
+                  达到 R* = {card.target_reliability ?? '—'} ：
                   <span style={{ color: 'var(--olive)' }}>当前已达标 (τ = 0)</span>
                 </>
               ) : timeToRel.value == null ? (
                 <>
-                  达到 R* = {card.target_reliability ?? '0.9'} 还需测试：
+                  达到 R* = {card.target_reliability ?? '—'} 还需测试：
                   <span style={{ color: 'var(--rubric)' }}>达不到 / 不适用</span>
                 </>
               ) : (
                 <>
-                  达到 R* = {card.target_reliability ?? '0.9'} 还需测试 τ ={' '}
+                  达到 R* = {card.target_reliability ?? '—'} 还需测试 τ ={' '}
                   <span className="font-mono" style={{ color: 'var(--rubric)', fontSize: '22px' }}>
                     {formatScientific(timeToRel.value)}
                   </span>{' '}
@@ -184,7 +185,7 @@ const renderConclusionCard = (card: Conclusion, unitFallback: string) => {
         >
           <div className="pitfall-title">bootstrap 失败比例超过 20%，区间不可靠</div>
           <div style={{ fontSize: '13px' }}>
-            在 {card.bootstrap.b} 次参数重抽样中共有 {card.bootstrap.failed} 次拟合失败或无解，区间仅供参考。
+            在 {card.bootstrap.b} 组参数 bootstrap 中有 {card.bootstrap.failed} 组拟合失败，区间不可靠。
           </div>
         </div>
       )}
@@ -196,8 +197,8 @@ const renderConclusionCard = (card: Conclusion, unitFallback: string) => {
             <tr>
               <th>结论指标</th>
               <th className="text-right">点估计</th>
-              <th>Delta 方法 95% 区间</th>
-              <th>Bootstrap 95% 区间</th>
+              <th>Delta 方法 95% 区间<Term k="delta" /></th>
+              <th>Bootstrap 95% 区间<Term k="bootstrap" /></th>
               <th>备注与判定说明</th>
             </tr>
           </thead>

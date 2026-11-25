@@ -4,6 +4,7 @@
  * 严格红线：空值显式显示为“无”，绝不填充为 0
  */
 
+import { Term } from '../../components/common/Term';
 import React, { useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -486,7 +487,7 @@ export const DatasetDetailPage: React.FC = () => {
             <div className="chart-note">
               {detail.data_kind === 'grouped_counts'
                 ? '分组数据按每组时间区间统计故障频数。'
-                : '失效间隔点随失效序号呈扩散或上升分布，直观反映系统修复与故障密度。'}
+                : '每个点是一次失效间隔，横轴为失效序号。'}
             </div>
           </div>
 
@@ -494,11 +495,11 @@ export const DatasetDetailPage: React.FC = () => {
           <div className="chart-card" data-testid="chart-laplace">
             <div className="chart-header">
               <span className="chart-no">图 3</span>
-              <span className="chart-title">滚动 Laplace 因子检验曲线</span>
+              <span className="chart-title">滚动 Laplace 因子检验曲线<Term k="laplace" /></span>
             </div>
             <EChart options={laplaceChartOption} height={300} />
             <div className="chart-note">
-              双水平虚线为 ±{detail.trend.threshold || 1.96} 显著性阈值；u(k) &lt; -1.96 判为增长，u(k) &gt; +1.96 判为退化。
+              水平虚线为 ±{formatScientific(detail.trend.threshold)}。末值低于下线判为增长，高于上线判为退化；峰值显著且峰后单独检验也显著时判为 S 型。
             </div>
           </div>
 
@@ -516,7 +517,7 @@ export const DatasetDetailPage: React.FC = () => {
               </div>
             )}
             <div className="chart-note">
-              τ(k) 计算历史平均间隔时长，用于印证 Laplace 趋势判定是否具有物理单调性一致性。
+              τ(k) 是前 k 个间隔的平均值，用于印证 Laplace 判定（描述性判断，不是检验）。
             </div>
           </div>
         </div>
@@ -726,7 +727,7 @@ export const DatasetDetailPage: React.FC = () => {
               <div style={{ marginTop: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
-                    经典似然模型拟合辅助表 (AIC)
+                    经典似然模型拟合辅助表 (AIC)<Term k="aic" />
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--ink-soft)', fontStyle: 'italic' }}>
                     注：AIC 衡量拟合，不衡量预测

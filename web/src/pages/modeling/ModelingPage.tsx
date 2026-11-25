@@ -11,9 +11,9 @@ import { api } from '../../api/client';
 import type { ExperimentRequest } from '../../types/api';
 
 const FAMILY_LABELS: Record<string, string> = {
-  classical: '经典参数模型',
-  data_driven: '数据驱动序列模型',
-  machine_learning: '机器学习模型',
+  classical: '经典可靠性模型',
+  ai: '人工智能模型',
+  timeseries: '时间序列模型',
 };
 
 export const ModelingPage: React.FC = () => {
@@ -306,7 +306,7 @@ export const ModelingPage: React.FC = () => {
                     </div>
 
                     <div style={{ fontSize: '11.5px', color: 'var(--ink-soft)' }}>
-                      {m.assumptions?.[0] || '标准可靠性假设'}
+                      {m.assumptions?.[0] || '—'}
                     </div>
                   </label>
                 );
