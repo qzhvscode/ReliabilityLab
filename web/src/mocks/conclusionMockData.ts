@@ -74,6 +74,7 @@ export const mockSys1ConclusionGo: Conclusion = {
     '排错即时且完美，排除故障时不引入新缺陷',
     '测试剖面与未来运行剖面保持一致',
   ],
+  findings: [],
   warnings: [
     '结论卡基于全部观测数据，不参与评测排名。',
   ],
@@ -138,6 +139,7 @@ export const mockSys1ConclusionJm: Conclusion = {
     '每个残留缺陷引发失效的瞬时概率相等且彼此独立',
     '排错即时完成且不引入新缺陷',
   ],
+  findings: [],
   warnings: [
     'JM 模型在 u-plot 诊断中通常呈现偏乐观倾向，建议结合 GO 模型对照评估。',
   ],
@@ -202,6 +204,7 @@ export const mockSys1ConclusionMo: Conclusion = {
     '失效强度随累计期望失效数呈几何指数下降',
     '模型无总缺陷数上界假设，适合长期持续演化软件',
   ],
+  findings: [],
   warnings: [
     'MO 模型不包含总错误上限参数，剩余错误数恒记为“不适用”。',
   ],
@@ -217,6 +220,7 @@ export const mockUnreliableBootstrapConclusion: Conclusion = {
     reliable: false,
     elapsed_s: 3.41,
   },
+  findings: [],
   warnings: [
     'bootstrap 样本中有 29.0% 未能收敛，失败比例超过 20%，区间不可靠',
   ],

@@ -84,3 +84,7 @@ export type QuantityInterval = components['schemas']['QuantityInterval'];
 export type ConclusionQuantity = components['schemas']['ConclusionQuantity'];
 export type BootstrapInfo = components['schemas']['BootstrapInfo'];
 export type Conclusion = components['schemas']['Conclusion'];
+
+// 规则解读
+export type FindingOut = components['schemas']['FindingOut'];
+export type Insights = components['schemas']['Insights'];

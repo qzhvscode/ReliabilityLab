@@ -124,7 +124,7 @@ describe('G6.2 可靠性结论卡页验收测试 (K1 - K4)', () => {
             elapsed_s: 3.4,
           },
           assumptions: ['NHPP 假设成立'],
-          warnings: [],
+          warnings: [], findings: [],
         });
       })
     );

@@ -10,6 +10,7 @@
  * 5. 残差检验表结果为 null 时原样展示 note 说明。
  */
 
+import { InsightsBlock } from '../../components/common/InsightsBlock';
 import { Term } from '../../components/common/Term';
 import React, { useState, useMemo, useCallback } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
@@ -260,6 +261,8 @@ export const ComparePage: React.FC = () => {
 
       {comparison && (
         <>
+          <InsightsBlock kind="experiment" id={String(expId)} title="实验解读" />
+
           {/* 口径切换面板 */}
           <section className="parch-card" style={{ marginBottom: '24px' }}>
             <div
@@ -290,7 +293,7 @@ export const ComparePage: React.FC = () => {
                     {sc === 'all'
                       ? '全部点 (all)'
                       : sc === 'common'
-                      ? '共同点 (common)'
+                      ? '严格层 (common)'
                       : '可比层 (comparable)'}
                   </button>
                 ))}

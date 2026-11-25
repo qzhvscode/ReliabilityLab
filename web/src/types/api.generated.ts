@@ -153,6 +153,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{name}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 数据集解读（规则生成）
+         * @description Trend, data conditions, recommendation and fit anomalies as rule-based sentences. Computed on the full data and exploratory, like the recommendation it is derived from.
+         */
+        get: operations["dataset_insights_datasets__name__insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models": {
         parameters: {
             query?: never;
@@ -271,6 +291,26 @@ export interface paths {
          * @description u-plot, y-plot and the sequential likelihood ratio for a rolling experiment. Holdout experiments have no prequential predictions and return 422 ``not_rolling``; experiments created before the ``u`` / ``logpdf`` columns existed return 409 ``prequential_unavailable``. Both tell the user to rerun the experiment.
          */
         get: operations["experiment_prequential_experiments__experiment_id__prequential_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{experiment_id}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 实验解读（规则生成）
+         * @description Accuracy, coverage, residual and calibration readings of a stored experiment as rule-based sentences. Nothing is refitted.
+         */
+        get: operations["experiment_insights_experiments__experiment_id__insights_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -457,6 +497,8 @@ export interface components {
             assumptions: string[];
             /** Warnings */
             warnings: string[];
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
         };
         /**
          * ConclusionQuantity
@@ -778,6 +820,42 @@ export interface components {
             finished_at: string;
         };
         /**
+         * FindingOut
+         * @description One rule-based result in three wordings, with the evidence behind it.
+         */
+        FindingOut: {
+            /** Code */
+            code: string;
+            /**
+             * Topic
+             * @description trend / data / selection / accuracy / residual / calibration / release
+             */
+            topic: string;
+            /**
+             * Level
+             * @description info / notice / warning
+             * @enum {string}
+             */
+            level: "info" | "notice" | "warning";
+            /** Model */
+            model: string | null;
+            /**
+             * Statement
+             * @description 结论：给读者看的一句话
+             */
+            statement: string;
+            /**
+             * Method
+             * @description 方法：检验统计量与依据
+             */
+            method: string;
+            /**
+             * Principle
+             * @description 原理：这个判断是什么意思、有什么局限
+             */
+            principle: string;
+        };
+        /**
          * GroupObservation
          * @description One grouping interval and its failure count.
          */
@@ -813,6 +891,14 @@ export interface components {
             database: "ok" | "unavailable";
             /** Detail */
             detail?: string | null;
+        };
+        /**
+         * Insights
+         * @description Rule-based findings; every sentence is derived from computed results.
+         */
+        Insights: {
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
         };
         /**
          * LaplacePoint
@@ -1627,6 +1713,37 @@ export interface operations {
             };
         };
     };
+    dataset_insights_datasets__name__insights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     models_models_get: {
         parameters: {
             query?: never;
@@ -1884,6 +2001,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    experiment_insights_experiments__experiment_id__insights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            /** @description 未知实验（code = unknown_experiment） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

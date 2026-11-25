@@ -44,6 +44,11 @@ export const AppLayout: React.FC = () => {
           <nav>
             <ul className="nav-links">
               <li>
+                <NavLink to="/questions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                  三问
+                </NavLink>
+              </li>
+              <li>
                 <NavLink
                   to="/datasets"
                   className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
