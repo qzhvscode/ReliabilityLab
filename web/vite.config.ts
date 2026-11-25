@@ -43,6 +43,7 @@ export default defineConfig({
       '/health': createProxyOption(),
       '/datasets': createProxyOption(),
       '/models': createProxyOption(),
+      '/custom-models': createProxyOption(),
       '/experiments': createProxyOption(),
     },
   },

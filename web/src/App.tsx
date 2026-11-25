@@ -9,6 +9,7 @@ import { ExperimentDetailPage } from './pages/experiments/ExperimentDetailPage';
 import { ComparePage } from './pages/compare/ComparePage';
 import { DiagnosePage } from './pages/diagnose/DiagnosePage';
 import { ConclusionPage } from './pages/conclusion/ConclusionPage';
+import { CustomModelPage } from './pages/custom/CustomModelPage';
 import { AuditPage } from './pages/audit/AuditPage';
 import { QuestionsPage } from './pages/questions/QuestionsPage';
 
@@ -17,6 +18,7 @@ export const App: React.FC = () => {
     <Routes>
       <Route path="/" element={<AppLayout />}>
         <Route index element={<Navigate to="/datasets" replace />} />
+        <Route path="custom" element={<CustomModelPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="questions" element={<QuestionsPage />} />
         <Route path="datasets" element={<DatasetListPage />} />

@@ -259,6 +259,9 @@ ErrorCode = Literal[
     "not_rolling",
     "prequential_unavailable",
     "fit_not_ok",
+    "invalid_formula",
+    "not_admitted",
+    "unknown_model",
 ]
 
 
@@ -628,6 +631,40 @@ class BootstrapInfo(BaseModel):
         ..., description="失败组占比 ≤ 20% 时为 true；false 表示区间不可靠"
     )
     elapsed_s: float
+
+
+class CustomModelIn(BaseModel):
+    """A mean value function m(t) with positive parameters; parsed, never executed."""
+
+    key: str = Field(description="2–16 位小写字母、数字或下划线，字母开头")
+    expression: str = Field(max_length=200, description="例如 a*(1-exp(-b*t))")
+
+
+class AdmissionCheck(BaseModel):
+    """One admission test."""
+
+    code: str
+    title: str
+    passed: bool
+    skipped: bool
+    detail: str
+
+
+class AdmissionOut(BaseModel):
+    """Admission tests of one candidate; admitted only when none failed."""
+
+    key: str
+    expression: str
+    params: list[str]
+    admitted: bool
+    checks: list[AdmissionCheck]
+
+
+class CustomModelOut(BaseModel):
+    """A stored user formula."""
+
+    key: str
+    expression: str
 
 
 class SensitivityPointOut(BaseModel):

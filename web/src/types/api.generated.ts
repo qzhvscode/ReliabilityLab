@@ -233,6 +233,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/custom-models/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 检查自定义公式（不保存）
+         * @description Parse m(t) and run the admission tests. The expression is evaluated by a whitelisted arithmetic parser; no code is executed.
+         */
+        post: operations["check_custom_model_custom_models_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 已保存的自定义公式
+         * @description Stored formulas, by key.
+         */
+        get: operations["list_custom_models_custom_models_get"];
+        put?: never;
+        /**
+         * 保存通过准入测试的自定义公式
+         * @description Admit again on the server, then store; a failed model is never saved.
+         */
+        post: operations["save_custom_model_custom_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-models/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除自定义公式（已有实验不受影响）
+         * @description Remove a formula; stored experiments keep their results.
+         */
+        delete: operations["delete_custom_model_custom_models__key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/models": {
         parameters: {
             query?: never;
@@ -383,6 +447,38 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdmissionCheck
+         * @description One admission test.
+         */
+        AdmissionCheck: {
+            /** Code */
+            code: string;
+            /** Title */
+            title: string;
+            /** Passed */
+            passed: boolean;
+            /** Skipped */
+            skipped: boolean;
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * AdmissionOut
+         * @description Admission tests of one candidate; admitted only when none failed.
+         */
+        AdmissionOut: {
+            /** Key */
+            key: string;
+            /** Expression */
+            expression: string;
+            /** Params */
+            params: string[];
+            /** Admitted */
+            admitted: boolean;
+            /** Checks */
+            checks: components["schemas"]["AdmissionCheck"][];
+        };
         /**
          * AicRow
          * @description AIC of a likelihood model on the same data; supporting evidence only.
@@ -669,6 +765,32 @@ export interface components {
             m: number[];
         };
         /**
+         * CustomModelIn
+         * @description A mean value function m(t) with positive parameters; parsed, never executed.
+         */
+        CustomModelIn: {
+            /**
+             * Key
+             * @description 2–16 位小写字母、数字或下划线，字母开头
+             */
+            key: string;
+            /**
+             * Expression
+             * @description 例如 a*(1-exp(-b*t))
+             */
+            expression: string;
+        };
+        /**
+         * CustomModelOut
+         * @description A stored user formula.
+         */
+        CustomModelOut: {
+            /** Key */
+            key: string;
+            /** Expression */
+            expression: string;
+        };
+        /**
          * DatasetDetail
          * @description Dataset metadata plus the exploratory summary used by the workbench.
          */
@@ -743,7 +865,7 @@ export interface components {
              * @description 机器可判别的错误码；前端分支用它，展示用 message。
              * @enum {string}
              */
-            code: "invalid_name" | "duplicate_name" | "file_too_large" | "too_many_rows" | "invalid_encoding" | "empty_file" | "invalid_number" | "negative_value" | "non_monotonic_times" | "missing_end_time" | "unsupported_data_kind" | "unknown_dataset" | "storage_error" | "unknown_experiment" | "unsupported_model" | "not_applicable" | "invalid_parameter" | "not_rolling" | "prequential_unavailable" | "fit_not_ok";
+            code: "invalid_name" | "duplicate_name" | "file_too_large" | "too_many_rows" | "invalid_encoding" | "empty_file" | "invalid_number" | "negative_value" | "non_monotonic_times" | "missing_end_time" | "unsupported_data_kind" | "unknown_dataset" | "storage_error" | "unknown_experiment" | "unsupported_model" | "not_applicable" | "invalid_parameter" | "not_rolling" | "prequential_unavailable" | "fit_not_ok" | "invalid_formula" | "not_admitted" | "unknown_model";
             /**
              * Message
              * @description 面向用户的可读原因，直接展示，不再拼接英文前缀。
@@ -2000,6 +2122,139 @@ export interface operations {
                 };
                 content: {
                     "text/html": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    check_custom_model_custom_models_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionOut"];
+                };
+            };
+            /** @description 名称或公式不合法（code = invalid_name / invalid_formula） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_custom_models_custom_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomModelOut"][];
+                };
+            };
+        };
+    };
+    save_custom_model_custom_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomModelOut"];
+                };
+            };
+            /** @description 名称重复（duplicate_name） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 名称或公式不合法，或未通过准入测试（code = invalid_name / invalid_formula / not_admitted） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_custom_model_custom_models__key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未知公式（unknown_model） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

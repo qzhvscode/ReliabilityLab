@@ -466,6 +466,110 @@ paths:
             text/html:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /custom-models/check:
+    post:
+      tags:
+      - models
+      summary: 检查自定义公式（不保存）
+      description: Parse m(t) and run the admission tests. The expression is evaluated by a whitelisted
+        arithmetic parser; no code is executed.
+      operationId: check_custom_model_custom_models_check_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomModelIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdmissionOut'
+        '422':
+          description: 名称或公式不合法（code = invalid_name / invalid_formula）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /custom-models:
+    get:
+      tags:
+      - models
+      summary: 已保存的自定义公式
+      description: Stored formulas, by key.
+      operationId: list_custom_models_custom_models_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/CustomModelOut'
+                type: array
+                title: Response List Custom Models Custom Models Get
+    post:
+      tags:
+      - models
+      summary: 保存通过准入测试的自定义公式
+      description: Admit again on the server, then store; a failed model is never saved.
+      operationId: save_custom_model_custom_models_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomModelIn'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomModelOut'
+        '409':
+          description: 名称重复（duplicate_name）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 名称或公式不合法，或未通过准入测试（code = invalid_name / invalid_formula / not_admitted）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /custom-models/{key}:
+    delete:
+      tags:
+      - models
+      summary: 删除自定义公式（已有实验不受影响）
+      description: Remove a formula; stored experiments keep their results.
+      operationId: delete_custom_model_custom_models__key__delete
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Key
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: 未知公式（unknown_model）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /models:
     get:
       tags:
@@ -748,6 +852,62 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    AdmissionCheck:
+      properties:
+        code:
+          type: string
+          title: Code
+        title:
+          type: string
+          title: Title
+        passed:
+          type: boolean
+          title: Passed
+        skipped:
+          type: boolean
+          title: Skipped
+        detail:
+          type: string
+          title: Detail
+      type: object
+      required:
+      - code
+      - title
+      - passed
+      - skipped
+      - detail
+      title: AdmissionCheck
+      description: One admission test.
+    AdmissionOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        expression:
+          type: string
+          title: Expression
+        params:
+          items:
+            type: string
+          type: array
+          title: Params
+        admitted:
+          type: boolean
+          title: Admitted
+        checks:
+          items:
+            $ref: '#/components/schemas/AdmissionCheck'
+          type: array
+          title: Checks
+      type: object
+      required:
+      - key
+      - expression
+      - params
+      - admitted
+      - checks
+      title: AdmissionOut
+      description: Admission tests of one candidate; admitted only when none failed.
     AicRow:
       properties:
         model:
@@ -1251,6 +1411,37 @@ components:
         the last refit of the window for rolling experiments. ``t`` uses the same unit
 
         and origin as ``Observations.events[].time``.'
+    CustomModelIn:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: 2–16 位小写字母、数字或下划线，字母开头
+        expression:
+          type: string
+          maxLength: 200
+          title: Expression
+          description: 例如 a*(1-exp(-b*t))
+      type: object
+      required:
+      - key
+      - expression
+      title: CustomModelIn
+      description: A mean value function m(t) with positive parameters; parsed, never executed.
+    CustomModelOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        expression:
+          type: string
+          title: Expression
+      type: object
+      required:
+      - key
+      - expression
+      title: CustomModelOut
+      description: A stored user formula.
     DatasetDetail:
       properties:
         name:
@@ -1409,6 +1600,9 @@ components:
           - not_rolling
           - prequential_unavailable
           - fit_not_ok
+          - invalid_formula
+          - not_admitted
+          - unknown_model
           title: Code
           description: 机器可判别的错误码；前端分支用它，展示用 message。
         message:

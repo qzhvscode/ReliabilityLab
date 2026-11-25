@@ -65,6 +65,11 @@ export const AppLayout: React.FC = () => {
                 </NavLink>
               </li>
               <li>
+                <NavLink to="/custom" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                  自定义
+                </NavLink>
+              </li>
+              <li>
                 <NavLink
                   to="/experiments"
                   className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
