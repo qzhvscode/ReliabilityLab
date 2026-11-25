@@ -32,3 +32,19 @@ pytest api/tests
 ```
 
 启动前需按根 README 完成 `.env` 配置与 `alembic upgrade head`、`python -m reliabilitylab_api.import_data`。
+
+## 后台实验、上传预览与数据体检（T7.5）
+
+- `POST /experiment-jobs` 接受与 `POST /experiments` 相同的请求，先校验再排队，返回 202 与任务号；`GET /experiment-jobs/{id}` 查进度，`DELETE` 请求取消。两条路径调用同一个 `run_experiment`，结果一致。
+- 进度 `done / total` 是**预测步数**，不是时间估计。取消在下一步生效；正在调参（BP / SVR）或保存时要等那一段结束。取消与失败都不保存任何结果。
+- 任务只存在服务进程内存中，一次运行一个，最多 10 个未完成。**重启会丢失未完成的实验**，不适合多进程部署（`--workers` 大于 1）。
+- `POST /datasets/preview` 只解析不保存，给出建议口径与逐口径检查；口径最终由用户确认。多列文件用 `column`（从 0 开始）指定列。
+- `GET /datasets/{name}/health` 逐项检查样本量、零间隔、重复取值、记录粒度、离群与最长间隔；不修改数据。
+
+端到端测试（临时 SQLite，使用系统 Edge / Chrome，占用 8000 与 5173 端口）：
+
+```powershell
+cd web
+$env:RLAB_PYTHON = "../.venv/Scripts/python.exe"
+npm run e2e
+```

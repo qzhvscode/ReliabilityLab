@@ -117,6 +117,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/preview:
+    post:
+      tags:
+      - datasets
+      summary: 预览待上传的文件（不保存）
+      description: Show the table, suggest a data kind and check each kind; store nothing.
+      operationId: preview_dataset_datasets_preview_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_preview_dataset_datasets_preview_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadPreview'
+        '413':
+          description: 文件过大或行数过多
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无法解析
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/health:
+    get:
+      tags:
+      - datasets
+      summary: 数据体检
+      description: What the observations can and cannot support; nothing is changed.
+      operationId: dataset_health_datasets__name__health_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Insights'
+        '422':
+          description: 未知数据集（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}/observations:
     get:
       tags:
@@ -649,6 +708,119 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /experiment-jobs:
+    get:
+      tags:
+      - experiments
+      summary: 后台实验列表
+      description: Jobs of this server process, newest first.
+      operationId: list_jobs_experiment_jobs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/JobOut'
+                type: array
+                title: Response List Jobs Experiment Jobs Get
+    post:
+      tags:
+      - experiments
+      summary: 在后台运行实验
+      description: Validate now, run later; poll the job for progress and the experiment id.
+      operationId: create_job_experiment_jobs_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobOut'
+        '429':
+          description: 排队已满（code = too_many_jobs）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /experiment-jobs/{job_id}:
+    get:
+      tags:
+      - experiments
+      summary: 后台实验进度
+      description: Progress counts forecast steps, which do not all take equally long.
+      operationId: job_detail_experiment_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobOut'
+        '404':
+          description: 没有这个任务（code = unknown_job）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - experiments
+      summary: 取消后台实验
+      description: Stop at the next step; a cancelled experiment stores nothing.
+      operationId: cancel_job_experiment_jobs__job_id__delete
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobOut'
+        '404':
+          description: 没有这个任务（code = unknown_job）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /experiments/{experiment_id}:
     get:
       tags:
@@ -1044,6 +1216,28 @@ components:
       - weight
       title: AuditWeight
       description: Weight of one member at the last test step.
+    Body_preview_dataset_datasets_preview_post:
+      properties:
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          title: File
+          description: UTF-8 CSV
+        column:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Column
+          description: 多列文件中要用的列，从 0 开始
+        unit:
+          type: string
+          title: Unit
+          description: 时间单位标签
+          default: time
+      type: object
+      required:
+      - file
+      title: Body_preview_dataset_datasets_preview_post
     Body_upload_dataset_datasets_post:
       properties:
         file:
@@ -1072,6 +1266,12 @@ components:
           - type: 'null'
           title: End Time
           description: 右删失的观测截止时刻
+        column:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Column
+          description: 多列文件中要用的列，从 0 开始
       type: object
       required:
       - file
@@ -1850,7 +2050,7 @@ components:
       - models
       - mode
       title: ExperimentRequest
-      description: Experiment specification submitted to the synchronous runner.
+      description: Experiment specification for a synchronous or background run.
     ExperimentSummary:
       properties:
         id:
@@ -2006,6 +2206,116 @@ components:
       - findings
       title: Insights
       description: Rule-based findings; every sentence is derived from computed results.
+    JobOut:
+      properties:
+        id:
+          type: string
+          title: Id
+        dataset:
+          type: string
+          title: Dataset
+        mode:
+          type: string
+          title: Mode
+        models:
+          items:
+            type: string
+          type: array
+          title: Models
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - saving
+          - done
+          - failed
+          - cancelled
+          title: Status
+        done:
+          type: integer
+          title: Done
+        total:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Total
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+          description: 正在运行的模型
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        started_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finished At
+        experiment_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Experiment Id
+          description: 完成后才有
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        cancel_requested:
+          type: boolean
+          title: Cancel Requested
+      type: object
+      required:
+      - id
+      - dataset
+      - mode
+      - models
+      - status
+      - done
+      - total
+      - model
+      - created_at
+      - started_at
+      - finished_at
+      - experiment_id
+      - error
+      - cancel_requested
+      title: JobOut
+      description: A background experiment; ``done`` / ``total`` count forecast steps.
+    KindCheck:
+      properties:
+        data_kind:
+          type: string
+          title: Data Kind
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        findings:
+          items:
+            $ref: '#/components/schemas/FindingOut'
+          type: array
+          title: Findings
+      type: object
+      required:
+      - data_kind
+      - error
+      - findings
+      title: KindCheck
+      description: Whether the values are acceptable under one data kind.
     LaplacePoint:
       properties:
         k:
@@ -2971,6 +3281,66 @@ components:
       - points
       title: UPlot
       description: PIT u-plot with the KS distance behind d and its direction.
+    UploadPreview:
+      properties:
+        n_rows:
+          type: integer
+          title: N Rows
+        has_header:
+          type: boolean
+          title: Has Header
+        columns:
+          items:
+            type: string
+          type: array
+          title: Columns
+        column:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Column
+          description: 多列且未指定时为 null
+        sample:
+          items:
+            items:
+              type: string
+            type: array
+          type: array
+          title: Sample
+        suggested_kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Suggested Kind
+        confidence:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Confidence
+          description: low / medium
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        kinds:
+          items:
+            $ref: '#/components/schemas/KindCheck'
+          type: array
+          title: Kinds
+      type: object
+      required:
+      - n_rows
+      - has_header
+      - columns
+      - column
+      - sample
+      - suggested_kind
+      - confidence
+      - reason
+      - kinds
+      title: UploadPreview
+      description: What an upload contains; the suggested kind must be confirmed by the user.
     ValidationError:
       properties:
         loc:

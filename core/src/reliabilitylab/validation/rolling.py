@@ -10,6 +10,10 @@ from reliabilitylab.models.base import FitConfig, FitResult, FitStatus, Interval
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 
 
+class RunCancelled(Exception):
+    """Raised by a progress callback to stop a run; never recorded as a model failure."""
+
+
 @dataclass(frozen=True)
 class RollingSpec:
     """First history length, refit interval and last predicted failure index."""
@@ -84,8 +88,12 @@ def run_rolling(
     *,
     record_logpdf: bool = False,
     record_prequential: bool = False,
+    on_step: Callable[[int, int], None] | None = None,
 ) -> RollingResult:
     """Refit on history only; failed fits or predictions remain explicit and isolated.
+
+    ``on_step(done, total)`` is called after each forecast and may raise
+    :class:`RunCancelled`; it receives no data and cannot influence a result.
 
     ``record_logpdf`` stores the predictive log density at each observed interval;
     ensembles need it for PLR weights, other evaluations skip the extra work.
@@ -174,6 +182,8 @@ def run_rolling(
                 u=prequential,
             )
         )
+        if on_step is not None:
+            on_step(i - start + 1, end - start)
     metrics = compute_metrics(
         [p.actual for p in points],
         [p.forecast.point if p.forecast.status is PredStatus.OK else None for p in points],

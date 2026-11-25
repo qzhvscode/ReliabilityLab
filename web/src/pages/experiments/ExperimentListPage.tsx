@@ -7,6 +7,7 @@ import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { ActiveJobs } from '../../components/common/JobProgress';
 
 const STATUS_BADGES: Record<string, { label: string; badgeClass: string }> = {
   ok: { label: '全部收敛 (OK)', badgeClass: 'badge-olive' },
@@ -36,6 +37,8 @@ export const ExperimentListPage: React.FC = () => {
           <span />
         </div>
       </header>
+
+      <ActiveJobs />
 
       {isLoading && (
         <div className="parch-card" style={{ textAlign: 'center', padding: '40px' }}>

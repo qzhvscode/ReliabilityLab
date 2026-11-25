@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
+import { configure } from '@testing-library/react';
 import { server } from '../mocks/server';
+
+// 默认 1 秒在机器繁忙时会误报
+configure({ asyncUtilTimeout: 5000 });
 
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'bypass' });

@@ -92,6 +92,28 @@ jobs:
       - name: SQLite 与 MySQL 迁移和读写测试
         run: pytest api/tests -v
 
+  e2e:
+    name: e2e（前后端冒烟）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: 安装后端
+        run: pip install -e "core[data]" -e "api[dev]"
+      - name: 安装前端
+        working-directory: web
+        run: npm ci
+      - name: 冒烟测试（系统自带 Chrome）
+        working-directory: web
+        run: npm run e2e
+
   web:
     name: web（前端，存在 package.json 时运行）
     runs-on: ubuntu-latest

@@ -45,6 +45,7 @@ export default defineConfig({
       '/models': createProxyOption(),
       '/custom-models': createProxyOption(),
       '/experiments': createProxyOption(),
+      '/experiment-jobs': createProxyOption(),
     },
   },
 });

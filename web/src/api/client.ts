@@ -21,10 +21,12 @@ import type {
   ExperimentSummary,
   HealthResponse,
   Insights,
+  JobOut,
   ModelInfo,
   PredictionOut,
   Prequential,
   Profile,
+  UploadPreview,
 } from '../types/api';
 
 export interface ApiErrorDetail {
@@ -138,6 +140,11 @@ export const api = {
       body: formData,
     }),
 
+  previewDataset: (formData: FormData) =>
+    request<UploadPreview>('/datasets/preview', { method: 'POST', body: formData }),
+  getDatasetHealth: (name: string) =>
+    request<Insights>(`/datasets/${encodeURIComponent(name)}/health`),
+
   // 泄漏审计、敏感性曲线、完整报告
   getDatasetAudit: (name: string, p: { n_train: number; n_test: number; tail: number }) =>
     request<Audit>(`/datasets/${encodeURIComponent(name)}/audit?n_train=${p.n_train}&n_test=${p.n_test}&tail=${p.tail}`),
@@ -179,6 +186,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(spec),
     }),
+  // 后台实验：提交后轮询进度
+  createJob: (spec: ExperimentRequest) =>
+    request<JobOut>('/experiment-jobs', { method: 'POST', body: JSON.stringify(spec) }),
+  getJobs: () => request<JobOut[]>('/experiment-jobs'),
+  getJob: (id: string) => request<JobOut>(`/experiment-jobs/${encodeURIComponent(id)}`),
+  cancelJob: (id: string) =>
+    request<JobOut>(`/experiment-jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getExperiments: (limit = 20) =>
     request<ExperimentSummary[]>(`/experiments?limit=${limit}`),
   getExperimentDetail: (id: number | string) =>

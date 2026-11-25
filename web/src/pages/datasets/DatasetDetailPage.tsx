@@ -457,6 +457,7 @@ export const DatasetDetailPage: React.FC = () => {
       </section>
 
       {name && <InsightsBlock kind="dataset" id={name} title="数据解读" />}
+      {name && <InsightsBlock kind="health" id={name} title="数据体检（只检查，不修改数据）" />}
 
       {/* 四张学术图表容器 */}
       <section style={{ marginBottom: '36px' }}>
