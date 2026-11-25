@@ -13,7 +13,7 @@ import re
 import tempfile
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator
-from datetime import UTC
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
@@ -68,7 +68,10 @@ from reliabilitylab.experiment import (
     run_audit,
     run_experiment,
 )
+from reliabilitylab.extensions import check_formula, check_key, load_plugins_from_env
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
+from reliabilitylab.models.formula import Formula, FormulaError, formula_model
+from reliabilitylab.models.registry import register_model, unregister_model
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
 from reliabilitylab.validation.profile import (
@@ -92,7 +95,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from reliabilitylab_api.config import Settings
-from reliabilitylab_api.models import Dataset, Experiment
+from reliabilitylab_api.models import CustomModel, Dataset, Experiment
 from reliabilitylab_api.repository import (
     dataset_names,
     load_experiment,
@@ -101,6 +104,8 @@ from reliabilitylab_api.repository import (
     store_uploaded_dataset,
 )
 from reliabilitylab_api.schemas import (
+    AdmissionCheck,
+    AdmissionOut,
     AicRow,
     Audit,
     AuditMember,
@@ -116,6 +121,8 @@ from reliabilitylab_api.schemas import (
     ConclusionQuantity,
     CumulativeAbsError,
     Curve,
+    CustomModelIn,
+    CustomModelOut,
     DatasetDetail,
     DatasetSummary,
     ErrorResponse,
@@ -734,6 +741,58 @@ def _profile_payload(name: str, data: EventData | GroupedData, model: str) -> Pr
     )
 
 
+_CUSTOM: dict[str, str] = {}
+_CUSTOM_LOCK = Lock()
+
+
+def _sync_custom(session: Session) -> None:
+    """Make the process registry hold exactly the stored formulas.
+
+    Stored formulas passed admission before they were saved; they are parsed again,
+    never executed. Models registered by local plugins are not touched.
+    """
+    stored = {
+        row.key: row.expression for row in session.scalars(select(CustomModel)).all()
+    }
+    with _CUSTOM_LOCK:
+        for key in set(_CUSTOM) - set(stored):
+            unregister_model(key)
+            del _CUSTOM[key]
+        for key, expression in stored.items():
+            if _CUSTOM.get(key) != expression:
+                register_model(key, formula_model(key, expression))
+                _CUSTOM[key] = expression
+
+
+def _admission(payload: CustomModelIn) -> AdmissionOut:
+    """Parse and test a formula, mapping malformed input to the envelope."""
+    key = payload.key.strip()
+    try:
+        check_key(key)
+        formula = Formula(payload.expression)
+        report = check_formula(key, payload.expression)
+    except FormulaError as exc:
+        raise ApiError(422, "invalid_formula", str(exc), field="expression") from exc
+    except ValueError as exc:
+        raise ApiError(422, "invalid_name", str(exc), field="key") from exc
+    return AdmissionOut(
+        key=key,
+        expression=formula.expression,
+        params=list(formula.params),
+        admitted=report.admitted,
+        checks=[
+            AdmissionCheck(
+                code=item.code,
+                title=item.title,
+                passed=item.passed,
+                skipped=item.skipped,
+                detail=item.detail,
+            )
+            for item in report.checks
+        ],
+    )
+
+
 def _metric_rows(metrics: MetricSet) -> dict[str, dict[str, Any]]:
     """Metric set in the stored row shape used by the page builders."""
     shared = {
@@ -1107,6 +1166,7 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
     """Validate a request against the registry and build a core specification."""
     if payload.dataset not in set(dataset_names(session)):
         raise HTTPException(422, f"未知数据集：{payload.dataset}")
+    _sync_custom(session)
     registry = model_registry()
     names = [name.strip().lower() for name in payload.models]
     if any(not name for name in names):
@@ -1908,14 +1968,117 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             },
         )
 
+    @application.post(
+        "/custom-models/check",
+        response_model=AdmissionOut,
+        tags=["models"],
+        summary="检查自定义公式（不保存）",
+        description=(
+            "Parse m(t) and run the admission tests. The expression is evaluated by a "
+            "whitelisted arithmetic parser; no code is executed."
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "名称或公式不合法（code = invalid_name / invalid_formula）"
+                ),
+            }
+        },
+    )
+    def check_custom_model(payload: CustomModelIn) -> AdmissionOut:
+        """Admission report without saving anything."""
+        return _admission(payload)
+
+    @application.get(
+        "/custom-models",
+        response_model=list[CustomModelOut],
+        tags=["models"],
+        summary="已保存的自定义公式",
+    )
+    def list_custom_models(session: SessionDep) -> list[CustomModelOut]:
+        """Stored formulas, by key."""
+        rows = session.scalars(select(CustomModel).order_by(CustomModel.key)).all()
+        return [CustomModelOut(key=r.key, expression=r.expression) for r in rows]
+
+    @application.post(
+        "/custom-models",
+        response_model=CustomModelOut,
+        status_code=201,
+        tags=["models"],
+        summary="保存通过准入测试的自定义公式",
+        responses={
+            409: {"model": ErrorResponse, "description": "名称重复（duplicate_name）"},
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "名称或公式不合法，或未通过准入测试"
+                    "（code = invalid_name / invalid_formula / not_admitted）"
+                ),
+            },
+        },
+    )
+    def save_custom_model(
+        payload: CustomModelIn, session: SessionDep
+    ) -> CustomModelOut:
+        """Admit again on the server, then store; a failed model is never saved."""
+        key = payload.key.strip()
+        _sync_custom(session)
+        if key in _CUSTOM or (key in model_registry()):
+            raise ApiError(409, "duplicate_name", f"名称已存在：{key}", field="key")
+        report = _admission(payload)
+        if not report.admitted:
+            failed = "；".join(
+                f"{c.title}：{c.detail}" for c in report.checks if not c.passed
+            )
+            raise ApiError(
+                422, "not_admitted", f"未通过准入测试：{failed}", field="expression"
+            )
+        session.add(
+            CustomModel(
+                key=key,
+                expression=report.expression,
+                created_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+        )
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            session.rollback()
+            raise ApiError(
+                409, "duplicate_name", f"名称已存在：{key}", field="key"
+            ) from exc
+        _sync_custom(session)
+        return CustomModelOut(key=key, expression=report.expression)
+
+    @application.delete(
+        "/custom-models/{key}",
+        status_code=204,
+        tags=["models"],
+        summary="删除自定义公式（已有实验不受影响）",
+        responses={
+            404: {"model": ErrorResponse, "description": "未知公式（unknown_model）"}
+        },
+    )
+    def delete_custom_model(key: str, session: SessionDep) -> Response:
+        """Remove a formula; stored experiments keep their results."""
+        row = session.get(CustomModel, key)
+        if row is None:
+            raise ApiError(404, "unknown_model", f"未知公式：{key}", field="key")
+        session.delete(row)
+        session.commit()
+        _sync_custom(session)
+        return Response(status_code=204)
+
     @application.get(
         "/models",
         response_model=list[ModelInfo],
         tags=["models"],
         summary="模型注册表",
     )
-    def models() -> list[ModelInfo]:
+    def models(session: SessionDep) -> list[ModelInfo]:
         """List registered models and their model cards."""
+        _sync_custom(session)
         rows = []
         for key, factory in model_registry().items():
             card = factory().describe()
@@ -2199,4 +2362,5 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     return application
 
 
+load_plugins_from_env()
 app = create_app()

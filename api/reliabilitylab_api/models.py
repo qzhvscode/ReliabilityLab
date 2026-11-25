@@ -131,6 +131,16 @@ class Prediction(Base):
     """Predictive log density at the observed interval, used by PLR."""
 
 
+class CustomModel(Base):
+    """A user formula that passed the admission tests (migration 0004)."""
+
+    __tablename__ = "custom_models"
+    __table_args__ = ({"mysql_charset": "utf8mb4"},)
+    key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    expression: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Metric(Base):
     __tablename__ = "metrics"
     __table_args__ = (

@@ -46,6 +46,18 @@ export const handlers = [
   ),
   http.get('/datasets/:name/sensitivity', () => HttpResponse.json(mockSensitivity)),
 
+  // 自定义公式（模拟）
+  http.get('/custom-models', () => HttpResponse.json([])),
+  http.post('/custom-models/check', async ({ request }) => {
+    const body = (await request.json()) as { key: string; expression: string };
+    const admitted = !body.expression.includes('bad');
+    return HttpResponse.json({
+      ...body, params: ['a', 'b'], admitted,
+      checks: [{ code: 'mean', title: '均值函数与强度一致', passed: admitted, skipped: false, detail: admitted ? '' : '模拟：出现下降' }],
+    });
+  }),
+  http.post('/custom-models', async ({ request }) => HttpResponse.json(await request.json(), { status: 201 })),
+
   // 规则解读（模拟）
   http.get('/datasets/:name/insights', () => HttpResponse.json({ findings: mockFindings })),
   http.get('/experiments/:id/insights', () => HttpResponse.json({ findings: mockFindings })),

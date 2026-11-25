@@ -21,7 +21,7 @@ from reliabilitylab.ensemble.audit import (
     ready_for_prediction,
 )
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
-from reliabilitylab.models.registry import model_registry
+from reliabilitylab.models.registry import builtin_registry, model_registry
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE, TimeSeriesTuner
 from reliabilitylab.validation.holdout import HoldoutPoint, HoldoutResult, HoldoutSpec, run_holdout
@@ -303,7 +303,7 @@ def run_audit(
     if tail >= spec.n_train:
         raise ValueError("validation tail must be shorter than the training segment")
     registry = model_registry()
-    keys = [key.strip().lower() for key in names] if names else list(registry)
+    keys = [key.strip().lower() for key in names] if names else list(builtin_registry())
     unknown = [key for key in keys if key not in registry]
     if unknown:
         raise ValueError(f"unknown models: {', '.join(unknown)}")

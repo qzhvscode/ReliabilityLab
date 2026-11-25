@@ -4,6 +4,9 @@
  */
 
 import type {
+  AdmissionOut,
+  CustomModelIn,
+  CustomModelOut,
   Audit,
   Sensitivity,
   Comparison,
@@ -112,6 +115,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     throw error;
   }
 
+  if (response.status === 204) return null as T;
   return response.json();
 }
 
@@ -150,6 +154,15 @@ export const api = {
     }
     return response.blob();
   },
+
+  // 自定义公式模型
+  getCustomModels: () => request<CustomModelOut[]>('/custom-models'),
+  checkCustomModel: (body: CustomModelIn) =>
+    request<AdmissionOut>('/custom-models/check', { method: 'POST', body: JSON.stringify(body) }),
+  saveCustomModel: (body: CustomModelIn) =>
+    request<CustomModelOut>('/custom-models', { method: 'POST', body: JSON.stringify(body) }),
+  deleteCustomModel: (key: string) =>
+    request<null>(`/custom-models/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
   // 规则解读
   getDatasetInsights: (name: string) =>

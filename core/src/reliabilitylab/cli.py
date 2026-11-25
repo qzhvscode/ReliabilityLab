@@ -870,5 +870,27 @@ def conclude(
         typer.echo(f"表: {target_path}")
 
 
+plugin_app = typer.Typer(help="本机 Python 插件模型")
+app.add_typer(plugin_app, name="plugin")
+
+
+@plugin_app.command("check")
+def plugin_check(path: Path) -> None:
+    """对插件文件逐项做准入测试（会执行该文件的代码，只用于你信任的本机文件）。"""
+    from reliabilitylab.extensions import load_plugin_file
+
+    if not path.is_file():
+        raise typer.BadParameter(f"没有找到文件：{path}")
+    admitted = True
+    for item in load_plugin_file(path, register=False):
+        admitted &= item.admitted
+        typer.echo(f"{item.key or path.name}：{'通过' if item.admitted else '未通过'} {item.error}")
+        for check in item.report.checks if item.report else ():
+            mark = "跳过" if check.skipped else "通过" if check.passed else "失败"
+            typer.echo(f"  [{mark}] {check.title}{'：' + check.detail if check.detail else ''}")
+    if not admitted:
+        raise typer.Exit(1)
+
+
 if __name__ == "__main__":
     app()

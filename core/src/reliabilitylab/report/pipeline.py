@@ -21,6 +21,7 @@ from reliabilitylab.ensemble.audit import AuditReport, AuditSpec
 from reliabilitylab.ensemble.rolling import combine_all
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_audit, run_experiment
 from reliabilitylab.models.base import FitResult, FitStatus
+from reliabilitylab.models.registry import builtin_registry
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
@@ -119,7 +120,7 @@ def _resolve_models(spec: RunSpec, grouped: bool) -> list[str]:
     elif grouped:
         names = [key for key in GROUPED_MODELS if key in registry]
     else:
-        names = list(registry)
+        names = list(builtin_registry())
     unknown = [name for name in names if name not in registry]
     if unknown:
         raise ValueError(f"unknown models: {', '.join(unknown)}")
