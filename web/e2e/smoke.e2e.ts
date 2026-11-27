@@ -1,0 +1,99 @@
+/**
+ * 端到端冒烟：真实前端 + 真实后端 + 临时 SQLite，不使用模拟数据
+ */
+import { test, expect, type Page } from '@playwright/test';
+
+// 40 个间隔：前 20 个短、后 20 个长，用于走通流程，不代表真实失效记录
+const INTERVALS = Array.from({ length: 40 }, (_, i) => 5 + ((i * 37) % 23) + (i >= 20 ? 40 : 0));
+const csv = (text: string) => ({ name: 'demo.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+
+const upload = async (page: Page, name: string) => {
+  await page.goto('/datasets');
+  await page.getByText('＋ 导入外部数据').click();
+  await page.getByLabel(/选择数据文件/).setInputFiles(csv(`gap\n${INTERVALS.join('\n')}\n`));
+  await expect(page.getByTestId('upload-preview')).toContainText('共 40 行数据');
+  await expect(page.getByTestId('upload-preview')).toContainText('建议口径：失效间隔');
+  await page.getByLabel(/数据集名称/).fill(name);
+  await page.getByRole('button', { name: '确认导入' }).click();
+  await expect(page).toHaveURL(new RegExp(`/datasets/${name}$`));
+};
+
+test.beforeEach(({ page }) => {
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+});
+
+test('上传 → 体检 → 滚动实验 → 对比 → 诊断 → 结论卡', async ({ page }) => {
+  await upload(page, 'e2e_demo');
+  await expect(page.getByText('数据体检（只检查，不修改数据）')).toBeVisible();
+  await expect(page.getByTestId('finding-sample_size')).toContainText('40 次失效');
+
+  await page.goto('/modeling?dataset=e2e_demo');
+  await page.getByRole('button', { name: '清空' }).click();
+  await page.getByRole('checkbox', { name: /^GO/ }).check();
+  await page.getByRole('checkbox', { name: /^MO/ }).check();
+  await page.getByRole('radio', { name: /滚动一步/ }).check();
+  await page.getByRole('button', { name: /开始运行实验/ }).click();
+  await expect(page).toHaveURL(/\/experiments\/\d+$/, { timeout: 120_000 });
+  await expect(page.getByTestId('param-row-GO')).toBeVisible();
+  await expect(page.getByTestId('param-row-MO')).toBeVisible();
+  const id = page.url().split('/').pop();
+
+  await page.goto(`/experiments/${id}/compare`);
+  await expect(page.getByRole('cell', { name: 'GO', exact: true }).first()).toBeVisible();
+  await page.goto(`/diagnose?dataset=e2e_demo&experiment_id=${id}`);
+  await expect(page.getByText(/u-plot/i).first()).toBeVisible();
+  await page.goto('/conclusion?dataset=e2e_demo');
+  await expect(page.getByRole('heading').first()).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('提交出错时提示出现在视野内', async ({ page }) => {
+  await page.goto('/modeling?dataset=sys1');
+  await page.getByRole('button', { name: '清空' }).click();
+  await page.getByRole('button', { name: /开始运行实验/ }).click();
+  await expect(page.getByTestId('modeling-error-alert')).toBeInViewport();
+});
+
+test('不能导入的口径在上传前就说明原因', async ({ page }) => {
+  await page.goto('/datasets');
+  await page.getByText('＋ 导入外部数据').click();
+  await page.getByLabel(/选择数据文件/).setInputFiles(csv('gap\n9\n2\n5\n'));
+  await expect(page.getByTestId('upload-preview')).toBeVisible();
+  await page.getByLabel(/数据口径/).selectOption('failure_times');
+  await expect(page.getByTestId('upload-preview')).toContainText('从不下降');
+});
+
+test('后台实验可以取消，且不留下记录', async ({ page }) => {
+  await page.goto('/modeling?dataset=sys1');
+  await page.getByRole('button', { name: '清空' }).click();
+  await page.getByRole('checkbox', { name: /^BP/ }).check();
+  await page.getByRole('radio', { name: /滚动一步/ }).check();
+  await page.getByRole('button', { name: /开始运行实验/ }).click();
+  await page.getByRole('button', { name: '取消实验' }).click();
+  await expect(page.getByTestId('job-progress')).toContainText('已取消', { timeout: 60_000 });
+  await expect(page.getByTestId('job-progress')).toContainText('没有保存任何结果');
+  const stored = await (await page.request.get('http://127.0.0.1:8000/experiments')).json();
+  expect(stored.filter((row: { dataset: string }) => row.dataset === 'sys1')).toEqual([]);
+});
+
+test('自定义公式：不可能的公式被拒绝，合格的可以启用', async ({ page }) => {
+  await page.goto('/custom');
+  await page.getByLabel('模型名称').fill('e2e_power');
+  await page.getByLabel('均值函数').fill('a*exp(-b*t)');
+  await page.getByRole('button', { name: '准入测试' }).click();
+  await expect(page.getByText('准入测试：未通过')).toBeVisible();
+  await page.getByLabel('均值函数').fill('a*t^b');
+  await page.getByRole('button', { name: '准入测试' }).click();
+  await expect(page.getByText('准入测试：通过')).toBeVisible();
+  await page.getByRole('button', { name: '保存并启用' }).click();
+  await expect(page.getByRole('cell', { name: 'e2e_power' })).toBeVisible();
+});
+
+test('各页面都能打开，没有脚本错误', async ({ page }) => {
+  for (const path of ['/questions', '/datasets', '/datasets/sys1', '/modeling', '/custom', '/experiments', '/compare', '/diagnose', '/audit', '/conclusion']) {
+    await page.goto(path);
+    await expect(page.locator('.page-title').first()).toBeVisible();
+  }
+});

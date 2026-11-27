@@ -94,6 +94,10 @@ export type AdmissionOut = components['schemas']['AdmissionOut'];
 export type CustomModelIn = components['schemas']['CustomModelIn'];
 export type CustomModelOut = components['schemas']['CustomModelOut'];
 
+// 后台实验与上传预览
+export type JobOut = components['schemas']['JobOut'];
+export type UploadPreview = components['schemas']['UploadPreview'];
+
 // 规则解读
 export type FindingOut = components['schemas']['FindingOut'];
 export type Insights = components['schemas']['Insights'];

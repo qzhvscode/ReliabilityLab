@@ -35,6 +35,20 @@ import { mockAudit, mockFindings, mockSensitivity } from './insightsMockData';
 import type { DatasetDetail, DatasetSummary } from '../types/api';
 
 // 运行时存储上传的数据集
+const mockJob = {
+  id: 'job1', dataset: 'sys1', mode: 'rolling', models: ['go', 'mo'], status: 'running',
+  done: 30, total: 120, model: 'GO', created_at: '2026-11-25T00:00:00Z', started_at: '2026-11-25T00:00:00Z',
+  finished_at: null, experiment_id: null, error: null, cancel_requested: false,
+};
+const mockPreview = {
+  n_rows: 3, has_header: true, columns: ['gap'], column: 0, sample: [['5'], ['2'], ['9']],
+  suggested_kind: 'interfailure_times', confidence: 'low', reason: '模拟：请对照来源确认。',
+  kinds: [
+    { data_kind: 'interfailure_times', error: null, findings: [] },
+    { data_kind: 'failure_times', error: '模拟：时刻下降', findings: [] },
+    { data_kind: 'grouped_counts', error: null, findings: [] },
+  ],
+};
 const uploadedDatasets = new Map<string, DatasetDetail>();
 
 export const handlers = [
@@ -57,6 +71,14 @@ export const handlers = [
     });
   }),
   http.post('/custom-models', async ({ request }) => HttpResponse.json(await request.json(), { status: 201 })),
+
+  // 后台实验、上传预览与数据体检（模拟）
+  http.post('/experiment-jobs', () => HttpResponse.json(mockJob, { status: 202 })),
+  http.get('/experiment-jobs', () => HttpResponse.json([])),
+  http.get('/experiment-jobs/:id', () => HttpResponse.json(mockJob)),
+  http.delete('/experiment-jobs/:id', () => HttpResponse.json({ ...mockJob, cancel_requested: true })),
+  http.post('/datasets/preview', () => HttpResponse.json(mockPreview)),
+  http.get('/datasets/:name/health', () => HttpResponse.json({ findings: mockFindings })),
 
   // 规则解读（模拟）
   http.get('/datasets/:name/insights', () => HttpResponse.json({ findings: mockFindings })),

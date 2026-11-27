@@ -5,9 +5,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { JobProgress } from '../../components/common/JobProgress';
 import type { ExperimentRequest } from '../../types/api';
 
 const FAMILY_LABELS: Record<string, string> = {
@@ -17,8 +18,15 @@ const FAMILY_LABELS: Record<string, string> = {
 };
 
 export const ModelingPage: React.FC = () => {
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // 任务号放在地址里，刷新页面后仍能看到进度
+  const jobId = searchParams.get('job');
+  const setJob = (id: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('job', id);
+    else next.delete('job');
+    setSearchParams(next, { replace: true });
+  };
   const preselectedDataset = searchParams.get('dataset');
 
   const { data: datasets, isLoading: isDatasetsLoading } = useQuery({
@@ -42,7 +50,8 @@ export const ModelingPage: React.FC = () => {
   const [tune, setTune] = useState<boolean>(false);
   const [seed, setSeed] = useState<number>(0);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPosting, setIsSubmitting] = useState(false);
+  const isSubmitting = isPosting || jobId != null;
   const [formError, setFormError] = useState<string | null>(null);
 
   // 初始化数据集选择
@@ -69,6 +78,11 @@ export const ModelingPage: React.FC = () => {
     }
   }, [nFailures]);
 
+  // 提示在页面顶部，提交按钮在底部：出错时滚到提示处
+  useEffect(() => {
+    if (formError) document.querySelector('.modeling-page')?.scrollIntoView?.();
+  }, [formError]);
+
   const toggleModel = (key: string) => {
     setSelectedModels((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
@@ -92,6 +106,11 @@ export const ModelingPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    if (!selectedDataset) {
+      setFormError('还没有选定数据集，请等列表加载完成');
+      return;
+    }
 
     // M1 校验：未选模型不能提交
     if (selectedModels.length === 0) {
@@ -141,9 +160,10 @@ export const ModelingPage: React.FC = () => {
 
     try {
       setIsSubmitting(true);
-      const res = await api.createExperiment(payload);
+      const job = await api.createJob(payload);
       setIsSubmitting(false);
-      navigate(`/experiments/${res.id}`);
+      setJob(job.id);
+      document.querySelector('.modeling-page')?.scrollIntoView?.();
     } catch (err: unknown) {
       setIsSubmitting(false);
       // M2: 详细显示后端返回的错误原因
@@ -173,6 +193,8 @@ export const ModelingPage: React.FC = () => {
           <div>{formError}</div>
         </div>
       )}
+
+      {jobId && <JobProgress key={jobId} id={jobId} onClose={() => setJob(null)} />}
 
       <form onSubmit={handleSubmit}>
         {/* 1. 数据集选择 */}
@@ -485,14 +507,14 @@ export const ModelingPage: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '16px' }}>
           {isSubmitting && (
             <span style={{ color: 'var(--rubric)', fontStyle: 'italic', fontSize: '14px' }}>
-              求解器运算中，部分模型可能耗时数十秒，请耐心等待...
+              实验在后台运行，进度见页面顶部
             </span>
           )}
           <button
             type="submit"
             className="btn btn-primary"
             style={{ padding: '8px 24px', fontSize: '15px' }}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !selectedDataset}
           >
             {isSubmitting ? '实验运行中...' : '开始运行实验 ➔'}
           </button>

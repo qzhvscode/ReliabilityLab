@@ -2,6 +2,7 @@
 
 import math
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -31,6 +32,7 @@ from reliabilitylab.validation.rolling import (
     RollingPoint,
     RollingResult,
     RollingSpec,
+    RunCancelled,
     compare_rolling,
     run_rolling,
 )
@@ -72,6 +74,25 @@ class ExperimentResult:
     curves: dict[str, dict[str, list[float]] | None] = field(default_factory=dict)
     prequential_recorded: bool = False
     """Whether the rolling run recorded ``u`` / ``logpdf`` for diagnostics."""
+
+
+@dataclass(frozen=True)
+class Progress:
+    """Forecast steps completed so far; a count of steps, not an estimate of time."""
+
+    model: str
+    model_index: int
+    n_models: int
+    step: int
+    n_steps: int
+
+    @property
+    def done(self) -> int:
+        return self.model_index * self.n_steps + self.step
+
+    @property
+    def total(self) -> int:
+        return self.n_models * self.n_steps
 
 
 def _commit() -> str | None:
@@ -157,8 +178,11 @@ def run_experiment(
     record_prequential: bool = False,
     data: EventData | None = None,
     sha256: str | None = None,
+    on_progress: Callable[[Progress], None] | None = None,
 ) -> ExperimentResult:
     """Run each model independently; tune/order strictly within initial history.
+
+    ``on_progress`` may raise :class:`RunCancelled` to abandon the whole run.
 
     ``record_logpdf`` records per-step predictive densities for ensemble PLR weights.
     ``data`` lets the API run uploaded datasets that are not in the registry; the
@@ -197,8 +221,14 @@ def run_experiment(
     initial = from_failure_times(data.times[:start], unit=data.unit)
     config = default_fit_config(seed=spec.seed)
     results, models, tuning = {}, {}, {}
-    for key in names:
+
+    def report(index: int, step: int) -> None:
+        if on_progress is not None:
+            on_progress(Progress(names[index].upper(), index, len(names), step, end - start))
+
+    for index, key in enumerate(names):
         name = key.upper()
+        report(index, 0)
         try:
             factory = registry[key]
             record = {"start_index": 1, "end_index": start, "kind": "initial_history"}
@@ -240,6 +270,7 @@ def run_experiment(
                     config,
                     record_logpdf=record_logpdf,
                     record_prequential=record_prequential,
+                    on_step=lambda done, _total, index=index: report(index, done),
                 )
                 result = replace(result, tuning=record)
             else:
@@ -250,6 +281,8 @@ def run_experiment(
                 )
             results[name] = result
             tuning[name] = record
+        except RunCancelled:
+            raise
         except Exception as exc:
             results[name] = _failed(
                 name, data, start, end, spec.mode, f"{type(exc).__name__}: {exc}"
@@ -259,6 +292,7 @@ def run_experiment(
                 "end_index": start,
                 "error": f"{type(exc).__name__}: {exc}",
             }
+        report(index, end - start)
     curves: dict[str, dict[str, list[float]] | None] = {}
     for name, result in results.items():
         fitted = models.get(name)

@@ -71,6 +71,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览待上传的文件（不保存）
+         * @description Show the table, suggest a data kind and check each kind; store nothing.
+         */
+        post: operations["preview_dataset_datasets_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 数据体检
+         * @description What the observations can and cannot support; nothing is changed.
+         */
+        get: operations["dataset_health_datasets__name__health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{name}/observations": {
         parameters: {
             query?: never;
@@ -341,6 +381,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiment-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 后台实验列表
+         * @description Jobs of this server process, newest first.
+         */
+        get: operations["list_jobs_experiment_jobs_get"];
+        put?: never;
+        /**
+         * 在后台运行实验
+         * @description Validate now, run later; poll the job for progress and the experiment id.
+         */
+        post: operations["create_job_experiment_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiment-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 后台实验进度
+         * @description Progress counts forecast steps, which do not all take equally long.
+         */
+        get: operations["job_detail_experiment_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * 取消后台实验
+         * @description Stop at the next step; a cancelled experiment stores nothing.
+         */
+        delete: operations["cancel_job_experiment_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{experiment_id}": {
         parameters: {
             query?: never;
@@ -556,6 +644,25 @@ export interface components {
             /** Weight */
             weight: number;
         };
+        /** Body_preview_dataset_datasets_preview_post */
+        Body_preview_dataset_datasets_preview_post: {
+            /**
+             * File
+             * @description UTF-8 CSV
+             */
+            file: string;
+            /**
+             * Column
+             * @description 多列文件中要用的列，从 0 开始
+             */
+            column?: number | null;
+            /**
+             * Unit
+             * @description 时间单位标签
+             * @default time
+             */
+            unit: string;
+        };
         /** Body_upload_dataset_datasets_post */
         Body_upload_dataset_datasets_post: {
             /**
@@ -583,6 +690,11 @@ export interface components {
              * @description 右删失的观测截止时刻
              */
             end_time?: number | null;
+            /**
+             * Column
+             * @description 多列文件中要用的列，从 0 开始
+             */
+            column?: number | null;
         };
         /**
          * BootstrapInfo
@@ -985,7 +1097,7 @@ export interface components {
         };
         /**
          * ExperimentRequest
-         * @description Experiment specification submitted to the synchronous runner.
+         * @description Experiment specification for a synchronous or background run.
          */
         ExperimentRequest: {
             /**
@@ -1142,6 +1254,64 @@ export interface components {
          * @description Rule-based findings; every sentence is derived from computed results.
          */
         Insights: {
+            /** Findings */
+            findings: components["schemas"]["FindingOut"][];
+        };
+        /**
+         * JobOut
+         * @description A background experiment; ``done`` / ``total`` count forecast steps.
+         */
+        JobOut: {
+            /** Id */
+            id: string;
+            /** Dataset */
+            dataset: string;
+            /** Mode */
+            mode: string;
+            /** Models */
+            models: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "saving" | "done" | "failed" | "cancelled";
+            /** Done */
+            done: number;
+            /** Total */
+            total: number | null;
+            /**
+             * Model
+             * @description 正在运行的模型
+             */
+            model: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Experiment Id
+             * @description 完成后才有
+             */
+            experiment_id: number | null;
+            /** Error */
+            error: string | null;
+            /** Cancel Requested */
+            cancel_requested: boolean;
+        };
+        /**
+         * KindCheck
+         * @description Whether the values are acceptable under one data kind.
+         */
+        KindCheck: {
+            /** Data Kind */
+            data_kind: string;
+            /** Error */
+            error: string | null;
             /** Findings */
             findings: components["schemas"]["FindingOut"][];
         };
@@ -1664,6 +1834,36 @@ export interface components {
             /** Points */
             points: number[][];
         };
+        /**
+         * UploadPreview
+         * @description What an upload contains; the suggested kind must be confirmed by the user.
+         */
+        UploadPreview: {
+            /** N Rows */
+            n_rows: number;
+            /** Has Header */
+            has_header: boolean;
+            /** Columns */
+            columns: string[];
+            /**
+             * Column
+             * @description 多列且未指定时为 null
+             */
+            column: number | null;
+            /** Sample */
+            sample: string[][];
+            /** Suggested Kind */
+            suggested_kind: string | null;
+            /**
+             * Confidence
+             * @description low / medium
+             */
+            confidence: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Kinds */
+            kinds: components["schemas"]["KindCheck"][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1840,6 +2040,79 @@ export interface operations {
                 };
             };
             /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_dataset_datasets_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_dataset_datasets_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPreview"];
+                };
+            };
+            /** @description 文件过大或行数过多 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无法解析 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_health_datasets__name__health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            /** @description 未知数据集（code = unknown_dataset） */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2339,6 +2612,148 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_jobs_experiment_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+        };
+    };
+    create_job_experiment_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 排队已满（code = too_many_jobs） */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    job_detail_experiment_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description 没有这个任务（code = unknown_job） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_experiment_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description 没有这个任务（code = unknown_job） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

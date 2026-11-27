@@ -109,7 +109,7 @@ class RollingSpecIn(RequestModel):
 
 
 class ExperimentRequest(RequestModel):
-    """Experiment specification submitted to the synchronous runner."""
+    """Experiment specification for a synchronous or background run."""
 
     dataset: str = Field(..., description="注册表中的数据集名称")
     models: list[str] = Field(..., min_length=1, description="模型键，例如 jm、go、iss")
@@ -143,6 +143,25 @@ class ExperimentCreated(ExperimentSummary):
     """Creation response with the number of persisted model runs."""
 
     n_models: int
+
+
+class JobOut(BaseModel):
+    """A background experiment; ``done`` / ``total`` count forecast steps."""
+
+    id: str
+    dataset: str
+    mode: str
+    models: list[str]
+    status: Literal["queued", "running", "saving", "done", "failed", "cancelled"]
+    done: int
+    total: int | None
+    model: str | None = Field(description="正在运行的模型")
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    experiment_id: int | None = Field(description="完成后才有")
+    error: str | None
+    cancel_requested: bool
 
 
 class MetricValue(BaseModel):
@@ -749,6 +768,28 @@ class Insights(BaseModel):
     """Rule-based findings; every sentence is derived from computed results."""
 
     findings: list[FindingOut]
+
+
+class KindCheck(BaseModel):
+    """Whether the values are acceptable under one data kind."""
+
+    data_kind: str
+    error: str | None
+    findings: list[FindingOut]
+
+
+class UploadPreview(BaseModel):
+    """What an upload contains; the suggested kind must be confirmed by the user."""
+
+    n_rows: int
+    has_header: bool
+    columns: list[str]
+    column: int | None = Field(description="多列且未指定时为 null")
+    sample: list[list[str]]
+    suggested_kind: str | None
+    confidence: str | None = Field(description="low / medium")
+    reason: str | None
+    kinds: list[KindCheck]
 
 
 class Conclusion(BaseModel):

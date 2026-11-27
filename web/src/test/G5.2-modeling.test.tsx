@@ -50,7 +50,7 @@ describe('G5.2 建模页验收测试 (M1 - M4)', () => {
 
     // 模拟延时返回 422
     server.use(
-      http.post('/experiments', async () => {
+      http.post('/experiment-jobs', async () => {
         await delay(100);
         return HttpResponse.json(
           { detail: '优化求解配置异常：无效的初始超参数' },

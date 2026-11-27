@@ -1,18 +1,21 @@
 """FastAPI application exposing data, models and persisted experiments.
 
-The API runs experiments synchronously: the course workloads finish quickly and
-the worker thread keeps the event loop free. Persistence is delegated to the
-repository so the same result object feeds the CLI, the database and HTTP.
+``POST /experiments`` runs synchronously; ``POST /experiment-jobs`` runs the same
+experiment in the background with progress. Persistence is delegated to the repository
+so the same result object feeds the CLI, the database and HTTP.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import math
 import re
 import tempfile
 from collections import OrderedDict
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -40,7 +43,7 @@ from reliabilitylab.data.contracts import (
     from_intervals,
 )
 from reliabilitylab.data.eda import summarize
-from reliabilitylab.data.io import load_table
+from reliabilitylab.data.io import LoadedTable, infer_kind, load_table
 from reliabilitylab.data.registry import dataset_sha256, list_datasets, load_dataset
 from reliabilitylab.decision.conclusion import (
     SUPPORTED as CONCLUSION_MODELS,
@@ -48,6 +51,7 @@ from reliabilitylab.decision.conclusion import (
 from reliabilitylab.decision.conclusion import (
     conclusion_card,
 )
+from reliabilitylab.decision.health import health_findings
 from reliabilitylab.decision.insights import (
     Finding,
     ModelScore,
@@ -63,7 +67,9 @@ from reliabilitylab.decision.sensitivity import sensitivity_curve
 from reliabilitylab.ensemble.audit import AuditReport, AuditSpec
 from reliabilitylab.ensemble.rolling import combine_all
 from reliabilitylab.experiment import (
+    ExperimentResult,
     ExperimentSpec,
+    Progress,
     model_registry,
     run_audit,
     run_experiment,
@@ -95,6 +101,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from reliabilitylab_api.config import Settings
+from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
 from reliabilitylab_api.repository import (
     dataset_names,
@@ -136,6 +143,8 @@ from reliabilitylab_api.schemas import (
     GroupObservation,
     HealthResponse,
     Insights,
+    JobOut,
+    KindCheck,
     LaplacePoint,
     MeanTest,
     MetricValue,
@@ -162,6 +171,7 @@ from reliabilitylab_api.schemas import (
     SensitivityPointOut,
     Surface,
     TrendInfo,
+    UploadPreview,
     UPlot,
     WaldInterval,
     YPlot,
@@ -239,7 +249,7 @@ def _dataset_detail(
     verdict = report.verdict
     running = report.running_mean
     return DatasetDetail(
-        name=report.name,
+        name=name,
         data_kind=report.kind,
         unit=report.unit,
         n=report.n,
@@ -272,6 +282,27 @@ def _upload_failure(exc: ValueError) -> ApiError:
     """Map a core validation message to the contract's error code."""
     text = str(exc)
     lowered = text.lower()
+    if "end_time" in lowered:
+        return ApiError(
+            422,
+            "invalid_parameter",
+            "观测截止时间不能早于最后一次失效",
+            field="end_time",
+            detail=text,
+        )
+    if lowered.startswith("unit"):
+        return ApiError(
+            422, "invalid_parameter", "单位不能为空", field="unit", detail=text
+        )
+    if lowered.startswith("times must be nonnegative"):
+        # The core checks sign, order and total length of failure times at once.
+        return ApiError(
+            422,
+            "non_monotonic_times",
+            "失效时刻须非负、从不下降，且最后一个大于 0",
+            field="file",
+            detail=text,
+        )
     if "nonnegative" in lowered:
         return ApiError(
             422,
@@ -297,6 +328,149 @@ def _upload_failure(exc: ValueError) -> ApiError:
             detail=text,
         )
     return ApiError(422, "invalid_number", "数据校验失败", field="file", detail=text)
+
+
+async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Read at most the allowed size and decode it; nothing is repaired."""
+    chunks: list[bytes] = []
+    received = 0
+    while chunk := await file.read(64 * 1024):
+        received += len(chunk)
+        if received > MAX_UPLOAD_BYTES:
+            raise ApiError(
+                413,
+                "file_too_large",
+                f"文件超过 {MAX_UPLOAD_BYTES // 1024} KB",
+                field="file",
+                detail=f"超过 {received} bytes",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+    if not content:
+        raise ApiError(422, "empty_file", "文件为空", field="file")
+    try:
+        return content, content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ApiError(
+            422,
+            "invalid_encoding",
+            "文件不是 UTF-8 编码",
+            field="file",
+            detail=str(exc),
+        ) from exc
+
+
+def _read_table(text: str, kind: DataKind, column: int | None) -> LoadedTable:
+    """Parse one numeric column with the core rules and the row limit."""
+    with tempfile.NamedTemporaryFile(
+        "w", suffix=".csv", delete=False, encoding="utf-8", newline=""
+    ) as handle:
+        handle.write(text)
+        temp_path = Path(handle.name)
+    try:
+        table = load_table(temp_path, kind, column, header=None)
+    except ValueError as exc:
+        raise _upload_failure(exc) from exc
+    finally:
+        temp_path.unlink(missing_ok=True)
+    if len(table.values) > MAX_UPLOAD_ROWS:
+        raise ApiError(
+            413,
+            "too_many_rows",
+            f"行数超过 {MAX_UPLOAD_ROWS}",
+            field="file",
+            detail=f"{len(table.values)} rows",
+        )
+    return table
+
+
+def _build_data(
+    values: Any, kind: str, unit: str, end_time: float | None
+) -> EventData | GroupedData:
+    """Build the data object for a declared kind, or explain why it cannot be."""
+    try:
+        if kind == DataKind.INTERFAILURE_TIMES:
+            return from_intervals(values, unit=unit)
+        if kind == DataKind.FAILURE_TIMES:
+            return from_failure_times(values, end_time, unit=unit)
+        if any(not float(value).is_integer() for value in values):
+            raise ApiError(
+                422, "invalid_number", "grouped_counts 必须为整数", field="file"
+            )
+        edges = [float(index) for index in range(len(values) + 1)]
+        return from_grouped(edges, values.astype(int), unit=unit)
+    except ValueError as exc:
+        raise _upload_failure(exc) from exc
+
+
+_KIND_REASONS = {
+    DataKind.FAILURE_TIMES: "数值从不下降，像累计失效时刻；也可能是间隔或计数。",
+    DataKind.GROUPED_COUNTS: "都是非负整数且含 0，像分组计数；也可能是取整的间隔。",
+    DataKind.INTERFAILURE_TIMES: "数值有升有降，像失效间隔。",
+}
+
+
+def _preview(text: str, column: int | None, unit: str) -> UploadPreview:
+    """Describe an uploaded table without storing it."""
+    rows = [row for row in csv.reader(io.StringIO(text)) if any(c.strip() for c in row)]
+    if not rows:
+        raise ApiError(422, "empty_file", "文件为空", field="file")
+
+    def numeric(cell: str) -> bool:
+        try:
+            float(cell)
+        except ValueError:
+            return False
+        return True
+
+    has_header = not all(numeric(cell) for cell in rows[0])
+    body = rows[1:] if has_header else rows
+    width = len(rows[0])
+    columns = [
+        (rows[0][i].strip() if has_header else "") or f"第 {i + 1} 列"
+        for i in range(width)
+    ]
+    chosen = 0 if width == 1 else column
+    if chosen is not None and not 0 <= chosen < width:
+        raise ApiError(422, "invalid_parameter", "列号超出范围", field="column")
+    preview = UploadPreview(
+        n_rows=len(body),
+        has_header=has_header,
+        columns=columns,
+        column=chosen,
+        sample=body[:8],
+        suggested_kind=None,
+        confidence=None,
+        reason=None,
+        kinds=[],
+    )
+    if chosen is None:
+        return preview
+    values = _read_table(text, DataKind.INTERFAILURE_TIMES, chosen).values
+    try:
+        kind, confidence, _reasons = infer_kind(values)
+    except ValueError as exc:
+        raise _upload_failure(exc) from exc
+    preview.suggested_kind = kind.value
+    preview.confidence = confidence
+    preview.reason = _KIND_REASONS[kind] + "数值本身不能确定口径，请对照来源确认。"
+    for option in (
+        DataKind.INTERFAILURE_TIMES,
+        DataKind.FAILURE_TIMES,
+        DataKind.GROUPED_COUNTS,
+    ):
+        try:
+            findings = _findings(
+                health_findings(_build_data(values, option, unit, None))
+            )
+            preview.kinds.append(
+                KindCheck(data_kind=option.value, error=None, findings=findings)
+            )
+        except ApiError as exc:
+            preview.kinds.append(
+                KindCheck(data_kind=option.value, error=exc.message, findings=[])
+            )
+    return preview
 
 
 def _finite(value: Any) -> float | None:
@@ -1226,6 +1400,60 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
     )
 
 
+def _run(
+    spec: ExperimentSpec,
+    source: str,
+    data: EventData,
+    sha256: str,
+    on_progress: Callable[[Progress], None] | None = None,
+) -> ExperimentResult:
+    """Run one validated specification, recording what diagnostics need."""
+    record = spec.mode == "rolling"
+    injected = {} if source == "builtin" else {"data": data, "sha256": sha256}
+    return run_experiment(
+        spec,
+        record_logpdf=record,
+        record_prequential=record,
+        on_progress=on_progress,
+        **injected,
+    )
+
+
+def _save(session: Session, result: ExperimentResult) -> int:
+    """Persist a finished run in one transaction; ``ValueError`` explains a refusal."""
+    try:
+        experiment_id = save_experiment(session, result)
+        session.commit()
+    except ValueError as exc:
+        session.rollback()
+        message = str(exc)
+        if "dataset not imported" in message:
+            message = (
+                f"数据集尚未导入，请先运行 import_datasets（{result.spec.dataset}）"
+            )
+        raise ValueError(f"实验无法保存：{message}") from exc
+    return experiment_id
+
+
+def _job_out(state: JobState) -> JobOut:
+    return JobOut(
+        id=state.id,
+        dataset=state.dataset,
+        mode=state.mode,
+        models=list(state.models),
+        status=state.status,
+        done=state.done,
+        total=state.total,
+        model=state.model,
+        created_at=state.created_at,
+        started_at=state.started_at,
+        finished_at=state.finished_at,
+        experiment_id=state.experiment_id,
+        error=state.error,
+        cancel_requested=state.cancel_requested,
+    )
+
+
 def _summary(experiment_id: int, data: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": experiment_id,
@@ -1288,6 +1516,13 @@ def _run_detail(name: str, run: dict[str, Any]) -> RunDetail:
 
 def create_app(engine: Engine | None = None) -> FastAPI:
     """Build the application; tests inject an in-memory engine."""
+    jobs = JobManager()
+
+    @asynccontextmanager
+    async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+        yield
+        jobs.close()
+
     application = FastAPI(
         title="ReliabilityLab API",
         version="0.3.1",
@@ -1297,6 +1532,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             "对比、预测质量、剖面似然与结论卡。"
             "NaN 和 inf 一律序列化为 null，并保留 status。"
         ),
+        lifespan=lifespan,
     )
     application.state.engine = engine
 
@@ -1450,6 +1686,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         end_time: Annotated[
             float | None, Form(description="右删失的观测截止时刻")
         ] = None,
+        column: Annotated[
+            int | None, Form(description="多列文件中要用的列，从 0 开始")
+        ] = None,
     ) -> DatasetDetail:
         """Validate a CSV with the core rules, store it verbatim and return its detail.
 
@@ -1476,66 +1715,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 f"不支持的 data_kind：{data_kind}",
                 field="data_kind",
             )
-        chunks: list[bytes] = []
-        received = 0
-        while chunk := await file.read(64 * 1024):
-            received += len(chunk)
-            if received > MAX_UPLOAD_BYTES:
-                raise ApiError(
-                    413,
-                    "file_too_large",
-                    f"文件超过 {MAX_UPLOAD_BYTES // 1024} KB",
-                    field="file",
-                    detail=f"超过 {received} bytes",
-                )
-            chunks.append(chunk)
-        content = b"".join(chunks)
-        if not content:
-            raise ApiError(422, "empty_file", "文件为空", field="file")
-        try:
-            text = content.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise ApiError(
-                422,
-                "invalid_encoding",
-                "文件不是 UTF-8 编码",
-                field="file",
-                detail=str(exc),
-            ) from exc
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".csv", delete=False, encoding="utf-8", newline=""
-        ) as handle:
-            handle.write(text)
-            temp_path = Path(handle.name)
-        try:
-            table = load_table(temp_path, DataKind(data_kind), header=None)
-        except ValueError as exc:
-            raise _upload_failure(exc) from exc
-        finally:
-            temp_path.unlink(missing_ok=True)
-        values = table.values
-        if len(values) > MAX_UPLOAD_ROWS:
-            raise ApiError(
-                413,
-                "too_many_rows",
-                f"行数超过 {MAX_UPLOAD_ROWS}",
-                field="file",
-                detail=f"{len(values)} rows",
-            )
-        try:
-            if data_kind == DataKind.INTERFAILURE_TIMES:
-                data = from_intervals(values, unit=unit)
-            elif data_kind == DataKind.FAILURE_TIMES:
-                data = from_failure_times(values, end_time, unit=unit)
-            else:
-                if any(not float(value).is_integer() for value in values):
-                    raise ApiError(
-                        422, "invalid_number", "grouped_counts 必须为整数", field="file"
-                    )
-                edges = [float(index) for index in range(len(values) + 1)]
-                data = from_grouped(edges, values.astype(int), unit=unit)
-        except ValueError as exc:
-            raise _upload_failure(exc) from exc
+        content, text = await _read_upload(file)
+        values = _read_table(text, DataKind(data_kind), column).values
+        data = _build_data(values, data_kind, unit, end_time)
         digest = hashlib.sha256(content).hexdigest()
         try:
             store_uploaded_dataset(
@@ -1567,6 +1749,44 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 detail=f"{type(exc).__name__}: {exc}",
             ) from exc
         return _dataset_detail(name, data, "upload")
+
+    @application.post(
+        "/datasets/preview",
+        response_model=UploadPreview,
+        tags=["datasets"],
+        summary="预览待上传的文件（不保存）",
+        responses={
+            413: {"model": ErrorResponse, "description": "文件过大或行数过多"},
+            422: {"model": ErrorResponse, "description": "无法解析"},
+        },
+    )
+    async def preview_dataset(
+        file: Annotated[UploadFile, File(description="UTF-8 CSV")],
+        column: Annotated[
+            int | None, Form(description="多列文件中要用的列，从 0 开始")
+        ] = None,
+        unit: Annotated[str, Form(description="时间单位标签")] = "time",
+    ) -> UploadPreview:
+        """Show the table, suggest a data kind and check each kind; store nothing."""
+        _content, text = await _read_upload(file)
+        return _preview(text, column, unit.strip() or "time")
+
+    @application.get(
+        "/datasets/{name}/health",
+        response_model=Insights,
+        tags=["datasets"],
+        summary="数据体检",
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": "未知数据集（code = unknown_dataset）",
+            },
+        },
+    )
+    def dataset_health(name: str, session: SessionDep) -> Insights:
+        """What the observations can and cannot support; nothing is changed."""
+        data, _source, _sha = _resolve_dataset(session, name)
+        return Insights(findings=_findings(health_findings(data)))
 
     @application.get(
         "/datasets/{name}/observations",
@@ -2111,36 +2331,107 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         """Run the experiment synchronously, persist it and return its summary."""
         spec = _experiment_spec(payload, session)
         data, source, sha256 = _resolve_dataset(session, payload.dataset)
-        record = payload.mode == "rolling"
         try:
-            result = (
-                run_experiment(spec, record_logpdf=record, record_prequential=record)
-                if source == "builtin"
-                else run_experiment(
-                    spec,
-                    record_logpdf=record,
-                    record_prequential=record,
-                    data=data,
-                    sha256=sha256,
-                )
-            )
+            result = _run(spec, source, data, sha256)
         except ValueError as exc:
             raise HTTPException(422, f"实验参数不合法：{exc}") from exc
         try:
-            experiment_id = save_experiment(session, result)
-            session.commit()
+            experiment_id = _save(session, result)
         except ValueError as exc:
-            session.rollback()
-            message = str(exc)
-            if "dataset not imported" in message:
-                message = (
-                    f"数据集尚未导入，请先运行 import_datasets（{payload.dataset}）"
-                )
-            raise HTTPException(409, f"实验无法保存：{message}") from exc
+            raise HTTPException(409, str(exc)) from exc
         detail = load_experiment(session, experiment_id)
         return ExperimentCreated(
             **_summary(experiment_id, detail), n_models=len(detail["runs"])
         )
+
+    @application.post(
+        "/experiment-jobs",
+        response_model=JobOut,
+        status_code=202,
+        tags=["experiments"],
+        summary="在后台运行实验",
+        responses={
+            429: {
+                "model": ErrorResponse,
+                "description": "排队已满（code = too_many_jobs）",
+            },
+        },
+    )
+    def create_job(
+        payload: ExperimentRequest, request: Request, session: SessionDep
+    ) -> JobOut:
+        """Validate now, run later; poll the job for progress and the experiment id."""
+        spec = _experiment_spec(payload, session)
+        data, source, sha256 = _resolve_dataset(session, payload.dataset)
+        engine = _engine(request)
+
+        def work(on_progress, before_save) -> int:
+            try:
+                result = _run(spec, source, data, sha256, on_progress)
+            except ValueError as exc:
+                raise JobFailed(f"实验参数不合法：{exc}") from exc
+            before_save()
+            with Session(engine) as own:
+                try:
+                    return _save(own, result)
+                except ValueError as exc:
+                    raise JobFailed(str(exc)) from exc
+
+        try:
+            state = jobs.submit(spec.dataset, spec.mode, spec.models, work)
+        except TooManyJobs as exc:
+            raise ApiError(
+                429, "too_many_jobs", "排队的实验太多，请等一些完成后再提交"
+            ) from exc
+        return _job_out(state)
+
+    @application.get(
+        "/experiment-jobs",
+        response_model=list[JobOut],
+        tags=["experiments"],
+        summary="后台实验列表",
+    )
+    def list_jobs() -> list[JobOut]:
+        """Jobs of this server process, newest first."""
+        return [_job_out(state) for state in jobs.all()]
+
+    @application.get(
+        "/experiment-jobs/{job_id}",
+        response_model=JobOut,
+        tags=["experiments"],
+        summary="后台实验进度",
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "没有这个任务（code = unknown_job）",
+            },
+        },
+    )
+    def job_detail(job_id: str) -> JobOut:
+        """Progress counts forecast steps, which do not all take equally long."""
+        state = jobs.get(job_id)
+        if state is None:
+            raise ApiError(404, "unknown_job", "没有这个任务，可能服务已重启")
+        return _job_out(state)
+
+    @application.delete(
+        "/experiment-jobs/{job_id}",
+        response_model=JobOut,
+        tags=["experiments"],
+        summary="取消后台实验",
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "没有这个任务（code = unknown_job）",
+            },
+        },
+    )
+    def cancel_job(job_id: str) -> JobOut:
+        """Stop at the next step; a cancelled experiment stores nothing."""
+        state = jobs.cancel(job_id)
+        if state is None:
+            raise ApiError(404, "unknown_job", "没有这个任务，可能服务已重启")
+        return _job_out(state)
 
     @application.get(
         "/experiments",
