@@ -605,6 +605,9 @@ def run_report(
         Path | None, typer.Option("--out", help="输出目录，默认 reports/<数据集>")
     ] = None,
     save: Annotated[bool, typer.Option("--save", help="写入数据库；未配置时提示并跳过")] = False,
+    bundle_ready: Annotated[
+        bool, typer.Option("--bundle-ready", help="保存可复现包需要的逐点回放资料")
+    ] = False,
 ) -> None:
     """Run every stage once and write a single-file HTML report."""
     from reliabilitylab.report import RunSpec, run, write
@@ -615,7 +618,7 @@ def run_report(
         else tuple(name.strip() for name in models.split(","))
     )
     target = out if out is not None else Path("reports") / dataset
-    spec = RunSpec(dataset, chosen, n_train, n_test, start, tune, 0, target, save)
+    spec = RunSpec(dataset, chosen, n_train, n_test, start, tune, 0, target, save, bundle_ready)
     try:
         report = run(spec, saver=_saver() if save else None)
     except ValueError as exc:
@@ -625,6 +628,41 @@ def run_report(
     typer.echo(f"用时: {report.seconds:.1f} 秒；图: {target / 'figures'}")
     if save:
         typer.echo(f"数据库: {report.database}")
+
+
+bundle_app = typer.Typer(help="导出和校验可复现包", no_args_is_help=True)
+app.add_typer(bundle_app, name="bundle")
+
+
+@bundle_app.command("export")
+def bundle_export(
+    report_dir: Annotated[Path, typer.Option("--report-dir")],
+    out: Annotated[Path, typer.Option("--out")] = Path("experiment.zip"),
+) -> None:
+    """导出带 --bundle-ready 生成的报告目录。"""
+    from reliabilitylab.report.bundle import pack_report
+
+    try:
+        pack_report(report_dir, out)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(str(out))
+
+
+@bundle_app.command("verify")
+def bundle_verify(archive: Path) -> None:
+    """先校验 CSV，再重跑并逐点比对包内实验。"""
+    import json
+
+    from reliabilitylab.report.bundle import verify_bundle
+
+    try:
+        result = verify_bundle(archive)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    if not result["consistent"]:
+        raise typer.Exit(1)
 
 
 @app.command("recommend")
