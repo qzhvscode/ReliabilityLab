@@ -421,6 +421,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/simulation-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交后台 NHPP 模拟实验
+         * @description 与实验共用单工作线程及队列上限。模拟只在本进程保留，不出现在 GET /experiment-jobs。每次期望事件最多 10,000，总期望事件最多 1,000,000。
+         */
+        post: operations["create_simulation_job_simulation_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/simulation-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询模拟实验进度和结果 */
+        get: operations["simulation_job_detail_simulation_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /** 取消模拟实验 */
+        delete: operations["cancel_simulation_job_simulation_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiment-jobs": {
         parameters: {
             query?: never;
@@ -1943,6 +1981,161 @@ export interface components {
             note: string;
         };
         /**
+         * SimulationCoverage
+         * @description Binomial interval and the coverage numerator and denominator.
+         */
+        SimulationCoverage: {
+            /** Covered */
+            covered: number;
+            /** Total */
+            total: number;
+            /** Rate */
+            rate: number | null;
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+        };
+        /** SimulationJob */
+        SimulationJob: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Cancel Requested */
+            cancel_requested: boolean;
+            /** Error */
+            error: string | null;
+            result: components["schemas"]["SimulationResult"] | null;
+        };
+        /** SimulationParameter */
+        SimulationParameter: {
+            /** Truth */
+            truth: number;
+            /** Bias */
+            bias: number | null;
+            /** Rmse */
+            rmse: number | null;
+            wald_ok: components["schemas"]["SimulationCoverage"];
+            wald_all: components["schemas"]["SimulationCoverage"];
+            profile_ok: components["schemas"]["SimulationCoverage"];
+            profile_all: components["schemas"]["SimulationCoverage"];
+            /** Wald Unavailable Ok */
+            wald_unavailable_ok: number;
+            /** Profile Unavailable Ok */
+            profile_unavailable_ok: number;
+        };
+        /** SimulationReplication */
+        SimulationReplication: {
+            /**
+             * Seed
+             * @description 派生种子可超出 JavaScript 安全整数，用字符串保留全部位。
+             */
+            seed: string;
+            /** N Events */
+            n_events: number;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string;
+            /** Estimates */
+            estimates: {
+                [key: string]: number;
+            };
+            /** Wald Covered */
+            wald_covered: {
+                [key: string]: boolean | null;
+            };
+            /** Profile Covered */
+            profile_covered: {
+                [key: string]: boolean | null;
+            };
+        };
+        /**
+         * SimulationRequest
+         * @description Simulation model and parameters for the shared worker.
+         */
+        SimulationRequest: {
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "go" | "mo" | "delayed_s";
+            /**
+             * Params
+             * @description GO 和延迟 S 型需要 a、b；MO 需要 lambda0、theta。所有参数为正。
+             */
+            params: {
+                [key: string]: number;
+            };
+            /** Horizon */
+            horizon: number;
+            /**
+             * Reps
+             * @default 200
+             */
+            reps: number;
+            /**
+             * Seed
+             * @description 请求为安全整数，结果种子用十进制字符串以保留全部位。
+             * @default 0
+             */
+            seed: number;
+        };
+        /** SimulationResult */
+        SimulationResult: {
+            /** Model */
+            model: string;
+            /** Params */
+            params: {
+                [key: string]: number;
+            };
+            /** Horizon */
+            horizon: number;
+            /** Reps */
+            reps: number;
+            /**
+             * Seed
+             * @description 和逐次复测种子采用相同的十进制字符串格式。
+             */
+            seed: string;
+            /** Expected Events */
+            expected_events: number;
+            /** Statuses */
+            statuses: {
+                [key: string]: number;
+            };
+            /** Parameters */
+            parameters: {
+                [key: string]: components["schemas"]["SimulationParameter"];
+            };
+            /** Replications */
+            replications: components["schemas"]["SimulationReplication"][];
+            /**
+             * Label
+             * @constant
+             */
+            label: "模拟数据";
+            /** Method */
+            method: string;
+        };
+        /**
          * SolverTrace
          * @description Exact fits with opt-in diagnostic paths. No decimation is applied.
          */
@@ -2909,6 +3102,128 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_simulation_job_simulation_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJob"];
+                };
+            };
+            /** @description code = invalid_simulation_request / missing_simulation_params / extra_simulation_params / invalid_simulation_params / simulation_too_large */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 排队已满（code = too_many_jobs） */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    simulation_job_detail_simulation_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJob"];
+                };
+            };
+            /** @description 未知任务（code = unknown_job） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_simulation_job_simulation_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimulationJob"];
+                };
+            };
+            /** @description 未知任务（code = unknown_job） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

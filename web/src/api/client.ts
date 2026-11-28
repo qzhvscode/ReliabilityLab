@@ -28,6 +28,8 @@ import type {
   Prequential,
   Profile,
   SolverTrace,
+  SimulationJob,
+  SimulationRequest,
   UploadPreview,
 } from '../types/api';
 
@@ -211,6 +213,11 @@ export const api = {
     const q = reference ? `?reference=${encodeURIComponent(reference)}` : '';
     return request<Prequential>(`/experiments/${id}/prequential${q}`);
   },
+  startSimulationJob: (payload: SimulationRequest) =>
+    request<SimulationJob>('/simulation-jobs', { method: 'POST', body: JSON.stringify(payload) }),
+  getSimulationJob: (id: string) => request<SimulationJob>('/simulation-jobs/' + encodeURIComponent(id)),
+  cancelSimulationJob: (id: string) =>
+    request<SimulationJob>('/simulation-jobs/' + encodeURIComponent(id), { method: 'DELETE' }),
   getSolverTrace: (name: string, model: string) =>
     request<SolverTrace>(
       '/datasets/' + encodeURIComponent(name) + '/solver-trace?model=' + encodeURIComponent(model)

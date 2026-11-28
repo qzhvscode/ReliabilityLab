@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from reliabilitylab.experiment import Progress
 from reliabilitylab.validation.rolling import RunCancelled
+from reliabilitylab.validation.simulation import SimulationReport
 
 MAX_WAITING = 10
 MAX_KEPT = 50
@@ -51,10 +52,13 @@ class JobState:
     experiment_id: int | None = None
     error: str | None = None
     cancel_requested: bool = False
+    simulation_report: SimulationReport | None = None
 
 
-Work = Callable[[Callable[[Progress], None], Callable[[], None]], int]
-"""Run with ``(on_progress, before_save)`` and return the stored experiment id."""
+Work = Callable[
+    [Callable[[Progress], None], Callable[[], None]], int | SimulationReport
+]
+"""Background work returns a saved experiment ID or an in-memory result."""
 
 
 @dataclass
@@ -72,13 +76,21 @@ class JobManager:
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="experiment")
 
     def submit(
-        self, dataset: str, mode: str, models: tuple[str, ...], work: Work
+        self,
+        dataset: str,
+        mode: str,
+        models: tuple[str, ...],
+        work: Work,
+        *,
+        total: int | None = None,
     ) -> JobState:
         with self._lock:
             active = sum(e.state.status in ACTIVE for e in self._jobs.values())
             if active >= MAX_WAITING:
                 raise TooManyJobs
-            state = JobState(uuid4().hex, dataset, mode, models, datetime.now(UTC))
+            state = JobState(
+                uuid4().hex, dataset, mode, models, datetime.now(UTC), total=total
+            )
             self._jobs[state.id] = _Entry(state)
             for key in [
                 k for k, e in self._jobs.items() if e.state.status not in ACTIVE
@@ -90,21 +102,27 @@ class JobManager:
             self._pool.submit(self._run, state.id, work)
         return state
 
-    def get(self, job_id: str) -> JobState | None:
+    def get(self, job_id: str, *, simulation: bool = False) -> JobState | None:
         with self._lock:
             entry = self._jobs.get(job_id)
-            return None if entry is None else entry.state
+            if entry is None or (entry.state.mode == "simulation") != simulation:
+                return None
+            return entry.state
 
     def all(self) -> list[JobState]:
         """Newest first."""
         with self._lock:
-            return [entry.state for entry in reversed(self._jobs.values())]
+            return [
+                e.state
+                for e in reversed(self._jobs.values())
+                if e.state.mode != "simulation"
+            ]
 
-    def cancel(self, job_id: str) -> JobState | None:
+    def cancel(self, job_id: str, *, simulation: bool = False) -> JobState | None:
         """Ask a job to stop; a finished job, or one being stored, is left alone."""
         with self._lock:
             entry = self._jobs.get(job_id)
-            if entry is None:
+            if entry is None or (entry.state.mode == "simulation") != simulation:
                 return None
             if entry.state.status in ("queued", "running"):
                 entry.cancel.set()
@@ -155,8 +173,11 @@ class JobManager:
 
         changes: dict[str, object]
         try:
-            experiment_id = work(on_progress, before_save)
-            changes = {"status": "done", "experiment_id": experiment_id}
+            result = work(on_progress, before_save)
+            if isinstance(result, SimulationReport):
+                changes = {"status": "done", "simulation_report": result}
+            else:
+                changes = {"status": "done", "experiment_id": result}
         except RunCancelled:
             changes = {"status": "cancelled"}
         except JobFailed as exc:
@@ -164,4 +185,7 @@ class JobManager:
         except Exception as exc:  # any failure must end up visible to the user
             logger.exception("experiment job %s failed", job_id)
             changes = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
-        self._update(job_id, finished_at=datetime.now(UTC), **changes)
+        with self._lock:
+            if entry.state.mode == "simulation" and entry.cancel.is_set():
+                changes = {"status": "cancelled"}
+            entry.state = replace(entry.state, finished_at=datetime.now(UTC), **changes)

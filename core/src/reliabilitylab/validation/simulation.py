@@ -21,7 +21,7 @@ from reliabilitylab.validation.profile import THRESHOLD
 _CONFIDENCE = 0.95
 _WALD = float(norm.ppf((1 + _CONFIDENCE) / 2))
 _MODELS = {"go": GO, "mo": MO, "delayed_s": DelayedS}
-_PARAMS = {"go": ("a", "b"), "mo": ("lambda0", "theta"), "delayed_s": ("a", "b")}
+SIMULATION_PARAMETERS = {"go": ("a", "b"), "mo": ("lambda0", "theta"), "delayed_s": ("a", "b")}
 LABEL = "模拟数据"
 METHOD = "按期望累计失效数抽泊松计数，再对独立均匀的累计强度逆变换并排序。"
 
@@ -83,7 +83,7 @@ class SimulationReport:
 
 
 def _distribution(model: str, params: dict[str, float], horizon: float):
-    if model not in _MODELS or set(params) != set(_PARAMS[model]):
+    if model not in _MODELS or set(params) != set(SIMULATION_PARAMETERS[model]):
         raise ValueError("模型或参数名无效，支持 go(a,b)、mo(lambda0,theta)、delayed_s(a,b)")
     if (
         not math.isfinite(horizon)
@@ -92,7 +92,7 @@ def _distribution(model: str, params: dict[str, float], horizon: float):
     ):
         raise ValueError("真值参数和观测时长必须是正有限数")
     if model == "mo":
-        lam, theta = (params[key] for key in _PARAMS[model])
+        lam, theta = (params[key] for key in SIMULATION_PARAMETERS[model])
         beta = lam * theta
         if not math.isfinite(beta) or beta <= 0:
             raise ValueError("MO 参数乘积超出可表示范围")
@@ -101,7 +101,7 @@ def _distribution(model: str, params: dict[str, float], horizon: float):
         def inverse(count):
             return np.expm1(theta * count) / beta
     else:
-        a, b = (params[key] for key in _PARAMS[model])
+        a, b = (params[key] for key in SIMULATION_PARAMETERS[model])
         if model == "go":
             expected = a * -math.expm1(-b * horizon)
 
@@ -116,6 +116,11 @@ def _distribution(model: str, params: dict[str, float], horizon: float):
     if not math.isfinite(expected) or expected <= 0:
         raise ValueError("期望失效数超出可表示范围")
     return expected, inverse
+
+
+def expected_event_count(model: str, params: dict[str, float], horizon: float) -> float:
+    """Validate simulation inputs and calculate the integrated observation intensity."""
+    return _distribution(model, params, horizon)[0]
 
 
 def _coverage(covered: int, total: int) -> Coverage:

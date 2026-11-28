@@ -135,3 +135,13 @@ test('求解演示显示 ISS 剖面起点和 GM 教材窗口', async ({ page }, 
   await testInfo.attach('solver-trace', { body: await iss.screenshot(), contentType: 'image/png' });
   await testInfo.attach('gm11-steps', { body: await gm.screenshot(), contentType: 'image/png' });
 });
+
+test('模拟实验走实际后台队列并展示覆盖率', async ({ page }) => {
+  await page.goto('/simulation');
+  await expect(page.getByRole('heading', { name: '模拟实验室' })).toBeVisible();
+  await page.getByLabel('重复次数').fill('5');
+  await page.getByRole('button', { name: '运行模拟' }).click();
+  await expect(page.getByRole('status')).toContainText('已完成');
+  await expect(page.getByRole('heading', { name: '模拟数据 · 覆盖率' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Wald · 全样本' })).toBeVisible();
+});
