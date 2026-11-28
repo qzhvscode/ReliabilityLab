@@ -1061,6 +1061,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /assistant/status:
+    get:
+      tags: [assistant]
+      summary: 获取解释助手配置状态
+      operationId: assistant_status_assistant_status_get
+      responses:
+        '200':
+          description: 仅返回是否配置和模型名。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantStatus'
+  /experiments/{experiment_id}/assistant:
+    post:
+      tags: [assistant]
+      summary: 解释已完成的实验结果
+      description: 只在调用时发送问题和程序生成的结果摘要。回复需与实际发送的摘要核对，不保存问答。
+      operationId: ask_assistant_experiments__experiment_id__assistant_post
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantRequest'
+      responses:
+        '200':
+          description: 解释原文、数字核对和实际发送的摘要。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantResponse'
+        '404':
+          description: 未找到实验（code = unknown_experiment）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 问题为空、无效或超过长度限制（code = invalid_assistant_question）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: DeepSeek 拒绝或返回无效内容（code = assistant_upstream / assistant_empty_answer）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 未配置服务（code = assistant_disabled）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 上游请求超时（code = assistant_timeout）。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     AdmissionCheck:
@@ -1318,6 +1385,43 @@ components:
       - data_kind
       - unit
       title: Body_upload_dataset_datasets_post
+    AssistantStatus:
+      type: object
+      required: [configured, model]
+      properties:
+        configured:
+          type: boolean
+        model:
+          type: string
+    AssistantRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+    AssistantResponse:
+      type: object
+      required: [answer, checked, model, usage, elapsed_s, context_truncated, sent_context]
+      properties:
+        answer:
+          type: string
+        checked:
+          $ref: '#/components/schemas/NumberCheck'
+        model:
+          type: string
+        usage:
+          type: object
+          additionalProperties:
+            type: integer
+        elapsed_s:
+          type: number
+        context_truncated:
+          type: boolean
+        sent_context:
+          type: string
+          description: 逐字返回本次请求中的 JSON 摘要。核对数字也使用该摘要。
     BootstrapInfo:
       properties:
         b:
