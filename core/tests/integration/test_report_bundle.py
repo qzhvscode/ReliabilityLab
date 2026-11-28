@@ -30,6 +30,18 @@ def test_report_bundle_roundtrip_and_tamper(tmp_path, monkeypatch):
 
     with ZipFile(archive) as original:
         files = {name: original.read(name) for name in original.namelist()}
+    different_version = tmp_path / "different-versions.zip"
+    manifest = json.loads(files["manifest.json"])
+    manifest["versions"]["python"] = "older Python"
+    with ZipFile(different_version, "w") as versioned:
+        for name, raw in files.items():
+            versioned.writestr(name, json.dumps(manifest) if name == "manifest.json" else raw)
+    replayed = cli.invoke(app, ["bundle", "verify", str(different_version)])
+    assert replayed.exit_code == 0, replayed.output
+    changed = json.loads(replayed.output)
+    assert changed["consistent"] and changed["compared"] == result["compared"]
+    assert changed["versions_differ"]["python"]["bundle"] == "older Python"
+
     lines = files["data.csv"].splitlines(keepends=True)
     lines[1] = b"999\n"
     files["data.csv"] = b"".join(lines)
