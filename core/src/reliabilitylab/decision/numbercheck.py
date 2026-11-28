@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 
 LIMITATION = (
-    "仅核对数字是否出现在结果中，不能判断推理是否正确。未匹配的序号、年份和页码需要人工确认。"
+    "仅核对数字是否出现在结果中，不能判断推理是否正确。"
+    "一至两位有效数字的弱匹配不算证实。未匹配的序号、年份和页码需要人工确认。"
 )
 _NUMBER = re.compile(
-    r"(?<![A-Za-z0-9_])"
+    r"(?<![A-Za-z0-9_.])"
     r"(?P<number>[+−-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
     r"(?:[eE][+−-]?[0-9]{1,5})?)"
     r"(?P<percent>[ \t]*[%％])?"
@@ -27,6 +28,7 @@ class NumberMatch:
     end: int
     significant_digits: int
     source: str | None
+    weak: bool
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class NumberCheck:
     matches: tuple[NumberMatch, ...]
     n_matched: int
     n_unmatched: int
+    n_weak: int
     limitation: str = LIMITATION
 
 
@@ -60,6 +63,8 @@ def check_numbers(text: str, result: object) -> NumberCheck:
     source is returned per occurrence, in traversal order. Booleans, strings
     and nonfinite result values are excluded.
     """
+    # The left boundary also rejects a sign glued to a preceding digit.
+    # The next match starts at the unsigned date or range component.
     values = list(_values(result))
     # Cache each precision separately so long reports do not scan all source
     # values again for every number they contain.
@@ -82,7 +87,15 @@ def check_numbers(text: str, result: object) -> NumberCheck:
                     by_value.setdefault(+candidate, path)
             indices[digits] = by_value
         matches.append(
-            NumberMatch(match[0], match.start(), match.end(), digits, indices[digits].get(value))
+            NumberMatch(
+                match[0],
+                match.start(),
+                match.end(),
+                digits,
+                indices[digits].get(value),
+                digits <= 2,
+            )
         )
     matched = sum(match.source is not None for match in matches)
-    return NumberCheck(tuple(matches), matched, len(matches) - matched)
+    weak = sum(match.weak and match.source is not None for match in matches)
+    return NumberCheck(tuple(matches), matched, len(matches) - matched, weak)

@@ -97,3 +97,24 @@ test('各页面都能打开，没有脚本错误', async ({ page }) => {
     await expect(page.locator('.page-title').first()).toBeVisible();
   }
 });
+
+test('数字核对接口使用真实实验详情，并标记弱匹配', async ({ request }) => {
+  const api = 'http://127.0.0.1:8000/experiments';
+  const created = await request.post(api, {
+    data: { dataset: 'ntds', models: ['go'], mode: 'holdout', n_train: 26, n_test: 5 },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const checked = await request.post(api + '/' + id + '/check-text', {
+    data: { text: '模型参数 33.9935，训练 26 点。' },
+  });
+  expect(checked.ok()).toBeTruthy();
+  expect(await checked.json()).toMatchObject({
+    n_matched: 2,
+    n_weak: 1,
+    matches: [
+      { text: '33.9935', weak: false, source: '$.runs[0].params.a' },
+      { text: '26', weak: true },
+    ],
+  });
+});

@@ -16,6 +16,36 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+MAX_CHECK_TEXT_LENGTH = 200_000
+
+
+class NumberCheckRequest(RequestModel):
+    """Text to compare to the experiment's structured results."""
+
+    text: str = Field(max_length=MAX_CHECK_TEXT_LENGTH)
+
+
+class NumberCheckMatch(BaseModel):
+    """The source path and precision of one numeric text span."""
+
+    text: str
+    start: int = Field(description="从零开始的 Unicode 码点偏移。")
+    end: int = Field(description="结束 Unicode 码点偏移，不含该位置。")
+    significant_digits: int
+    source: str | None = Field(description="首个匹配字段路径，未匹配时为 null。")
+    weak: bool = Field(description="有效数字为一至两位。即使匹配也不算证实。")
+
+
+class NumberCheck(BaseModel):
+    """Results for each occurrence, including the number of weak matches."""
+
+    matches: list[NumberCheckMatch]
+    n_matched: int
+    n_unmatched: int
+    n_weak: int = Field(description="已匹配数字中的弱匹配个数。")
+    limitation: str
+
+
 class HealthResponse(BaseModel):
     """Service and database readiness, without hiding a degraded database."""
 
