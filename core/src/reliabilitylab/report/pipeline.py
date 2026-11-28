@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import csv
 import math
-import platform
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +20,7 @@ from reliabilitylab.ensemble.rolling import combine_all
 from reliabilitylab.experiment import ExperimentSpec, model_registry, run_audit, run_experiment
 from reliabilitylab.models.base import FitResult, FitStatus
 from reliabilitylab.models.registry import builtin_registry
+from reliabilitylab.report.bundle import runtime_versions, write_report_sources
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.holdout import HoldoutResult, HoldoutSpec
 from reliabilitylab.validation.metrics import MetricSet
@@ -41,15 +40,6 @@ from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y
 from reliabilitylab.viz.profile_plots import plot_profile, plot_surface
 
 GROUPED_MODELS = ("go", "iss")
-PACKAGES = (
-    "numpy",
-    "scipy",
-    "statsmodels",
-    "matplotlib",
-    "pandas",
-    "scikit-learn",
-    "reliabilitylab",
-)
 
 
 @dataclass(frozen=True)
@@ -65,6 +55,7 @@ class RunSpec:
     seed: int = 0
     out: Path = Path("reports")
     save: bool = False
+    bundle_ready: bool = False
 
 
 @dataclass
@@ -103,13 +94,7 @@ class RunReport:
 
     def versions(self) -> dict[str, str]:
         """Runtime versions plus the OS, which changes BP/SVR convergence."""
-        values = {"python": platform.python_version(), "os": platform.platform()}
-        for name in PACKAGES:
-            try:
-                values[name] = metadata.version(name)
-            except metadata.PackageNotFoundError:
-                values[name] = "未安装"
-        return values
+        return runtime_versions()
 
 
 def _resolve_models(spec: RunSpec, grouped: bool) -> list[str]:
@@ -147,6 +132,8 @@ def run(spec: RunSpec, saver=None) -> RunReport:
     data = load_dataset(spec.dataset)
     eda = summarize(data)
     grouped = isinstance(data, GroupedData)
+    if spec.bundle_ready and grouped:
+        raise ValueError("可复现包要求事件型数据")
     names = _resolve_models(spec, grouped)
     out = Path(spec.out)
     figures = {"eda": plot_eda(data, eda, out / "figures")}
@@ -273,6 +260,10 @@ def run(spec: RunSpec, saver=None) -> RunReport:
         mission = float(np.median(data.intervals))
         report.conclusion_mission = mission
         report.conclusions = _conclusions(data, report.recommendation, spec, mission)
+        if spec.bundle_ready:
+            write_report_sources(
+                out / "replay", data, holdout, rolling, report.rolling, report.board
+            )
         if spec.save:
             report.database, report.saved_id = _save(spec, holdout, saver)
     report.figures = figures
