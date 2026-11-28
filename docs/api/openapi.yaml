@@ -988,6 +988,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /experiments/{experiment_id}/bundle:
+    get:
+      tags: [experiments]
+      summary: 下载实验可复现包
+      description: 导出实验规格、可重建事件数据及哈希、已保存的逐点结果与指标。旧实验中未记录的环境信息显式标记；上传数据记录原文件哈希与导出数据的独立哈希。
+      operationId: experiment_bundle_experiments__experiment_id__bundle_get
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema: {type: integer}
+      responses:
+        '200':
+          description: 可复现 ZIP 包。
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        '404':
+          description: 未找到实验。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '409':
+          description: 数据版本无法重建，或实验缺少回放所需记录。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
   /experiments/{experiment_id}/insights:
     get:
       tags:
