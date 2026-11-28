@@ -2,11 +2,13 @@
 
 import csv
 import re
+from unittest.mock import Mock
 
 from typer.testing import CliRunner
 
 from reliabilitylab.cli import app
 from reliabilitylab.report.html import number
+from reliabilitylab.viz import diagnostics
 
 SECTIONS = [
     "1 数据",
@@ -30,9 +32,17 @@ def _run(tmp_path, *args):
     return result, (tmp_path / "report.html").read_text(encoding="utf-8")
 
 
-def test_report_has_nine_sections_and_model_names(tmp_path):
+def test_report_has_nine_sections_and_model_names(tmp_path, monkeypatch):
     """H1: NTDS report lists every section, the fitted models and the commit."""
+    accuracy = Mock(wraps=diagnostics.build_accuracy_figure)
+    residual = Mock(wraps=diagnostics.build_residual_figure)
+    monkeypatch.setattr(diagnostics, "build_accuracy_figure", accuracy)
+    monkeypatch.setattr(diagnostics, "build_residual_figure", residual)
     _, page = _run(tmp_path, "--dataset", "ntds", "--models", "jm,go")
+    accuracy.assert_called_once()
+    residual.assert_called_once()
+    for name in ("accuracy_bars.png", "residual_distributions.png"):
+        assert (tmp_path / "figures" / name).stat().st_size > 0
     headings = re.findall(r"<h2>(.*?)</h2>", page)
     assert headings == SECTIONS
     for name in ("JM", "GO", "ENS-EQ", "ENS-PLR"):

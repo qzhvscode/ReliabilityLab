@@ -35,7 +35,6 @@ from reliabilitylab.validation.rolling import (
     RollingSpec,
     compare_rolling,
 )
-from reliabilitylab.viz.diagnostics import plot_accuracy_bars, plot_residual_distributions
 from reliabilitylab.viz.eda_plots import plot_eda
 from reliabilitylab.viz.model_plots import plot_board, plot_rolling
 from reliabilitylab.viz.prequential_plots import plot_plr, plot_u_values, plot_y_plot
@@ -264,21 +263,13 @@ def run(spec: RunSpec, saver=None) -> RunReport:
             figures["profile"] = profile_figures
         except ValueError:
             pass
-        order = sorted(
-            report.rolling,
-            key=lambda name: (
-                report.board.ranks.get(name) is None,
-                report.board.ranks.get(name) or 10**6,
-                name,
-            ),
-        )
-        figures["rolling"] = plot_rolling(report.rolling, out / "figures")
-        figures["accuracy"] = [
-            plot_accuracy_bars(report.board.common, out / "figures", order=order)
-        ]
-        figures["residuals"] = [
-            plot_residual_distributions(report.rolling, out / "figures", order=order)
-        ]
+        rolling_figures = plot_rolling(report.rolling, out / "figures")
+        # plot_rolling also writes these diagnostics for the CLI. Reuse the same
+        # files in their report sections instead of rendering them a second time.
+        _, _, accuracy, residuals = rolling_figures
+        figures["rolling"] = rolling_figures
+        figures["accuracy"] = [accuracy]
+        figures["residuals"] = [residuals]
         mission = float(np.median(data.intervals))
         report.conclusion_mission = mission
         report.conclusions = _conclusions(data, report.recommendation, spec, mission)
