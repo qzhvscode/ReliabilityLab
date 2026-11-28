@@ -1388,8 +1388,143 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /annotations:
+    get:
+      tags: [annotations]
+      summary: 读取图表批注
+      operationId: find_annotations_annotations_get
+      parameters:
+      - name: page
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 64}
+      - name: chart
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 64}
+      - name: object_kind
+        in: query
+        required: true
+        schema: {type: string, enum: [dataset, experiment]}
+      - name: object_id
+        in: query
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '200':
+          description: 指定图表、数据集或实验的用户批注。
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Annotation'}}
+    post:
+      tags: [annotations]
+      summary: 新增图表批注
+      operationId: create_annotation_annotations_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnotationCreate'}
+      responses:
+        '201':
+          description: 已保存。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Annotation'}
+  /annotations/{note_id}:
+    parameters:
+    - name: note_id
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    patch:
+      tags: [annotations]
+      summary: 修改批注正文
+      operationId: change_annotation_annotations__note_id__patch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnotationUpdate'}
+      responses:
+        '200':
+          description: 已修改。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Annotation'}
+        '404':
+          description: 未找到批注。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+    delete:
+      tags: [annotations]
+      summary: 删除批注
+      operationId: remove_annotation_annotations__note_id__delete
+      responses:
+        '204': {description: 已删除。}
+        '404':
+          description: 未找到批注。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /export/talk:
+    get:
+      tags: [annotations]
+      summary: 下载 Markdown 答辩讲稿
+      description: 至少指定数据集或实验。如果同时指定，两者须对应。按页面顺序写图表、原样系统解读和本人批注。
+      operationId: export_talk_export_talk_get
+      parameters:
+      - name: dataset
+        in: query
+        schema: {type: string}
+      - name: experiment
+        in: query
+        schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: UTF-8 Markdown。
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            text/markdown:
+              schema: {type: string}
+        '404':
+          description: 数据集或实验不存在。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '422':
+          description: 未指定对象，或数据集与实验不对应。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
 components:
   schemas:
+    AnnotationCreate:
+      type: object
+      required: [page, chart, object_kind, object_id, body]
+      properties:
+        page: {type: string, minLength: 1, maxLength: 64}
+        chart: {type: string, minLength: 1, maxLength: 64}
+        object_kind: {type: string, enum: [dataset, experiment]}
+        object_id: {type: string, minLength: 1, maxLength: 100}
+        body: {type: string, minLength: 1, maxLength: 10000}
+    AnnotationUpdate:
+      type: object
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 10000}
+    Annotation:
+      allOf:
+      - {$ref: '#/components/schemas/AnnotationCreate'}
+      - type: object
+        required: [id, created_at, updated_at]
+        properties:
+          id: {type: integer}
+          created_at: {type: string, format: date-time}
+          updated_at: {type: string, format: date-time}
     AdmissionCheck:
       properties:
         code:
