@@ -99,6 +99,13 @@ from reliabilitylab.validation.rolling import (
     RollingSpec,
     compare_rolling,
 )
+from reliabilitylab.validation.solver_trace import (
+    TRACE_MODELS,
+    TraceError,
+    gm_window,
+    solver_trace,
+    training_data,
+)
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -145,6 +152,7 @@ from reliabilitylab_api.schemas import (
     ExperimentRequest,
     ExperimentSummary,
     FindingOut,
+    GM11Steps,
     GroupObservation,
     HealthResponse,
     Insights,
@@ -176,6 +184,7 @@ from reliabilitylab_api.schemas import (
     RunDetail,
     Sensitivity,
     SensitivityPointOut,
+    SolverTrace,
     Surface,
     TrendInfo,
     UploadPreview,
@@ -1941,6 +1950,74 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 for row in advice.aic
             ],
             notes=list(advice.notes),
+        )
+
+    @application.get(
+        "/datasets/{name}/solver-trace",
+        response_model=SolverTrace,
+        tags=["datasets"],
+        summary="经典模型求解过程",
+        description=(
+            "返回正式拟合的实际轨迹，无抽稀。ISS 先记录多起点剖面搜索，"
+            "再记录 MLE 确认。非 OK 拟合没有最终参数。"
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "code = unknown_dataset / unsupported_model / "
+                    "invalid_n_train / event_data_required"
+                ),
+            }
+        },
+    )
+    def dataset_solver_trace(
+        name: str,
+        session: SessionDep,
+        model: Annotated[str, Query(json_schema_extra={"enum": TRACE_MODELS})],
+        n_train: int | None = None,
+    ) -> SolverTrace:
+        data, _source, _sha = _resolve_dataset(session, name)
+        try:
+            result = solver_trace(training_data(data, n_train), model)
+        except TraceError as exc:
+            raise ApiError(422, exc.code, str(exc), field=exc.field) from exc
+        return SolverTrace(dataset=name, **result)
+
+    @application.get(
+        "/datasets/{name}/gm11-steps",
+        response_model=GM11Steps,
+        tags=["datasets"],
+        summary="GM(1,1) 分步求解",
+        description="从指定训练历史的最近 m 个事件时刻计算，下一间隔减最后实测时刻。",
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "code = unknown_dataset / invalid_n_train / event_data_required / "
+                    "invalid_window / gm11_fit_failed"
+                ),
+            }
+        },
+    )
+    def dataset_gm11_steps(
+        name: str, session: SessionDep, n_train: int | None = None, m: int = 7
+    ) -> GM11Steps:
+        data, _source, _sha = _resolve_dataset(session, name)
+        try:
+            data = training_data(data, n_train)
+            steps = gm_window(data, m)
+        except TraceError as exc:
+            raise ApiError(422, exc.code, str(exc), field=exc.field) from exc
+        payload = asdict(steps)
+        fit = payload.pop("fit")
+        return GM11Steps(
+            dataset=name,
+            unit=data.unit,
+            n_train=data.n,
+            m=m,
+            **{key: fit[key] for key in ("a", "b", "alpha", "grade")},
+            **payload,
         )
 
     @application.get(

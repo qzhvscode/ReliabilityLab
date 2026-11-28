@@ -19,6 +19,7 @@ import type {
   ExperimentDetail,
   ExperimentRequest,
   ExperimentSummary,
+  GM11Steps,
   HealthResponse,
   Insights,
   JobOut,
@@ -26,6 +27,7 @@ import type {
   PredictionOut,
   Prequential,
   Profile,
+  SolverTrace,
   UploadPreview,
 } from '../types/api';
 
@@ -209,6 +211,14 @@ export const api = {
     const q = reference ? `?reference=${encodeURIComponent(reference)}` : '';
     return request<Prequential>(`/experiments/${id}/prequential${q}`);
   },
+  getSolverTrace: (name: string, model: string) =>
+    request<SolverTrace>(
+      '/datasets/' + encodeURIComponent(name) + '/solver-trace?model=' + encodeURIComponent(model)
+    ),
+  getGM11Steps: (name: string, nTrain?: number) =>
+    request<GM11Steps>(
+      '/datasets/' + encodeURIComponent(name) + '/gm11-steps' + (nTrain === undefined ? '' : '?n_train=' + nTrain)
+    ),
   getDatasetProfile: (name: string, model = 'go') =>
     request<Profile>(`/datasets/${encodeURIComponent(name)}/profile?model=${encodeURIComponent(model.toLowerCase())}`),
 

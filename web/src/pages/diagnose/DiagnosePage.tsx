@@ -25,7 +25,7 @@ import type {
 import { EChart } from '../../components/common/EChart';
 import { formatScientific } from '../../utils/format';
 import { buildProfileCurveOption } from '../../utils/profileCurveChart';
-import { buildSurfaceChartOption } from '../../utils/surfaceChart';
+import { GM11Walkthrough, SolverWalkthrough } from './SolverWalkthrough';
 
 export const DiagnosePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -204,11 +204,6 @@ export const DiagnosePage: React.FC = () => {
   }, [prequential]);
 
   // 3. GO 似然曲面分段热力图（按 -0.50、-1.92、-3.00 分段；山脊线仅画绘图范围内的点）
-  const surfaceChartOption = useMemo<EChartsOption>(() => {
-    if (!profile || !profile.surface) return {};
-    return buildSurfaceChartOption(profile.surface);
-  }, [profile]);
-
   // 判别序贯诊断 API 错误
   const preApiErr = preError as ApiError | undefined;
   const isNotRolling = preApiErr?.code === 'not_rolling' || preApiErr?.status === 422;
@@ -708,7 +703,7 @@ export const DiagnosePage: React.FC = () => {
                       {profile.model.toUpperCase()} 模型似然曲面热力图与似然山脊线 (Ridge)
                     </span>
                   </div>
-                  <EChart options={surfaceChartOption} height={320} />
+                  <SolverWalkthrough key={datasetName + "-go"} dataset={datasetName} model="go" surface={profile.surface} />
                   <div className="chart-note">
                     颜色按 −0.50、−1.92、−3.00 三档似然比差值（Δln L）分段；白色虚线为似然山脊 â(b)，白色菱形为 MLE 极值点；山脊线超出绘图范围的部分未画出。
                   </div>
@@ -776,6 +771,11 @@ export const DiagnosePage: React.FC = () => {
           </>
         )}
       </section>
+      <section className="chart-card">
+        <h2>ISS 多起点求解</h2>
+        <SolverWalkthrough key={datasetName + "-iss"} dataset={datasetName} model="iss" />
+      </section>
+      <GM11Walkthrough key={datasetName + "-gm11"} dataset={datasetName} />
     </div>
   );
 };

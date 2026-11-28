@@ -3,17 +3,30 @@
 import numpy as np
 from scipy.optimize import minimize
 
-from reliabilitylab.models.base import EstimationProblem, FitConfig, SolverResult
+from reliabilitylab.models.base import (
+    EstimationProblem,
+    FitConfig,
+    SolverAttempt,
+    SolverPathPoint,
+    SolverResult,
+)
 
 
 class MLESolver:
     """Multi-start bounded MLE; gradients and bounds are checked explicitly."""
 
     def __init__(
-        self, method: str = "L-BFGS-B", n_starts: int = 5, seed: int = 0, gradient_tol: float = 1e-5
+        self,
+        method: str = "L-BFGS-B",
+        n_starts: int = 5,
+        seed: int = 0,
+        gradient_tol: float = 1e-5,
+        *,
+        record_path: bool = False,
     ) -> None:
         if n_starts < 1 or gradient_tol <= 0:
             raise ValueError("n_starts and gradient_tol must be positive")
+        self.record_path = record_path
         self.method, self.n_starts, self.seed, self.gradient_tol = (
             method,
             n_starts,
@@ -74,11 +87,22 @@ class MLESolver:
             ]
         # SciPy's finite differences may evaluate inf - inf at rejected points.
         # Keep handling local to optimization; nonfinite objectives remain +inf.
+        paths: list[list[SolverPathPoint]] = []
+        results = []
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            results = [
-                minimize(
+            for start in starts:
+                points: list[SolverPathPoint] = []
+
+                def record(xk, points=points):
+                    # Only the opt-in diagnostic evaluates the objective here.
+                    points.append(SolverPathPoint(tuple(map(float, decode(xk))), objective(xk)))
+
+                if self.record_path:
+                    lo, hi = np.asarray(transformed_bounds).T
+                    record(np.clip(start, lo, hi))
+                result = minimize(
                     objective,
-                    z,
+                    start,
                     method=self.method,
                     jac="3-point",
                     bounds=transformed_bounds,
@@ -87,9 +111,16 @@ class MLESolver:
                         "gtol": min(self.gradient_tol * 0.1, 1e-7),
                         "maxiter": 10000,
                     },
+                    **({"callback": record} if self.record_path else {}),
                 )
-                for z in starts
-            ]
+                results.append(result)
+                if self.record_path:
+                    endpoint = SolverPathPoint(
+                        tuple(map(float, decode(result.x))), float(result.fun)
+                    )
+                    if len(points) == 1 or points[-1] != endpoint:
+                        points.append(endpoint)
+                    paths.append(points)
         finite = [r for r in results if np.isfinite(r.fun) and np.all(np.isfinite(r.x))]
         if not finite:
             raise ValueError("all optimization attempts failed")
@@ -123,6 +154,12 @@ class MLESolver:
             at_boundary,
             message,
             self.method,
+            tuple(
+                SolverAttempt(tuple(points), r is best, int(r.nit), str(r.message))
+                for r, points in zip(results, paths, strict=True)
+            )
+            if self.record_path
+            else (),
         )
 
 

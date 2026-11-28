@@ -251,3 +251,45 @@ def test_sys1_jm_profile_is_finite_and_converged(n, expected):
     fit = JM().fit(from_failure_times(data.times[:n], unit=data.unit), default_fit_config())
     assert fit.status is FitStatus.OK
     assert fit.params["N0"] == pytest.approx(expected, abs=0.01)
+
+
+def test_mle_trace_preserves_result_and_records_every_start():
+    problem = EstimationProblem(
+        ("rate",),
+        lambda x: float((x[0] - 2.0) ** 2),
+        np.array([0.5]),
+        ((0.01, 5.0),),
+    )
+    baseline = MLESolver(n_starts=4, seed=23).solve(problem)
+    traced = MLESolver(n_starts=4, seed=23, record_path=True).solve(problem)
+    np.testing.assert_array_equal(traced.x, baseline.x)
+    assert (traced.fun, traced.n_iter, traced.message) == (
+        baseline.fun,
+        baseline.n_iter,
+        baseline.message,
+    )
+    assert baseline.path == ()
+    assert len(traced.path) == 4
+    assert traced.path[0].points[0].x == (0.5,)
+    assert sum(attempt.selected for attempt in traced.path) == 1
+    selected = next(attempt for attempt in traced.path if attempt.selected)
+    assert selected.points[-1].x == tuple(traced.x)
+    assert selected.points[-1].fun == traced.fun
+    for attempt in traced.path:
+        assert len(attempt.points) >= attempt.n_iter + 1
+        assert all(p.fun == problem.neg_log_lik(np.array(p.x)) for p in attempt.points)
+
+
+def test_profiled_trace_marks_unchanged_start_and_end():
+    problem = EstimationProblem(
+        ("rate",),
+        lambda x: float((x[0] - 2.0) ** 2),
+        np.array([0.5]),
+        ((0.01, 5.0),),
+        profile=lambda: np.array([2.0]),
+    )
+    traced = MLESolver(record_path=True).solve(problem)
+    (attempt,) = traced.path
+    assert attempt.selected and traced.n_iter == 0
+    start, end = attempt.points
+    assert start == end and end.x == (2.0,)

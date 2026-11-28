@@ -230,6 +230,95 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/solver-trace:
+    get:
+      tags:
+      - datasets
+      summary: 经典模型求解过程
+      description: 返回正式拟合的实际轨迹，无抽稀。ISS 先记录多起点剖面搜索，再记录 MLE 确认。非 OK 拟合没有最终参数。
+      operationId: dataset_solver_trace_datasets__name__solver_trace_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - go
+          - jm
+          - mo
+          - iss
+          title: Model
+      - name: n_train
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: N Train
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolverTrace'
+        '422':
+          description: code = unknown_dataset / unsupported_model / invalid_n_train / event_data_required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/gm11-steps:
+    get:
+      tags:
+      - datasets
+      summary: GM(1,1) 分步求解
+      description: 从指定训练历史的最近 m 个事件时刻计算，下一间隔减最后实测时刻。
+      operationId: dataset_gm11_steps_datasets__name__gm11_steps_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: n_train
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: N Train
+      - name: m
+        in: query
+        required: false
+        schema:
+          type: integer
+          default: 7
+          title: M
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GM11Steps'
+        '422':
+          description: code = unknown_dataset / invalid_n_train / event_data_required / invalid_window
+            / gm11_fit_failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /datasets/{name}/profile:
     get:
       tags:
@@ -2177,6 +2266,99 @@ components:
       - principle
       title: FindingOut
       description: One rule-based result in three wordings, with the evidence behind it.
+    GM11Steps:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        unit:
+          type: string
+          title: Unit
+        m:
+          type: integer
+          title: M
+        n_train:
+          type: integer
+          title: N Train
+        original:
+          items:
+            type: number
+          type: array
+          title: Original
+        accumulated:
+          items:
+            type: number
+          type: array
+          title: Accumulated
+        adjacent_means:
+          items:
+            type: number
+          type: array
+          title: Adjacent Means
+        matrix_b:
+          items:
+            prefixItems:
+            - type: number
+            - type: number
+            type: array
+            maxItems: 2
+            minItems: 2
+          type: array
+          title: Matrix B
+        vector_y:
+          items:
+            type: number
+          type: array
+          title: Vector Y
+        a:
+          type: number
+          title: A
+        b:
+          type: number
+          title: B
+        alpha:
+          type: number
+          title: Alpha
+        grade:
+          type: integer
+          title: Grade
+        response_formula:
+          type: string
+          title: Response Formula
+        response:
+          items:
+            type: number
+          type: array
+          title: Response
+        restored:
+          items:
+            type: number
+          type: array
+          title: Restored
+        next_interval:
+          type: number
+          title: Next Interval
+      type: object
+      required:
+      - dataset
+      - unit
+      - m
+      - n_train
+      - original
+      - accumulated
+      - adjacent_means
+      - matrix_b
+      - vector_y
+      - a
+      - b
+      - alpha
+      - grade
+      - response_formula
+      - response
+      - restored
+      - next_interval
+      title: GM11Steps
+      description: Grey-model inputs, least squares system and next-interval forecast.
     GroupObservation:
       properties:
         index:
@@ -3284,6 +3466,128 @@ components:
       - note
       title: SensitivityPointOut
       description: Required test time for one target reliability.
+    SolverTrace:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        model:
+          type: string
+          enum:
+          - go
+          - jm
+          - mo
+          - iss
+          title: Model
+        status:
+          type: string
+          enum:
+          - ok
+          - not_converged
+          - at_boundary
+          - not_identifiable
+          - failed
+          title: Status
+        warnings:
+          items:
+            type: string
+          type: array
+          title: Warnings
+        param_names:
+          items:
+            type: string
+          type: array
+          title: Param Names
+        n_obs:
+          type: integer
+          title: N Obs
+        params:
+          anyOf:
+          - additionalProperties:
+              type: number
+            type: object
+          - type: 'null'
+          title: Params
+        selected_start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Selected Start
+          description: 采用起点在 attempts 中的索引。
+        attempts:
+          items:
+            $ref: '#/components/schemas/SolverTraceAttempt'
+          type: array
+          title: Attempts
+        sampling:
+          type: string
+          const: none
+          title: Sampling
+      type: object
+      required:
+      - dataset
+      - model
+      - status
+      - warnings
+      - param_names
+      - n_obs
+      - params
+      - selected_start
+      - attempts
+      - sampling
+      title: SolverTrace
+      description: Exact fits with opt-in diagnostic paths. No decimation is applied.
+    SolverTraceAttempt:
+      properties:
+        stage:
+          type: string
+          enum:
+          - profile
+          - confirmation
+          title: Stage
+        selected:
+          type: boolean
+          title: Selected
+        n_iter:
+          type: integer
+          title: N Iter
+        message:
+          type: string
+          title: Message
+        points:
+          items:
+            $ref: '#/components/schemas/SolverTracePoint'
+          type: array
+          title: Points
+      type: object
+      required:
+      - stage
+      - selected
+      - n_iter
+      - message
+      - points
+      title: SolverTraceAttempt
+      description: One start in its original scale and optimization stage.
+    SolverTracePoint:
+      properties:
+        x:
+          items:
+            anyOf:
+            - type: number
+            - type: 'null'
+          type: array
+          title: X
+        fun:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Fun
+      type: object
+      required:
+      - x
+      - fun
+      title: SolverTracePoint
+      description: Raw parameter coordinates and negative log likelihood.
     Surface:
       properties:
         a_values:
