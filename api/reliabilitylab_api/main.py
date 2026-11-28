@@ -16,6 +16,7 @@ import tempfile
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -32,6 +33,8 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from reliabilitylab.data.contracts import (
@@ -63,6 +66,7 @@ from reliabilitylab.decision.insights import (
     release_findings,
     residual_findings,
 )
+from reliabilitylab.decision.numbercheck import check_numbers
 from reliabilitylab.decision.sensitivity import sensitivity_curve
 from reliabilitylab.ensemble.audit import AuditReport, AuditSpec
 from reliabilitylab.ensemble.rolling import combine_all
@@ -111,6 +115,7 @@ from reliabilitylab_api.repository import (
     store_uploaded_dataset,
 )
 from reliabilitylab_api.schemas import (
+    MAX_CHECK_TEXT_LENGTH,
     AdmissionCheck,
     AdmissionOut,
     AicRow,
@@ -149,6 +154,8 @@ from reliabilitylab_api.schemas import (
     MeanTest,
     MetricValue,
     ModelInfo,
+    NumberCheck,
+    NumberCheckRequest,
     Observations,
     Plr,
     PlrCurve,
@@ -532,6 +539,18 @@ def _load_detail(session: Session, experiment_id: int) -> dict[str, Any]:
             f"未知实验：{experiment_id}",
             field="experiment_id",
         ) from exc
+
+
+def _experiment_detail_payload(
+    experiment_id: int, detail: dict[str, Any]
+) -> ExperimentDetail:
+    return ExperimentDetail(
+        **_summary(experiment_id, detail),
+        dataset_sha256=detail["dataset_sha256"],
+        spec=detail["spec"],
+        common=detail["common"],
+        runs=[_run_detail(name, run) for name, run in detail["runs"].items()],
+    )
 
 
 def _metrics_payload(rows: dict[str, Any] | None) -> ComparisonMetrics | None:
@@ -1541,6 +1560,26 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         """Serialize failures with the fixed envelope new endpoints promise."""
         return JSONResponse(status_code=exc.status_code, content=exc.payload())
 
+    @application.exception_handler(RequestValidationError)
+    async def _request_error(request: Request, exc: RequestValidationError) -> Response:
+        """Use the validation envelope promised by the number-check endpoint."""
+        if request.scope.get("endpoint") is not experiment_check_text:
+            return await request_validation_exception_handler(request, exc)
+        too_long = any(
+            item["type"] == "string_too_long" and item["loc"] == ("body", "text")
+            for item in exc.errors()
+        )
+        if too_long:
+            error = ApiError(
+                422,
+                "text_too_long",
+                f"核对文本超过 {MAX_CHECK_TEXT_LENGTH} 个字符",
+                field="text",
+            )
+        else:
+            error = ApiError(422, "invalid_check_text", "文本核对请求格式无效")
+        return _api_error(request, error)
+
     application.add_middleware(
         CORSMiddleware,
         allow_origins=FRONTEND_ORIGINS,
@@ -2476,13 +2515,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             detail = load_experiment(session, experiment_id)
         except LookupError as exc:
             raise HTTPException(404, f"未知实验：{experiment_id}") from exc
-        return ExperimentDetail(
-            **_summary(experiment_id, detail),
-            dataset_sha256=detail["dataset_sha256"],
-            spec=detail["spec"],
-            common=detail["common"],
-            runs=[_run_detail(name, run) for name, run in detail["runs"].items()],
-        )
+        return _experiment_detail_payload(experiment_id, detail)
 
     @application.get(
         "/experiments/{experiment_id}/predictions",
@@ -2628,6 +2661,40 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 field="experiment_id",
             )
         return _evaluate_prequential(experiment_id, detail, reference)
+
+    @application.post(
+        "/experiments/{experiment_id}/check-text",
+        response_model=NumberCheck,
+        tags=["experiments"],
+        summary="核对文本中的实验数字",
+        description=(
+            "使用 GET /experiments/{experiment_id} 返回的完整结构化详情。"
+            "结论卡按数据集和任务时长另算。文字解读不作为数值来源。"
+            "一至两位有效数字的弱匹配不算证实。"
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            },
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "文本超长（code = text_too_long）或请求格式无效"
+                    "（code = invalid_check_text）"
+                ),
+            },
+        },
+    )
+    def experiment_check_text(
+        experiment_id: int, payload: NumberCheckRequest, session: SessionDep
+    ) -> NumberCheck:
+        """Check the submitted text against the JSON exposed by experiment detail."""
+        detail = _load_detail(session, experiment_id)
+        results = _experiment_detail_payload(experiment_id, detail).model_dump(
+            mode="json"
+        )
+        return NumberCheck.model_validate(asdict(check_numbers(payload.text, results)))
 
     @application.get(
         "/experiments/{experiment_id}/insights",

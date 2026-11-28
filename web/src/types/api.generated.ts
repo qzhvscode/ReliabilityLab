@@ -511,6 +511,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/experiments/{experiment_id}/check-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 核对文本中的实验数字
+         * @description 使用 GET /experiments/{experiment_id} 返回的完整结构化详情。结论卡按数据集和任务时长另算。文字解读不作为数值来源。一至两位有效数字的弱匹配不算证实。
+         */
+        post: operations["experiment_check_text_experiments__experiment_id__check_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{experiment_id}/insights": {
         parameters: {
             query?: never;
@@ -1381,6 +1401,63 @@ export interface components {
             params: {
                 [key: string]: string;
             };
+        };
+        /**
+         * NumberCheck
+         * @description Results for each occurrence, including the number of weak matches.
+         */
+        NumberCheck: {
+            /** Matches */
+            matches: components["schemas"]["NumberCheckMatch"][];
+            /** N Matched */
+            n_matched: number;
+            /** N Unmatched */
+            n_unmatched: number;
+            /**
+             * N Weak
+             * @description 已匹配数字中的弱匹配个数。
+             */
+            n_weak: number;
+            /** Limitation */
+            limitation: string;
+        };
+        /**
+         * NumberCheckMatch
+         * @description The source path and precision of one numeric text span.
+         */
+        NumberCheckMatch: {
+            /** Text */
+            text: string;
+            /**
+             * Start
+             * @description 从零开始的 Unicode 码点偏移。
+             */
+            start: number;
+            /**
+             * End
+             * @description 结束 Unicode 码点偏移，不含该位置。
+             */
+            end: number;
+            /** Significant Digits */
+            significant_digits: number;
+            /**
+             * Source
+             * @description 首个匹配字段路径，未匹配时为 null。
+             */
+            source: string | null;
+            /**
+             * Weak
+             * @description 有效数字为一至两位。即使匹配也不算证实。
+             */
+            weak: boolean;
+        };
+        /**
+         * NumberCheckRequest
+         * @description Text to compare to the experiment's structured results.
+         */
+        NumberCheckRequest: {
+            /** Text */
+            text: string;
         };
         /**
          * Observations
@@ -2928,6 +3005,50 @@ export interface operations {
                 };
             };
             /** @description holdout 实验没有诊断数据，或 reference 不在模型列表中（code = not_rolling / invalid_parameter） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    experiment_check_text_experiments__experiment_id__check_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NumberCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberCheck"];
+                };
+            };
+            /** @description 未知实验（code = unknown_experiment） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 文本超长（code = text_too_long）或请求格式无效（code = invalid_check_text） */
             422: {
                 headers: {
                     [name: string]: unknown;
