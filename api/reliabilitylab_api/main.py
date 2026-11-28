@@ -111,6 +111,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from reliabilitylab_api.assistant import (
+    AssistantError,
+    AssistantSettings,
+    ask_deepseek,
+    build_context,
+)
 from reliabilitylab_api.config import Settings
 from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
@@ -126,6 +132,9 @@ from reliabilitylab_api.schemas import (
     AdmissionCheck,
     AdmissionOut,
     AicRow,
+    AssistantRequest,
+    AssistantResponse,
+    AssistantStatus,
     Audit,
     AuditMember,
     AuditRowOut,
@@ -1542,6 +1551,11 @@ def _run_detail(name: str, run: dict[str, Any]) -> RunDetail:
     )
 
 
+def assistant_settings() -> AssistantSettings:
+    """Resolve configuration only on assistant requests."""
+    return AssistantSettings()
+
+
 def create_app(engine: Engine | None = None) -> FastAPI:
     """Build the application; tests inject an in-memory engine."""
     jobs = JobManager()
@@ -1572,6 +1586,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @application.exception_handler(RequestValidationError)
     async def _request_error(request: Request, exc: RequestValidationError) -> Response:
         """Use the validation envelope promised by the number-check endpoint."""
+        if request.scope.get("endpoint") is experiment_assistant:
+            return _api_error(
+                request,
+                ApiError(
+                    422, "invalid_assistant_question", "问题无效", field="question"
+                ),
+            )
         if request.scope.get("endpoint") is not experiment_check_text:
             return await request_validation_exception_handler(request, exc)
         too_long = any(
@@ -2738,6 +2759,101 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 field="experiment_id",
             )
         return _evaluate_prequential(experiment_id, detail, reference)
+
+    @application.get(
+        "/assistant/status",
+        response_model=AssistantStatus,
+        tags=["assistant"],
+        summary="解释助手配置状态",
+    )
+    def assistant_status(
+        settings: Annotated[AssistantSettings, Depends(assistant_settings)],
+    ) -> AssistantStatus:
+        return AssistantStatus(
+            configured=settings.enabled, model=settings.deepseek_model
+        )
+
+    @application.post(
+        "/experiments/{experiment_id}/assistant",
+        response_model=AssistantResponse,
+        tags=["assistant"],
+        summary="解释实验结果",
+        description=(
+            "按用户请求发送结构化结果摘要和问题。摘要只保留模型、指标、排名和解读，"
+            "不包含逐点观测或预测，不保存问答。独立结论卡未绑定到实验，不推测任务时长。"
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            },
+            422: {
+                "model": ErrorResponse,
+                "description": "无效问题（invalid_assistant_question）",
+            },
+            502: {
+                "model": ErrorResponse,
+                "description": "助手上游服务错误或返回空回答",
+            },
+            503: {
+                "model": ErrorResponse,
+                "description": "未配置（code = assistant_disabled）",
+            },
+            504: {
+                "model": ErrorResponse,
+                "description": "超时（code = assistant_timeout）",
+            },
+        },
+    )
+    async def experiment_assistant(
+        experiment_id: int,
+        payload: AssistantRequest,
+        session: SessionDep,
+        settings: Annotated[AssistantSettings, Depends(assistant_settings)],
+    ) -> AssistantResponse:
+        if not payload.question.strip():
+            raise ApiError(
+                422, "invalid_assistant_question", "问题不能为空", field="question"
+            )
+        if not settings.enabled:
+            raise ApiError(503, "assistant_disabled", "未配置 DeepSeek 密钥")
+        detail = _load_detail(session, experiment_id)
+        runs = _experiment_detail_payload(experiment_id, detail).runs
+        scopes = _comparison_payload(experiment_id, detail).scopes
+        context, truncated = build_context(
+            runs=[
+                row.model_dump(
+                    mode="json",
+                    include={"model", "status", "params", "std_err", "metrics"},
+                )
+                for row in runs
+            ],
+            rankings=[
+                {"scope": key, **row.model_dump(mode="json")}
+                for key in ("all", "common", "comparable")
+                for row in getattr(scopes, key).models
+            ],
+            findings=[
+                finding.model_dump(mode="json")
+                for finding in _findings(_experiment_findings(experiment_id, detail))
+            ],
+        )
+        try:
+            reply = await ask_deepseek(settings, payload.question, context, truncated)
+        except AssistantError as exc:
+            messages = {
+                "assistant_disabled": "未配置 DeepSeek 密钥",
+                "assistant_timeout": "DeepSeek 请求超时",
+                "assistant_upstream": "DeepSeek 服务返回错误",
+                "assistant_empty_answer": "DeepSeek 返回空回答",
+            }
+            status_detail = (
+                str(exc.upstream_status) if exc.upstream_status is not None else None
+            )
+            raise ApiError(
+                exc.status, exc.code, messages[exc.code], detail=status_detail
+            ) from None
+        return AssistantResponse.model_validate(asdict(reply))
 
     @application.post(
         "/experiments/{experiment_id}/check-text",

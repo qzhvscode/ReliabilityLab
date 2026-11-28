@@ -104,3 +104,6 @@ export type Insights = components['schemas']['Insights'];
 
 export type SolverTrace = components['schemas']['SolverTrace'];
 export type GM11Steps = components['schemas']['GM11Steps'];
+
+export type AssistantResponse = components['schemas']['AssistantResponse'];
+export type AssistantStatus = components['schemas']['AssistantStatus'];

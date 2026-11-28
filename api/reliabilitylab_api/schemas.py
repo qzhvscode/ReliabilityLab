@@ -897,3 +897,26 @@ class GM11Steps(BaseModel):
     response: list[float]
     restored: list[float]
     next_interval: float
+
+
+class AssistantStatus(BaseModel):
+    """Only deployment readiness and model name."""
+
+    configured: bool
+    model: str
+
+
+class AssistantRequest(RequestModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+class AssistantResponse(BaseModel):
+    answer: str
+    checked: NumberCheck
+    model: str
+    usage: dict[str, int]
+    elapsed_s: float
+    context_truncated: bool
+    sent_context: str = Field(
+        description="逐字返回本次发送并参与数字核对的 JSON 摘要。"
+    )

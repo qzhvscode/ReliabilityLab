@@ -135,3 +135,15 @@ test('求解演示显示 ISS 剖面起点和 GM 教材窗口', async ({ page }, 
   await testInfo.attach('solver-trace', { body: await iss.screenshot(), contentType: 'image/png' });
   await testInfo.attach('gm11-steps', { body: await gm.screenshot(), contentType: 'image/png' });
 });
+
+test('助手未配置时实验详情照常可用', async ({ request, page }) => {
+  const created = await request.post('http://127.0.0.1:8000/experiments', {
+    data: { dataset: 'ntds', models: ['go'], mode: 'holdout', n_train: 26, n_test: 5 },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  await page.goto('/experiments/' + id);
+  await expect(page.getByTestId('param-row-GO')).toBeVisible();
+  await expect(page.getByTestId('assistant-panel')).toContainText('未配置 DeepSeek 密钥，此功能关闭');
+  await expect(page.getByRole('button', { name: '发送给 DeepSeek' })).toHaveCount(0);
+});

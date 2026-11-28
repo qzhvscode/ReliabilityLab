@@ -5,6 +5,8 @@
 
 import type {
   AdmissionOut,
+  AssistantResponse,
+  AssistantStatus,
   CustomModelIn,
   CustomModelOut,
   Audit,
@@ -197,6 +199,11 @@ export const api = {
     request<JobOut>(`/experiment-jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getExperiments: (limit = 20) =>
     request<ExperimentSummary[]>(`/experiments?limit=${limit}`),
+  getAssistantStatus: () => request<AssistantStatus>('/assistant/status'),
+  askExperimentAssistant: (id: string | number, question: string) =>
+    request<AssistantResponse>('/experiments/' + encodeURIComponent(id) + '/assistant', {
+      method: 'POST', body: JSON.stringify({ question }),
+    }),
   getExperimentDetail: (id: number | string) =>
     request<ExperimentDetail>(`/experiments/${id}`),
   getExperimentPredictions: (id: number | string, model?: string) => {
