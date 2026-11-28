@@ -988,6 +988,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /experiments/{experiment_id}/check-text:
+    post:
+      tags: [experiments]
+      summary: 核对文本中的结果数字
+      description: 按文本中的有效数字比较实验结果。只能核对数字是否在结果中出现，不能验证文字推理。
+      operationId: experiment_check_text_experiments__experiment_id__check_text_post
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NumberCheckRequest'}
+      responses:
+        '200':
+          description: 文本中每处数字的核对结果。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NumberCheck'}
+        '404':
+          description: 实验不存在。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '422':
+          description: 请求文本不符合接口格式。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
   /experiments/{experiment_id}/insights:
     get:
       tags:
@@ -1024,6 +1056,36 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    NumberCheckRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string}
+    NumberCheck:
+      type: object
+      required: [matches, n_matched, n_unmatched, limitation]
+      properties:
+        matches:
+          type: array
+          items: {$ref: '#/components/schemas/NumberCheckMatch'}
+        n_matched: {type: integer}
+        n_unmatched: {type: integer}
+        limitation: {type: string}
+    NumberCheckMatch:
+      type: object
+      required: [text, start, end, significant_digits, source]
+      properties:
+        text: {type: string}
+        start:
+          description: 从零开始的 Unicode 码点偏移。
+          type: integer
+        end:
+          description: 结束 Unicode 码点偏移，不含该位置。
+          type: integer
+        significant_digits: {type: integer}
+        source:
+          description: 第一个匹配结果的字段路径，未匹配时为 null。
+          type: [string, 'null']
     AdmissionCheck:
       properties:
         code:
