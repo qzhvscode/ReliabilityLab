@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -156,3 +157,21 @@ class Metric(Base):
     n_total: Mapped[int] = mapped_column(Integer)
     n_missing_pred: Mapped[int] = mapped_column(Integer)
     n_ae_undefined: Mapped[int] = mapped_column(Integer)
+
+
+class Annotation(Base):
+    """User-authored text attached to one chart and data or experiment object."""
+
+    __tablename__ = "annotations"
+    __table_args__ = (
+        Index("ix_annotations_target", "object_kind", "object_id", "page", "chart"),
+        {"mysql_charset": "utf8mb4"},
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    page: Mapped[str] = mapped_column(String(64))
+    chart: Mapped[str] = mapped_column(String(64))
+    object_kind: Mapped[str] = mapped_column(String(16))
+    object_id: Mapped[str] = mapped_column(String(100))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
