@@ -270,6 +270,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /datasets/{name}/solver-trace:
+    get:
+      tags: [datasets]
+      summary: 极大似然求解轨迹
+      description: 使用同一模型的正式求解器。对事件数据可指定训练前缀，全部观测时保留右删失截止。记录数值优化的初值与迭代点，剖面求根给出的初值可能已满足收敛条件。
+      operationId: dataset_solver_trace_datasets__name__solver_trace_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: {type: string}
+      - name: model
+        in: query
+        required: true
+        schema: {type: string, enum: [go, jm, mo]}
+      - name: n_train
+        in: query
+        schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 轨迹和最终拟合状态；无有效拟合时 params 为 null。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SolverTrace'}
+        '422':
+          description: 数据集、模型或训练范围不支持。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+  /datasets/{name}/gm11-steps:
+    get:
+      tags: [datasets]
+      summary: 灰色模型分步求解
+      description: 在事件数据或其训练前缀的最后 m 个观测时刻上建模。下一间隔减去最后一个实测时刻。
+      operationId: dataset_gm11_steps_datasets__name__gm11_steps_get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: {type: string}
+      - name: n_train
+        in: query
+        schema: {type: integer, minimum: 1}
+      - name: m
+        in: query
+        schema: {type: integer, minimum: 4, default: 7}
+      responses:
+        '200':
+          description: 分步中间量和模型预测。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GM11Steps'}
+        '422':
+          description: 数据集或窗口无效，或分步拟合失败。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
   /datasets/{name}/conclusion:
     get:
       tags:
@@ -1024,6 +1081,72 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
+    SolverTrace:
+      type: object
+      required: [dataset, model, status, warnings, param_names, n_obs, params, selected_start, attempts, sampling]
+      properties:
+        dataset: {type: string}
+        model: {type: string, enum: [go, jm, mo]}
+        status: {type: string, enum: [ok, not_converged, at_boundary, not_identifiable, failed]}
+        warnings: {type: array, items: {type: string}}
+        param_names: {type: array, items: {type: string}}
+        n_obs: {type: integer}
+        params:
+          anyOf:
+          - {type: object, additionalProperties: {type: number}}
+          - {type: 'null'}
+        selected_start:
+          description: 从零开始的 attempts 索引；优化器未选出候选时为 null。
+          type: [integer, 'null']
+        attempts:
+          type: array
+          items: {$ref: '#/components/schemas/SolverTraceAttempt'}
+        sampling:
+          description: 本版返回所有起点及迭代，无抽稀。
+          type: string
+          enum: [none]
+    SolverTraceAttempt:
+      type: object
+      required: [points, n_iter, message]
+      properties:
+        n_iter: {type: integer}
+        message: {type: string}
+        points:
+          type: array
+          items: {$ref: '#/components/schemas/SolverTracePoint'}
+    SolverTracePoint:
+      type: object
+      required: [x, fun]
+      properties:
+        x:
+          type: array
+          description: 原始参数尺度，顺序见 param_names。
+          items: {type: [number, 'null']}
+        fun:
+          description: 负对数似然，非有限时为 null。
+          type: [number, 'null']
+    GM11Steps:
+      type: object
+      required: [dataset, unit, m, n_train, original, accumulated, adjacent_means, matrix_b, vector_y, a, b, alpha, grade, response, restored, next_interval]
+      properties:
+        dataset: {type: string}
+        unit: {type: string}
+        m: {type: integer}
+        n_train: {type: integer}
+        original: {type: array, items: {type: number}}
+        accumulated: {type: array, items: {type: number}}
+        adjacent_means: {type: array, items: {type: number}}
+        matrix_b:
+          type: array
+          items: {type: array, minItems: 2, maxItems: 2, items: {type: number}}
+        vector_y: {type: array, items: {type: number}}
+        a: {type: number}
+        b: {type: number}
+        alpha: {type: number}
+        grade: {type: integer}
+        response: {type: array, items: {type: number}}
+        restored: {type: array, items: {type: number}}
+        next_interval: {type: number}
     AdmissionCheck:
       properties:
         code:
