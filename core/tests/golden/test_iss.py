@@ -122,3 +122,19 @@ def test_abnormal_stop_at_beta_bound_is_verified_by_kkt():
     # 偏离最优点 10% 时 KKT 不成立，必须如实保留 NOT_CONVERGED
     off = ISS().fit(data, FitConfig(_AbnormalAtBound(scale_a=1.1)))
     assert off.status is FitStatus.NOT_CONVERGED
+
+
+def test_iss_profile_recording_does_not_change_the_fit():
+    data = _ntds26()
+    plain = ISS()
+    traced = ISS(record_path=True)
+    expected = plain.fit(data, default_fit_config())
+    actual = traced.fit(data, default_fit_config())
+    assert (actual.params, actual.log_lik, actual.status) == (
+        expected.params,
+        expected.log_lik,
+        expected.status,
+    )
+    assert not plain.profile_path
+    assert len(traced.profile_path) == 20
+    assert sum(attempt.selected for attempt in traced.profile_path) == 1

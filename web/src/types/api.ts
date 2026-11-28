@@ -101,3 +101,6 @@ export type UploadPreview = components['schemas']['UploadPreview'];
 // 规则解读
 export type FindingOut = components['schemas']['FindingOut'];
 export type Insights = components['schemas']['Insights'];
+
+export type SolverTrace = components['schemas']['SolverTrace'];
+export type GM11Steps = components['schemas']['GM11Steps'];

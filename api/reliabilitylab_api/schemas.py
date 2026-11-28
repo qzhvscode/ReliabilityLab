@@ -843,3 +843,57 @@ class Conclusion(BaseModel):
     assumptions: list[str]
     warnings: list[str]
     findings: list[FindingOut]
+
+
+class SolverTracePoint(BaseModel):
+    """Raw parameter coordinates and negative log likelihood."""
+
+    x: list[float | None]
+    fun: float | None
+
+
+class SolverTraceAttempt(BaseModel):
+    """One start in its original scale and optimization stage."""
+
+    stage: Literal["profile", "confirmation"]
+    selected: bool
+    n_iter: int
+    message: str
+    points: list[SolverTracePoint]
+
+
+class SolverTrace(BaseModel):
+    """Exact fits with opt-in diagnostic paths. No decimation is applied."""
+
+    dataset: str
+    model: Literal["go", "jm", "mo", "iss"]
+    status: Literal["ok", "not_converged", "at_boundary", "not_identifiable", "failed"]
+    warnings: list[str]
+    param_names: list[str]
+    n_obs: int
+    params: dict[str, float] | None
+    selected_start: int | None = Field(description="采用起点在 attempts 中的索引。")
+    attempts: list[SolverTraceAttempt]
+    sampling: Literal["none"]
+
+
+class GM11Steps(BaseModel):
+    """Grey-model inputs, least squares system and next-interval forecast."""
+
+    dataset: str
+    unit: str
+    m: int
+    n_train: int
+    original: list[float]
+    accumulated: list[float]
+    adjacent_means: list[float]
+    matrix_b: list[tuple[float, float]]
+    vector_y: list[float]
+    a: float
+    b: float
+    alpha: float
+    grade: int
+    response_formula: str
+    response: list[float]
+    restored: list[float]
+    next_interval: float

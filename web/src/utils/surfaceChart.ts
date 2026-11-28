@@ -46,7 +46,11 @@ function buildOverlayAxisBounds(values: number[]): {
   };
 }
 
-export function buildSurfaceChartOption(surface: ProfileSurface): EChartsOption {
+export function buildSurfaceChartOption(
+  surface: ProfileSurface,
+  trace: Array<[number, number]> = [],
+  traceActive = false
+): EChartsOption {
   const { a_values, b_values, delta, ridge, mle } = surface;
   if (!a_values.length || !b_values.length || !delta.length) {
     return {};
@@ -119,6 +123,7 @@ export function buildSurfaceChartOption(surface: ProfileSurface): EChartsOption 
   }
 
   if (
+    !traceActive &&
     mle &&
     mle.length >= 2 &&
     Number.isFinite(mle[0]) &&
@@ -150,6 +155,24 @@ export function buildSurfaceChartOption(surface: ProfileSurface): EChartsOption 
     });
   }
 
+  const visibleTrace = trace.map(([a, b]) =>
+    a >= aMin && a <= aMax && b >= bMin && b <= bMax ? [a, b] : null
+  );
+  if (visibleTrace.some(Boolean)) {
+    seriesList.push({
+      name: '求解轨迹',
+      type: 'line',
+      xAxisIndex: 1,
+      yAxisIndex: 1,
+      data: visibleTrace,
+      showSymbol: true,
+      symbolSize: 8,
+      lineStyle: { color: '#FFE066', width: 3 },
+      itemStyle: { color: '#FFE066', borderColor: '#33281B', borderWidth: 1 },
+      z: 5,
+    });
+  }
+
   return {
     tooltip: {
       position: 'top',
@@ -162,6 +185,9 @@ export function buildSurfaceChartOption(surface: ProfileSurface): EChartsOption 
         if (!p.data) return '';
         if (p.seriesType === 'scatter') {
           return `<b>MLE 极大似然点</b><br/>a = ${formatScientific(mle?.[0])}<br/>b = ${formatScientific(mle?.[1])}`;
+        }
+        if (p.seriesName === '求解轨迹') {
+          return '求解轨迹 · a = ' + formatScientific(p.data[0]) + ', b = ' + formatScientific(p.data[1]);
         }
         if (p.seriesType === 'line') {
           return `<b>似然山脊 â(b)</b><br/>a = ${formatScientific(p.data[0])}<br/>b = ${formatScientific(p.data[1])}`;

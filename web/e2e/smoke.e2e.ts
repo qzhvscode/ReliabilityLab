@@ -118,3 +118,20 @@ test('数字核对接口使用真实实验详情，并标记弱匹配', async ({
     ],
   });
 });
+
+test('求解演示显示 ISS 剖面起点和 GM 教材窗口', async ({ page }, testInfo) => {
+  await page.goto('/diagnose?dataset=ntds');
+  const iss = page.getByTestId('trace-iss');
+  await iss.getByRole('button', { name: '查看求解轨迹' }).click();
+  await expect(iss.getByTestId('solver-step')).toContainText('起点');
+  await expect(iss.getByRole('option')).toHaveCount(21);
+  await iss.getByRole('button', { name: '下一步' }).click();
+  await expect(iss.getByTestId('solver-step')).toContainText('迭代');
+  const gm = page.getByTestId('gm11-walkthrough');
+  await gm.getByRole('button', { name: '开始分步演示' }).click();
+  await expect(gm.getByText('窗口内的原始失效时刻', { exact: false })).toBeVisible();
+  await gm.getByRole('button', { name: '展开下一步' }).click();
+  await expect(gm.getByText('一次累加', { exact: false })).toBeVisible();
+  await testInfo.attach('solver-trace', { body: await iss.screenshot(), contentType: 'image/png' });
+  await testInfo.attach('gm11-steps', { body: await gm.screenshot(), contentType: 'image/png' });
+});

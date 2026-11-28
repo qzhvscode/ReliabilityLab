@@ -15,6 +15,8 @@ from reliabilitylab.models.base import (
     FitResult,
     FitStatus,
     ModelCard,
+    SolverAttempt,
+    SolverPathPoint,
 )
 from reliabilitylab.models.nhpp import NHPP
 
@@ -55,6 +57,10 @@ class ISS(NHPP):
 
     name = "ISS"
 
+    def __init__(self, *, record_path: bool = False) -> None:
+        self.record_path = record_path
+        self.profile_path: tuple[SolverAttempt, ...] = ()
+
     def fit(self, data: EventData | GroupedData, config: FitConfig) -> FitResult:
         """Fit; when β sits on its lower bound, explain that ISS has reduced to GO.
 
@@ -63,6 +69,7 @@ class ISS(NHPP):
         directly (∂ lnL/∂a ≈ 0, ∂ lnL/∂b ≈ 0, and increasing β does not raise lnL); only
         if they hold is the fit reported as AT_BOUNDARY, with the check noted in warnings.
         """
+        self.profile_path = ()
         result = super().fit(data, config)
         on_bound = result.params.get("beta", 1.0) <= 1e-6
         if result.status is FitStatus.NOT_CONVERGED and on_bound:
@@ -173,13 +180,39 @@ class ISS(NHPP):
 
         def profile() -> np.ndarray:
             best = None
+            recorded = []
             for scale in (0.3, 1.0, 3.0, 10.0):
                 for beta0 in (0.01, 0.1, 1.0, 10.0, 100.0):
                     z0 = np.array([math.log(scale / T), math.log(beta0)])
+                    points: list[SolverPathPoint] = []
+
+                    def record(z, points=points):
+                        b, beta = np.exp(z)
+                        mass = observed_mass(b, beta)
+                        params = (float(n / mass) if mass > 0 else math.inf, float(b), float(beta))
+                        points.append(SolverPathPoint(params, profiled(z)))
+
                     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-                        r = minimize(profiled, z0, method="L-BFGS-B", bounds=z_bounds)
+                        if self.record_path:
+                            record(z0)
+                        r = minimize(
+                            profiled,
+                            z0,
+                            method="L-BFGS-B",
+                            bounds=z_bounds,
+                            **({"callback": record} if self.record_path else {}),
+                        )
+                        if self.record_path:
+                            record(r.x)
+                            if len(points) > 2 and points[-1] == points[-2]:
+                                points.pop()
+                            recorded.append((r, tuple(points)))
                     if np.isfinite(r.fun) and (best is None or r.fun < best.fun):
                         best = r
+            self.profile_path = tuple(
+                SolverAttempt(points, r is best, int(r.nit), str(r.message))
+                for r, points in recorded
+            )
             if best is None:
                 raise EstimationIssue(FitStatus.FAILED, "ISS profile search found no finite point")
             b, beta = np.exp(best.x)

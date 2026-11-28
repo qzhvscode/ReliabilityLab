@@ -151,6 +151,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{name}/solver-trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 经典模型求解过程
+         * @description 返回正式拟合的实际轨迹，无抽稀。ISS 先记录多起点剖面搜索，再记录 MLE 确认。非 OK 拟合没有最终参数。
+         */
+        get: operations["dataset_solver_trace_datasets__name__solver_trace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/gm11-steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GM(1,1) 分步求解
+         * @description 从指定训练历史的最近 m 个事件时刻计算，下一间隔减最后实测时刻。
+         */
+        get: operations["dataset_gm11_steps_datasets__name__gm11_steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{name}/profile": {
         parameters: {
             query?: never;
@@ -1233,6 +1273,49 @@ export interface components {
             principle: string;
         };
         /**
+         * GM11Steps
+         * @description Grey-model inputs, least squares system and next-interval forecast.
+         */
+        GM11Steps: {
+            /** Dataset */
+            dataset: string;
+            /** Unit */
+            unit: string;
+            /** M */
+            m: number;
+            /** N Train */
+            n_train: number;
+            /** Original */
+            original: number[];
+            /** Accumulated */
+            accumulated: number[];
+            /** Adjacent Means */
+            adjacent_means: number[];
+            /** Matrix B */
+            matrix_b: [
+                number,
+                number
+            ][];
+            /** Vector Y */
+            vector_y: number[];
+            /** A */
+            a: number;
+            /** B */
+            b: number;
+            /** Alpha */
+            alpha: number;
+            /** Grade */
+            grade: number;
+            /** Response Formula */
+            response_formula: string;
+            /** Response */
+            response: number[];
+            /** Restored */
+            restored: number[];
+            /** Next Interval */
+            next_interval: number;
+        };
+        /**
          * GroupObservation
          * @description One grouping interval and its failure count.
          */
@@ -1860,6 +1943,75 @@ export interface components {
             note: string;
         };
         /**
+         * SolverTrace
+         * @description Exact fits with opt-in diagnostic paths. No decimation is applied.
+         */
+        SolverTrace: {
+            /** Dataset */
+            dataset: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "go" | "jm" | "mo" | "iss";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_converged" | "at_boundary" | "not_identifiable" | "failed";
+            /** Warnings */
+            warnings: string[];
+            /** Param Names */
+            param_names: string[];
+            /** N Obs */
+            n_obs: number;
+            /** Params */
+            params: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Selected Start
+             * @description 采用起点在 attempts 中的索引。
+             */
+            selected_start: number | null;
+            /** Attempts */
+            attempts: components["schemas"]["SolverTraceAttempt"][];
+            /**
+             * Sampling
+             * @constant
+             */
+            sampling: "none";
+        };
+        /**
+         * SolverTraceAttempt
+         * @description One start in its original scale and optimization stage.
+         */
+        SolverTraceAttempt: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "profile" | "confirmation";
+            /** Selected */
+            selected: boolean;
+            /** N Iter */
+            n_iter: number;
+            /** Message */
+            message: string;
+            /** Points */
+            points: components["schemas"]["SolverTracePoint"][];
+        };
+        /**
+         * SolverTracePoint
+         * @description Raw parameter coordinates and negative log likelihood.
+         */
+        SolverTracePoint: {
+            /** X */
+            x: (number | null)[];
+            /** Fun */
+            fun: number | null;
+        };
+        /**
          * Surface
          * @description GO log-likelihood surface around the MLE.
          */
@@ -2252,6 +2404,74 @@ export interface operations {
                 };
             };
             /** @description 未知数据集或数据无法读取（code = unknown_dataset） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_solver_trace_datasets__name__solver_trace_get: {
+        parameters: {
+            query: {
+                model: "go" | "jm" | "mo" | "iss";
+                n_train?: number | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolverTrace"];
+                };
+            };
+            /** @description code = unknown_dataset / unsupported_model / invalid_n_train / event_data_required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dataset_gm11_steps_datasets__name__gm11_steps_get: {
+        parameters: {
+            query?: {
+                n_train?: number | null;
+                m?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GM11Steps"];
+                };
+            };
+            /** @description code = unknown_dataset / invalid_n_train / event_data_required / invalid_window / gm11_fit_failed */
             422: {
                 headers: {
                     [name: string]: unknown;
