@@ -714,6 +714,34 @@ def diagnose(
                 continue
 
 
+@app.command("simulate")
+def simulate_command(
+    model: Annotated[str, typer.Option(help="go、mo、delayed_s")],
+    params: Annotated[str, typer.Option(help="格式 a=100,b=0.01")],
+    horizon: Annotated[float, typer.Option()],
+    reps: Annotated[int, typer.Option(min=1)] = 200,
+    seed: Annotated[int, typer.Option(min=0)] = 0,
+) -> None:
+    """对有真值的模拟数据估计参数和两种区间覆盖率（JSON）。"""
+    import json
+    from dataclasses import asdict
+
+    from reliabilitylab.validation.simulation import simulate
+
+    try:
+        truth = {}
+        for item in params.split(","):
+            name, value = item.split("=", maxsplit=1)
+            name = name.strip()
+            if name in truth:
+                raise ValueError(f"重复参数：{name}")
+            truth[name] = float(value)
+        report = simulate(model, truth, horizon, reps, seed)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(json.dumps(asdict(report), ensure_ascii=False, indent=2, allow_nan=False))
+
+
 @app.command("profile")
 def profile_likelihood(
     dataset: str,
