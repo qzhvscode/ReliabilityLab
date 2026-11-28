@@ -27,6 +27,63 @@ def version() -> None:
     typer.echo(f"ReliabilityLab {__version__}")
 
 
+@app.command("check-numbers")
+def check_numbers_command(
+    text: Path,
+    against: Annotated[str, typer.Option("--against", help="结果目录或实验号")],
+    api_url: Annotated[
+        str, typer.Option("--api-url", envvar="RLAB_API_URL", help="实验号对应的 API 地址")
+    ] = "http://127.0.0.1:8000",
+) -> None:
+    """核对文本中的数字并输出匹配位置和来源（JSON）。"""
+    import json
+    from dataclasses import asdict
+    from decimal import Decimal, InvalidOperation
+    from urllib.error import URLError
+    from urllib.request import urlopen
+
+    from reliabilitylab.decision.numbercheck import check_numbers
+
+    def number(cell: str) -> Decimal | str:
+        try:
+            return Decimal(cell.strip())
+        except InvalidOperation:
+            return cell
+
+    directory = Path(against)
+    try:
+        content = text.read_text(encoding="utf-8-sig")
+        if directory.is_dir():
+            result = {}
+            for path in sorted(directory.rglob("*")):
+                if path.suffix.lower() == ".csv" and path.is_file():
+                    with path.open(encoding="utf-8-sig", newline="") as stream:
+                        data = [
+                            {
+                                key: number(cell)
+                                for key, cell in row.items()
+                                if isinstance(cell, str)
+                            }
+                            for row in csv.DictReader(stream)
+                        ]
+                elif path.suffix.lower() == ".json" and path.is_file():
+                    data = json.loads(path.read_text(encoding="utf-8-sig"), parse_float=Decimal)
+                else:
+                    continue
+                result[path.relative_to(directory).as_posix()] = data
+            if not result:
+                raise typer.BadParameter("目录内没有 CSV 或 JSON 结果", param_hint="--against")
+        elif against.isascii() and against.isdecimal():
+            with urlopen(f"{api_url.rstrip('/')}/experiments/{int(against)}", timeout=10) as reply:
+                result = json.load(reply, parse_float=Decimal)
+        else:
+            raise typer.BadParameter("请指定存在的结果目录或实验号", param_hint="--against")
+    except (OSError, URLError, ValueError, csv.Error) as exc:
+        raise typer.BadParameter(f"无法读取输入或结果：{exc}") from exc
+
+    typer.echo(json.dumps(asdict(check_numbers(content, result)), ensure_ascii=False, indent=2))
+
+
 data_app = typer.Typer(help="失效数据集与探索分析", no_args_is_help=True)
 app.add_typer(data_app, name="data")
 

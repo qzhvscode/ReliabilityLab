@@ -988,6 +988,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /experiments/{experiment_id}/check-text:
+    post:
+      tags:
+      - experiments
+      summary: 核对文本中的实验数字
+      description: 使用 GET /experiments/{experiment_id} 返回的完整结构化详情。结论卡按数据集和任务时长另算。文字解读不作为数值来源。一至两位有效数字的弱匹配不算证实。
+      operationId: experiment_check_text_experiments__experiment_id__check_text_post
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NumberCheckRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NumberCheck'
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 文本超长（code = text_too_long）或请求格式无效（code = invalid_check_text）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /experiments/{experiment_id}/insights:
     get:
       tags:
@@ -2431,6 +2470,83 @@ components:
       - params
       title: ModelInfo
       description: Registered model and its model card.
+    NumberCheck:
+      properties:
+        matches:
+          items:
+            $ref: '#/components/schemas/NumberCheckMatch'
+          type: array
+          title: Matches
+        n_matched:
+          type: integer
+          title: N Matched
+        n_unmatched:
+          type: integer
+          title: N Unmatched
+        n_weak:
+          type: integer
+          title: N Weak
+          description: 已匹配数字中的弱匹配个数。
+        limitation:
+          type: string
+          title: Limitation
+      type: object
+      required:
+      - matches
+      - n_matched
+      - n_unmatched
+      - n_weak
+      - limitation
+      title: NumberCheck
+      description: Results for each occurrence, including the number of weak matches.
+    NumberCheckMatch:
+      properties:
+        text:
+          type: string
+          title: Text
+        start:
+          type: integer
+          title: Start
+          description: 从零开始的 Unicode 码点偏移。
+        end:
+          type: integer
+          title: End
+          description: 结束 Unicode 码点偏移，不含该位置。
+        significant_digits:
+          type: integer
+          title: Significant Digits
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
+          description: 首个匹配字段路径，未匹配时为 null。
+        weak:
+          type: boolean
+          title: Weak
+          description: 有效数字为一至两位。即使匹配也不算证实。
+      type: object
+      required:
+      - text
+      - start
+      - end
+      - significant_digits
+      - source
+      - weak
+      title: NumberCheckMatch
+      description: The source path and precision of one numeric text span.
+    NumberCheckRequest:
+      properties:
+        text:
+          type: string
+          maxLength: 200000
+          title: Text
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      title: NumberCheckRequest
+      description: Text to compare to the experiment's structured results.
     Observations:
       properties:
         dataset:
