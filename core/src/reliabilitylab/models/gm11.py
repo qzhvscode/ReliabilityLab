@@ -36,6 +36,7 @@ class GM11Steps:
     response: tuple[float, ...]
     restored: tuple[float, ...]
     next_interval: float
+    response_formula: str = "X(k+1)=(x(1)-b/a)·exp(-a·k)+b/a"
 
 
 def grade(alpha: float) -> int:

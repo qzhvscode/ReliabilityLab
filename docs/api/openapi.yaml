@@ -1127,7 +1127,7 @@ components:
           type: [number, 'null']
     GM11Steps:
       type: object
-      required: [dataset, unit, m, n_train, original, accumulated, adjacent_means, matrix_b, vector_y, a, b, alpha, grade, response, restored, next_interval]
+      required: [dataset, unit, m, n_train, original, accumulated, adjacent_means, matrix_b, vector_y, a, b, alpha, grade, response_formula, response, restored, next_interval]
       properties:
         dataset: {type: string}
         unit: {type: string}
@@ -1144,6 +1144,7 @@ components:
         b: {type: number}
         alpha: {type: number}
         grade: {type: integer}
+        response_formula: {type: string}
         response: {type: array, items: {type: number}}
         restored: {type: array, items: {type: number}}
         next_interval: {type: number}
