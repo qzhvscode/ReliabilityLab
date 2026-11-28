@@ -64,6 +64,24 @@ class EstimationProblem:
 
 
 @dataclass(frozen=True)
+class SolverPathPoint:
+    """One solver position in original parameter space and its objective."""
+
+    x: tuple[float, ...]
+    fun: float
+
+
+@dataclass(frozen=True)
+class SolverAttempt:
+    """The actual starting point, accepted iterates, and optimizer exit."""
+
+    points: tuple[SolverPathPoint, ...]
+    selected: bool
+    n_iter: int
+    message: str
+
+
+@dataclass(frozen=True)
 class SolverResult:
     """Solver output in original parameter space."""
 
@@ -74,6 +92,7 @@ class SolverResult:
     at_boundary: bool
     message: str
     method: str
+    path: tuple[SolverAttempt, ...] = ()
 
 
 class Solver(Protocol):

@@ -9,7 +9,7 @@ from reliabilitylab.data.contracts import from_intervals
 from reliabilitylab.data.registry import load_dataset
 from reliabilitylab.models.base import FitStatus, PredStatus
 from reliabilitylab.models.datadriven import InsufficientHistory
-from reliabilitylab.models.gm11 import GM11, fit_window
+from reliabilitylab.models.gm11 import GM11, fit_window, gm11_steps
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.validation.textbook import replicate_table_6_3_6_4_gm
 
@@ -38,6 +38,14 @@ def test_textbook(m, expected, alphas, mean):
     assert result.alphas == pytest.approx(alphas, abs=1e-5)
     assert result.mean_alpha == pytest.approx(mean, abs=1e-5)
     assert result.grade == 3
+    data = load_dataset("ntds")
+    previous_time = data.times[25]
+    for index, expected_interval, alpha in zip(range(26, 31), expected, alphas, strict=True):
+        prefix = from_intervals(data.intervals[:index], unit=data.unit)
+        steps = gm11_steps(prefix, m=m)
+        assert steps.restored[-1] - previous_time == pytest.approx(expected_interval, abs=1e-4)
+        assert steps.fit.alpha == pytest.approx(alpha, abs=1e-5)
+        previous_time = steps.restored[-1]
 
 
 def test_first_window_and_consistent_intervals():
@@ -46,6 +54,21 @@ def test_first_window_and_consistent_intervals():
     assert fit.a == pytest.approx(-0.14804643, rel=1e-6)
     assert fit.b == pytest.approx(105.659804, rel=1e-6)
     assert fit.next_time == pytest.approx(317.569140, rel=1e-6)
+    prefix = from_intervals(data.intervals[:26], unit=data.unit)
+    steps = gm11_steps(prefix)
+    assert steps.original == tuple(data.times[19:26])
+    assert steps.accumulated == pytest.approx(np.cumsum(steps.original))
+    assert steps.adjacent_means == pytest.approx(
+        (np.array(steps.accumulated[:-1]) + steps.accumulated[1:]) / 2
+    )
+    np.testing.assert_allclose(steps.matrix_b, [[-mean, 1] for mean in steps.adjacent_means])
+    assert steps.vector_y == steps.original[1:]
+    assert steps.fit == fit
+    assert steps.response[0] == pytest.approx(steps.original[0])
+    assert steps.restored[-1] == pytest.approx(317.569140, abs=1e-6)
+    assert steps.next_interval == pytest.approx(67.569140, abs=1e-6)
+    with pytest.raises(InsufficientHistory):
+        gm11_steps(prefix, m=27)
     values = replicate_table_6_3_6_4_gm(7).actual_based_intervals
     assert values == pytest.approx([67.5691, 41.7492, 57.7784, 59.9786, 71.5812], abs=1e-3)
 

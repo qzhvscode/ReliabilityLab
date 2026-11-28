@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from reliabilitylab.data.contracts import EventData
 from reliabilitylab.models.base import FitConfig, ModelCard
 from reliabilitylab.models.datadriven import DataDrivenModel, InsufficientHistory, TrainOutcome
 
@@ -22,6 +23,21 @@ class GMWindow:
     next_time: float
 
 
+@dataclass(frozen=True)
+class GM11Steps:
+    """AGO, regression and time response for the fitted observation window."""
+
+    original: tuple[float, ...]
+    accumulated: tuple[float, ...]
+    adjacent_means: tuple[float, ...]
+    matrix_b: tuple[tuple[float, float], ...]
+    vector_y: tuple[float, ...]
+    fit: GMWindow
+    response: tuple[float, ...]
+    restored: tuple[float, ...]
+    next_interval: float
+
+
 def grade(alpha: float) -> int:
     """Return textbook accuracy grade 1–4, or 0 when ineligible."""
     return next((i for i, limit in enumerate((0.01, 0.05, 0.10, 0.20), 1) if alpha <= limit), 0)
@@ -32,6 +48,11 @@ def fit_window(values: np.ndarray) -> GMWindow:
 
     Raises ValueError for degenerate series or unrepresentable predictions.
     """
+    fit, _ = _solve_window(values, record_steps=False)
+    return fit
+
+
+def _solve_window(values: np.ndarray, *, record_steps: bool) -> tuple[GMWindow, GM11Steps | None]:
     x = np.asarray(values, dtype=float)
     if x.ndim != 1 or len(x) < 4 or not np.all(np.isfinite(x)):
         raise ValueError("GM window needs at least four finite times")
@@ -58,7 +79,36 @@ def fit_window(values: np.ndarray) -> GMWindow:
         next_time = float(response[-1] - response[-2])
     if not all(math.isfinite(v) for v in (a, b, alpha, next_time)):
         raise ValueError("non-finite GM result")
-    return GMWindow(a, b, alpha, grade(alpha), c, p, next_time)
+    fit = GMWindow(a, b, alpha, grade(alpha), c, p, next_time)
+    if not record_steps:
+        return fit, None
+    return fit, GM11Steps(
+        tuple(map(float, x)),
+        tuple(map(float, ago)),
+        tuple(map(float, z)),
+        tuple((-float(value), 1.0) for value in z),
+        tuple(map(float, x[1:])),
+        fit,
+        tuple(map(float, response)),
+        (*map(float, fitted), next_time),
+        next_time - float(x[-1]),
+    )
+
+
+def gm11_steps(data: EventData, *, m: int = 7) -> GM11Steps:
+    """Show the GM(1,1) solution on the final m observed event times.
+
+    Call with a training prefix to reproduce historical windows. The next
+    interval subtracts the last observed time, as in formal rolling scoring.
+    """
+    model = GM11(m)
+    if not isinstance(data, EventData):
+        raise ValueError("GM11 requires event data")
+    if data.n < model.m:
+        raise InsufficientHistory(f"GM11 requires {model.m} failure times")
+    _, steps = _solve_window(np.cumsum(data.intervals)[-model.m :], record_steps=True)
+    assert steps is not None
+    return steps
 
 
 class GM11(DataDrivenModel):
