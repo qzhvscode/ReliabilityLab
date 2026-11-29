@@ -670,7 +670,7 @@ def replay_advised_model(experiment_json: Path) -> None:
             name: {
                 "status": row.fit.status.value if row.fit else "failed",
                 "params": row.fit.params if row.fit else {},
-                "mae": row.metrics.mae.value,
+                "mae": row.metrics.mae,
             }
             for name, row in result.results.items()
         },
