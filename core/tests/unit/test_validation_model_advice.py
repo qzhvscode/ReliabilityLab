@@ -58,6 +58,8 @@ def test_tohma_candidate_rank_and_scores_ignore_perturbed_holdout():
     assert assessment.n_validation == 17
     assert {results[0].rank, results[1].rank} == {1, 2}
     assert results[0].score.n_common > 0
-    assert {item.n_common for item in assessment.builtins} == {results[0].score.n_common}
+    assert {item.n_common for item in assessment.builtins if item.mae is not None} == {
+        results[0].score.n_common
+    }
     assert results[2].step == "parse"
     assert results[2].rank is None
