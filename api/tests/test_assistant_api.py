@@ -73,7 +73,7 @@ def test_experiment_summary_round_trip(client_with_data, monkeypatch, caplog):
         ).status_code
         == 404
     )
-    response = client_with_data.post(url, json={"question": "解释"})
+    response = client_with_data.post(url, json={"question": "解释图1"})
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["checked"]["n_unmatched"] == 1
@@ -82,6 +82,28 @@ def test_experiment_summary_round_trip(client_with_data, monkeypatch, caplog):
     context = json.loads(result["sent_context"])
     assert context["runs"][0]["params"]
     assert context["rankings"]
+    assert context["figures"][0]["label"] == "图 1"
+    assert context["fit_curves"][0]["n_total"] == 200
+    assert len(context["fit_curves"][0]["points"]) == 200
+    assert context["point_forecasts"][0]["n_total"] == 5
+    assert "实测间隔" not in context["point_forecasts"][0]["columns"]
+    assert context["observation_series"] == []
     for forbidden in ("predictions", "observations", "curve", "indices"):
         assert f'"{forbidden}"' not in result["sent_context"]
     assert KEY not in response.text and KEY not in caplog.text
+    response = client_with_data.post(
+        url,
+        json={
+            "question": "解释图1和结论卡",
+            "include_observations": True,
+            "conclusion": {"model": "go", "mission": 7},
+        },
+    )
+    assert response.status_code == 200, response.text
+    context = json.loads(response.json()["sent_context"])
+    expected = client_with_data.get("/datasets/ntds/observations").json()["events"]
+    assert context["observation_series"][0]["points"] == [
+        [row["index"], row["time"], row["interval"]] for row in expected
+    ]
+    assert "实测间隔" in context["point_forecasts"][0]["columns"]
+    assert context["conclusions"][0]["result"]["mission"] == 7

@@ -1095,7 +1095,7 @@ paths:
       tags:
       - assistant
       summary: 解释实验结果
-      description: 按用户请求发送结构化结果摘要和问题。摘要只保留模型、指标、排名和解读，不包含逐点观测或预测，不保存问答。独立结论卡未绑定到实验，不推测任务时长。
+      description: 按用户请求发送实验图表数据、指标、排名与诊断。只有显式授权才发送逐点观测。可以显式设置结论卡的任务时长。
       operationId: experiment_assistant_experiments__experiment_id__assistant_post
       parameters:
       - name: experiment_id
@@ -1304,6 +1304,38 @@ components:
       - log_lik
       title: AicRow
       description: AIC of a likelihood model on the same data; supporting evidence only.
+    AssistantConclusionRequest:
+      properties:
+        model:
+          type: string
+          enum:
+          - jm
+          - go
+          - mo
+          - iss
+          title: Model
+        mission:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Mission
+        target_reliability:
+          type: number
+          exclusiveMaximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Target Reliability
+          default: 0.9
+        target_intensity:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Target Intensity
+      additionalProperties: false
+      type: object
+      required:
+      - model
+      - mission
+      title: AssistantConclusionRequest
     AssistantRequest:
       properties:
         question:
@@ -1311,6 +1343,15 @@ components:
           maxLength: 500
           minLength: 1
           title: Question
+        include_observations:
+          type: boolean
+          title: Include Observations
+          description: 明确授权本次发送图表使用的原始观测。
+          default: false
+        conclusion:
+          anyOf:
+          - $ref: '#/components/schemas/AssistantConclusionRequest'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:

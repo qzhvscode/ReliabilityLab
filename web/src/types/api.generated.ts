@@ -579,7 +579,7 @@ export interface paths {
         put?: never;
         /**
          * 解释实验结果
-         * @description 按用户请求发送结构化结果摘要和问题。摘要只保留模型、指标、排名和解读，不包含逐点观测或预测，不保存问答。独立结论卡未绑定到实验，不推测任务时长。
+         * @description 按用户请求发送实验图表数据、指标、排名与诊断。只有显式授权才发送逐点观测。可以显式设置结论卡的任务时长。
          */
         post: operations["experiment_assistant_experiments__experiment_id__assistant_post"];
         delete?: never;
@@ -678,10 +678,34 @@ export interface components {
             /** Log Lik */
             log_lik: number | null;
         };
+        /** AssistantConclusionRequest */
+        AssistantConclusionRequest: {
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "jm" | "go" | "mo" | "iss";
+            /** Mission */
+            mission: number;
+            /**
+             * Target Reliability
+             * @default 0.9
+             */
+            target_reliability: number;
+            /** Target Intensity */
+            target_intensity?: number | null;
+        };
         /** AssistantRequest */
         AssistantRequest: {
             /** Question */
             question: string;
+            /**
+             * Include Observations
+             * @description 明确授权本次发送图表使用的原始观测。
+             * @default false
+             */
+            include_observations: boolean;
+            conclusion?: components["schemas"]["AssistantConclusionRequest"] | null;
         };
         /** AssistantResponse */
         AssistantResponse: {

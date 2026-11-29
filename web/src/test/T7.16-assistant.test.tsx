@@ -40,4 +40,10 @@ it('highlights unmatched digits and distinguishes weak matches after an explicit
   expect(ask).toHaveBeenCalledWith(13, '怎么解释？');
   await user.click(screen.getByText('本次发送给 DeepSeek 的内容'));
   expect(screen.getByText('{"runs":[]}')).toBeVisible();
+  const consent = screen.getByRole('checkbox', { name: /本次允许/ });
+  expect(consent).not.toBeChecked();
+  await user.click(consent);
+  await user.click(screen.getByRole('button', { name: '发送给 DeepSeek' }));
+  expect(ask).toHaveBeenLastCalledWith(13, '怎么解释？', { include_observations: true });
+  expect(consent).not.toBeChecked();
 });

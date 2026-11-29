@@ -5,6 +5,7 @@
 
 import type {
   AdmissionOut,
+  AssistantRequest,
   AssistantResponse,
   AssistantStatus,
   CustomModelIn,
@@ -200,9 +201,9 @@ export const api = {
   getExperiments: (limit = 20) =>
     request<ExperimentSummary[]>(`/experiments?limit=${limit}`),
   getAssistantStatus: () => request<AssistantStatus>('/assistant/status'),
-  askExperimentAssistant: (id: string | number, question: string) =>
+  askExperimentAssistant: (id: string | number, question: string, options?: Partial<AssistantRequest>) =>
     request<AssistantResponse>('/experiments/' + encodeURIComponent(id) + '/assistant', {
-      method: 'POST', body: JSON.stringify({ question }),
+      method: 'POST', body: JSON.stringify({ ...options, question }),
     }),
   getExperimentDetail: (id: number | string) =>
     request<ExperimentDetail>(`/experiments/${id}`),

@@ -906,8 +906,19 @@ class AssistantStatus(BaseModel):
     model: str
 
 
+class AssistantConclusionRequest(RequestModel):
+    model: Literal["jm", "go", "mo", "iss"]
+    mission: float = Field(gt=0, allow_inf_nan=False)
+    target_reliability: float = Field(default=0.9, gt=0, lt=1)
+    target_intensity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
 class AssistantRequest(RequestModel):
     question: str = Field(min_length=1, max_length=500)
+    include_observations: bool = Field(
+        default=False, description="明确授权本次发送图表使用的原始观测。"
+    )
+    conclusion: AssistantConclusionRequest | None = None
 
 
 class AssistantResponse(BaseModel):

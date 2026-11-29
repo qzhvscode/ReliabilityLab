@@ -110,12 +110,15 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from reliabilitylab_api.assistant import (
     AssistantError,
     AssistantSettings,
     ask_deepseek,
     build_context,
+    chart_focus,
+    chart_points,
 )
 from reliabilitylab_api.config import Settings
 from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
@@ -1244,6 +1247,282 @@ def _experiment_findings(
             )
         )
     return out
+
+
+def _assistant_context(
+    experiment_id: int,
+    session: Session,
+    payload: AssistantRequest,
+) -> tuple[str, bool]:
+    """Reuse the experiment pages' computed data and apply the send-time options."""
+    detail = _load_detail(session, experiment_id)
+    question = payload.question
+    comparison = _comparison_payload(experiment_id, detail)
+    runs = _experiment_detail_payload(experiment_id, detail).runs
+    dataset_name = detail["dataset"]
+    dataset: dict[str, Any] = {"name": dataset_name}
+    observed: list[dict[str, Any]] = []
+    conclusions: list[dict[str, Any]] = []
+    try:
+        data, _, sha = _resolve_dataset(session, dataset_name)
+    except ApiError:
+        data = None
+    else:
+        if sha != detail["dataset_sha256"]:
+            data = None
+    if data is None:
+        dataset["note"] = "当前数据与实验保存时的版本无法核对。"
+        if payload.conclusion:
+            conclusions.append({"note": dataset["note"]})
+    else:
+        eda = summarize(data)
+        for key in (
+            "kind",
+            "unit",
+            "n",
+            "censored",
+            "mean",
+            "median",
+            "cv",
+            "outlier_count",
+            "zero_indices",
+            "divisible_by_60",
+        ):
+            dataset[key] = getattr(eda, key)
+        if payload.include_observations:
+            if isinstance(data, EventData):
+                columns = ["失效序号", "累计时刻", "失效间隔"]
+                rows = [
+                    [i, float(time), float(interval)]
+                    for i, (time, interval) in enumerate(
+                        zip(data.times, data.intervals, strict=True), 1
+                    )
+                ]
+            else:
+                columns = ["区间序号", "左界", "右界", "失效数"]
+                rows = [
+                    [i, float(start), float(end), int(count)]
+                    for i, (start, end, count) in enumerate(
+                        zip(data.edges[:-1], data.edges[1:], data.counts, strict=True),
+                        1,
+                    )
+                ]
+            observed.append(
+                {"columns": columns, **chart_points(rows, question, chart=1)}
+            )
+        if payload.conclusion:
+            spec = payload.conclusion
+            try:
+                card = _conclusion_payload(
+                    dataset_name,
+                    data,
+                    model=spec.model,
+                    mission=spec.mission,
+                    target_reliability=spec.target_reliability,
+                    target_intensity=spec.target_intensity,
+                    bootstrap=200,
+                    seed=detail["seed"],
+                )
+                conclusions.append(
+                    {
+                        "result": card.model_dump(mode="json"),
+                        "note": "结论卡基于同版本的全量观测，独立于留出或滚动排名。",
+                    }
+                )
+            except ApiError as error:
+                conclusions.append({"model": spec.model, "note": str(error)})
+
+    figures = [
+        {
+            "label": "图 1",
+            "title": "累计失效均值函数拟合 m(t)",
+            "source": "fit_curves",
+            "axes": ["累计时间", "累计失效数"],
+            "legend": "实线为实际观测阶梯，虚线为模型均值曲线。",
+        },
+        {
+            "label": "图 2",
+            "title": "失效间隔点预测对比",
+            "source": "point_forecasts",
+            "axes": ["失效序号", "失效间隔"],
+            "legend": "实线为实际间隔，虚线为预测；异常点按状态报告。",
+        },
+    ]
+    fits, forecasts = [], []
+    for row in runs:
+        if row.curve is not None:
+            fits.append(
+                {
+                    "model": row.model,
+                    "columns": ["累计时间", "累计失效均值"],
+                    **chart_points(
+                        list(zip(row.curve.t, row.curve.m, strict=True)),
+                        question,
+                        chart=1,
+                    ),
+                }
+            )
+        else:
+            fits.append({"model": row.model, "note": row.curve_note})
+        points = detail["runs"][row.model]["predictions"]
+        columns = [
+            "失效序号",
+            "点预测",
+            "中位数",
+            "均值",
+            "预测状态",
+            "口径",
+            "拟合状态",
+            "原因",
+        ]
+        point_rows = [
+            [
+                p["index"],
+                _finite(p["point"]),
+                _finite(p["median"]),
+                _finite(p["mean"]),
+                p["status"],
+                p["basis"],
+                p["fit_status"],
+                p["reason"],
+            ]
+            for p in points
+        ]
+        if payload.include_observations:
+            columns.append("实测间隔")
+            for values, point in zip(point_rows, points, strict=True):
+                values.append(_finite(point["actual"]))
+        forecasts.append(
+            {
+                "model": row.model,
+                "columns": columns,
+                **chart_points(point_rows, question, chart=2),
+            }
+        )
+    scopes = comparison.scopes
+    scoring = [
+        {
+            "scope": key,
+            "label": label,
+            "n_common_points": None
+            if key == "all" or detail["mode"] != "rolling"
+            else len(scope.indices),
+            "models": [item.model for item in scope.models],
+        }
+        for key, label, scope in (
+            ("all", "各模型有效点", scopes.all),
+            ("common", "严格层", scopes.common),
+            ("comparable", "可比层", scopes.comparable),
+        )
+    ]
+    errors = [
+        {
+            "scope": key,
+            "model": curve.model,
+            "columns": ["失效序号", "累计绝对误差"],
+            **chart_points(
+                list(zip(scope.indices, curve.values, strict=True)), question
+            ),
+        }
+        for key, scope in (("common", scopes.common), ("comparable", scopes.comparable))
+        for curve in scope.cumulative_abs_error
+    ]
+    diagnostics: list[dict[str, Any]] = []
+    if detail["mode"] == "rolling" and detail["prequential_available"]:
+        try:
+            quality = _evaluate_prequential(experiment_id, detail, None)
+        except ApiError:
+            pass
+        else:
+            for model in quality.models:
+                item = model.model_dump(mode="json")
+                for key in ("u_plot", "y_plot"):
+                    if item[key]:
+                        item[key].update(chart_points(item[key]["points"], question))
+                diagnostics.append(item)
+            diagnostics.append(
+                {
+                    "common_steps": quality.common_steps,
+                    "reference": quality.plr.reference,
+                    "plr_matrix": [
+                        item.model_dump(mode="json") for item in quality.plr_matrix
+                    ],
+                    "plr_curves": [
+                        {
+                            "model": curve.model,
+                            **chart_points(
+                                list(zip(curve.steps, curve.values, strict=True)),
+                                question,
+                            ),
+                        }
+                        for curve in quality.plr.curves
+                    ],
+                }
+            )
+    findings = [
+        asdict(item) for item in _experiment_findings(experiment_id, detail) if item
+    ]
+    sections = {
+        "experiment": [
+            {
+                "mode": detail["mode"],
+                "spec": detail["spec"],
+                "seed": detail["seed"],
+                "dataset": dataset,
+                "status": detail["status"],
+                "include_observations": payload.include_observations,
+                "conclusion_requested": payload.conclusion is not None,
+            }
+        ],
+        "figures": figures,
+        "scoring": scoring,
+        "excluded_models": [
+            item.model_dump(mode="json") for item in comparison.excluded
+        ],
+        "residual_tests": [
+            item.model_dump(mode="json") for item in comparison.residual_tests
+        ],
+    }
+    chart_sections = {
+        "fit_curves": fits,
+        "point_forecasts": forecasts,
+        "observation_series": observed,
+        "prediction_diagnostics": diagnostics,
+        "cumulative_errors": errors,
+    }
+    model_names = {
+        row.model.upper()
+        for row in runs
+        if re.search(
+            rf"(?<![A-Z0-9]){re.escape(row.model.upper())}(?![A-Z0-9])",
+            question.upper(),
+        )
+    }
+    if model_names:
+        for rows in chart_sections.values():
+            rows.sort(
+                key=lambda item: str(item.get("model", "")).upper() not in model_names
+            )
+    focus = chart_focus(question)
+    if focus == 1:
+        priority = ("fit_curves", "observation_series")
+    elif focus == 2:
+        priority = ("point_forecasts", "observation_series")
+    else:
+        priority = ("prediction_diagnostics",)
+    sections.update((key, chart_sections.pop(key)) for key in priority)
+    sections.update(chart_sections)
+    return build_context(
+        runs=[row.model_dump(mode="json", exclude={"curve"}) for row in runs],
+        rankings=[
+            {"scope": key, **row.model_dump(mode="json")}
+            for key in ("all", "common", "comparable")
+            for row in getattr(scopes, key).models
+        ],
+        findings=findings,
+        conclusions=conclusions,
+        sections=sections,
+    )
 
 
 def _conclusion_payload(
@@ -2779,8 +3058,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         tags=["assistant"],
         summary="解释实验结果",
         description=(
-            "按用户请求发送结构化结果摘要和问题。摘要只保留模型、指标、排名和解读，"
-            "不包含逐点观测或预测，不保存问答。独立结论卡未绑定到实验，不推测任务时长。"
+            "按用户请求发送实验图表数据、指标、排名与诊断。"
+            "只有显式授权才发送逐点观测。可以显式设置结论卡的任务时长。"
         ),
         responses={
             404: {
@@ -2817,26 +3096,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             )
         if not settings.enabled:
             raise ApiError(503, "assistant_disabled", "未配置 DeepSeek 密钥")
-        detail = _load_detail(session, experiment_id)
-        runs = _experiment_detail_payload(experiment_id, detail).runs
-        scopes = _comparison_payload(experiment_id, detail).scopes
-        context, truncated = build_context(
-            runs=[
-                row.model_dump(
-                    mode="json",
-                    include={"model", "status", "params", "std_err", "metrics"},
-                )
-                for row in runs
-            ],
-            rankings=[
-                {"scope": key, **row.model_dump(mode="json")}
-                for key in ("all", "common", "comparable")
-                for row in getattr(scopes, key).models
-            ],
-            findings=[
-                finding.model_dump(mode="json")
-                for finding in _findings(_experiment_findings(experiment_id, detail))
-            ],
+        context, truncated = await run_in_threadpool(
+            _assistant_context, experiment_id, session, payload
         )
         try:
             reply = await ask_deepseek(settings, payload.question, context, truncated)
