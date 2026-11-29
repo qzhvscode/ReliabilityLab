@@ -172,7 +172,7 @@ components:
       properties:
         n_train:
           type: integer
-          minimum: 1
+          minimum: 2
           description: First N events for event data, or first N complete bins for grouped data. A held-out suffix is required.
         tags: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/FeatureTag'}}
         requirement: {type: string, maxLength: 1000, default: ''}

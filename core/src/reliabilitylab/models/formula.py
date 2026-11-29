@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 import numpy as np
 from scipy.optimize import brentq, minimize
+from scipy.special import gammaln, xlogy
 
 from reliabilitylab.data.contracts import EventData, GroupedData
 from reliabilitylab.models.base import (
@@ -211,25 +212,44 @@ class FormulaNHPP(NHPP):
     formula: Formula
 
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
-        """Event likelihood Σ ln λ(tᵢ) − m(T); m(0) must vanish."""
-        if not isinstance(data, EventData):
-            raise ValueError("公式模型只支持事件数据")
+        """Use event intensities or Poisson likelihood of observed bin increments."""
         formula = self.formula
-        n, end = data.n, float(data.end_time)
-        times = np.asarray(data.times, dtype=float)
-        if n <= len(formula.params) or end <= 0:
-            raise ValueError("观测数须多于参数个数")
-        grid = np.append(times, [0.0, end])
+        grouped = isinstance(data, GroupedData)
+        if grouped:
+            n = int(data.counts.sum())
+            n_obs, end = len(data.counts), float(data.edges[-1])
+            grid = np.append(data.edges, 0.0)
+            normalizer = float(np.sum(gammaln(data.counts.astype(float) + 1)))
+        else:
+            n = n_obs = data.n
+            end = float(data.end_time)
+            grid = np.append(data.times, [0.0, end])
+        if n <= 0 or n_obs <= len(formula.params) or end <= 0:
+            raise ValueError("观测数须多于参数个数，且至少有一次失效")
 
         def nll(vector) -> float:
             values = dict(zip(formula.params, map(float, vector), strict=True))
             mean, slope = formula.dual(grid, values)
-            rate = slope[:n]
-            if not np.all(np.isfinite(mean)) or not np.all(np.isfinite(rate)):
+            if not np.all(np.isfinite(mean)):
                 return math.inf
-            if np.any(rate <= 0) or abs(mean[n]) > 1e-9 * max(1.0, abs(mean[n + 1])):
-                return math.inf
-            value = float(mean[n + 1] - np.sum(np.log(rate)))
+            if grouped:
+                if abs(mean[-1]) > 1e-9 * max(1.0, abs(mean[-2])):
+                    return math.inf
+                mass = np.diff(mean[:-1])
+                if (
+                    np.any(mean[:-1] < 0)
+                    or np.any(mass < 0)
+                    or np.any((mass == 0) & (data.counts > 0))
+                ):
+                    return math.inf
+                value = float(np.sum(mass - xlogy(data.counts, mass)) + normalizer)
+            else:
+                rate = slope[:n]
+                if not np.all(np.isfinite(rate)) or np.any(rate <= 0):
+                    return math.inf
+                if abs(mean[n]) > 1e-9 * max(1.0, abs(mean[n + 1])):
+                    return math.inf
+                value = float(mean[n + 1] - np.sum(np.log(rate)))
             return value if math.isfinite(value) else math.inf
 
         levels = (0.1, 1.0, 1 / n, 2.0 * n, 0.3 / end, 3 / end, 30 / end, n / end)

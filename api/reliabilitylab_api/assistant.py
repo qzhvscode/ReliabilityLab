@@ -207,29 +207,15 @@ def chart_points(
     }
 
 
-async def ask_deepseek(
+async def post_deepseek(
     settings: AssistantSettings,
-    question: str,
-    context: str,
-    truncated: bool,
+    payload: dict[str, Any],
     *,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> AssistantReply:
-    """Submit a single explanation request and check against the exact sent context."""
+) -> httpx.Response:
+    """Send a chat request with shared timeout and sanitized upstream errors."""
     if not settings.enabled or settings.deepseek_api_key is None:
         raise AssistantError(503, "assistant_disabled")
-    payload = {
-        "model": settings.deepseek_model,
-        "thinking": {"type": "disabled"},
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": "结果摘要：\n" + context + "\n\n问题：\n" + question,
-            },
-        ],
-    }
-    started = time.perf_counter()
     try:
         async with httpx.AsyncClient(
             timeout=settings.deepseek_timeout_s,
@@ -250,6 +236,31 @@ async def ask_deepseek(
         raise AssistantError(502, "assistant_upstream") from None
     if not result.is_success:
         raise AssistantError(502, "assistant_upstream", result.status_code)
+    return result
+
+
+async def ask_deepseek(
+    settings: AssistantSettings,
+    question: str,
+    context: str,
+    truncated: bool,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> AssistantReply:
+    """Submit a single explanation request and check against the exact sent context."""
+    payload = {
+        "model": settings.deepseek_model,
+        "thinking": {"type": "disabled"},
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": "结果摘要：\n" + context + "\n\n问题：\n" + question,
+            },
+        ],
+    }
+    started = time.perf_counter()
+    result = await post_deepseek(settings, payload, transport=transport)
     try:
         response = result.json()
         answer = response["choices"][0]["message"]["content"]
