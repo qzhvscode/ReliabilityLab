@@ -204,12 +204,13 @@ components:
         ai: {$ref: '#/components/schemas/AIStatus'}
     Assessment:
       type: object
-      required: [adequate, reasons, n_train, n_validation, recommendation, builtins]
+      required: [adequate, reasons, n_train, n_validation, evaluation_target, recommendation, builtins]
       properties:
         adequate: {type: boolean}
         reasons: {type: array, items: {type: string}}
         n_train: {type: integer}
         n_validation: {type: integer}
+        evaluation_target: {type: string, enum: [failure_interval, interval_failure_count]}
         recommendation: {type: array, items: {type: string}}
         builtins: {type: array, items: {$ref: '#/components/schemas/ModelScore'}}
     ModelScore:
