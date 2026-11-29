@@ -1,5 +1,6 @@
 """Experiment orchestration: one auditable result for CLI, persistence and API."""
 
+import hashlib
 import math
 import subprocess
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from typing import Literal
 
 import numpy as np
 
-from reliabilitylab.data.contracts import EventData, from_failure_times
+from reliabilitylab.data.contracts import EventData, GroupedData, from_failure_times, from_grouped
 from reliabilitylab.data.registry import dataset_sha256, load_dataset
 from reliabilitylab.ensemble.audit import (
     AuditReport,
@@ -22,6 +23,8 @@ from reliabilitylab.ensemble.audit import (
     ready_for_prediction,
 )
 from reliabilitylab.models.base import FitResult, FitStatus, IntervalForecast, PredStatus
+from reliabilitylab.models.formula import formula_model
+from reliabilitylab.models.nhpp import NHPP
 from reliabilitylab.models.registry import builtin_registry, model_registry
 from reliabilitylab.solvers import default_fit_config
 from reliabilitylab.solvers.tuning import BP_GRID, SVR_SPACE, TimeSeriesTuner
@@ -51,6 +54,9 @@ class ExperimentSpec:
     tune: bool = False
     seed: int = 0
     holdout_mode: Literal["conditional", "multistep"] = "conditional"
+    formula_snapshots: dict = field(default_factory=dict)
+    selection: dict | None = None
+    evaluation_target: Literal["failure_interval", "interval_failure_count"] = "failure_interval"
 
 
 @dataclass(frozen=True)
@@ -143,7 +149,7 @@ def _failed(name, data, start, end, mode, reason):
 
 def mean_curve(
     model: object,
-    data: EventData,
+    data: EventData | GroupedData,
     fit: FitResult | None,
     *,
     points: int = 200,
@@ -160,7 +166,7 @@ def mean_curve(
     mean = getattr(model, "mean_value", None)
     if not callable(mean) or fit is None or fit.status is not FitStatus.OK:
         return None
-    end = float(data.end_time) * horizon
+    end = float(data.end_time if isinstance(data, EventData) else data.edges[-1]) * horizon
     grid = np.linspace(0.0, end, points)
     try:
         values = [float(mean(float(t))) for t in grid]
@@ -171,12 +177,98 @@ def mean_curve(
     return {"t": [float(t) for t in grid], "m": values}
 
 
+def _snapshot_registry(spec: ExperimentSpec) -> dict:
+    registry = model_registry()
+    for key, snapshot in spec.formula_snapshots.items():
+        if key not in spec.models or key in builtin_registry():
+            raise ValueError("公式快照的键必须属于实验中的自定义模型")
+        expression = snapshot["expression"]
+        digest = hashlib.sha256(expression.encode("utf-8")).hexdigest()
+        if digest != snapshot["sha256"]:
+            raise ValueError("公式快照 SHA-256 不一致")
+        registry[key] = formula_model(key, expression)
+    return registry
+
+
+def _grouped_result(spec, data, registry, names, started, checksum, on_progress):
+    if spec.mode == "holdout" and spec.n_train is not None and spec.n_test is not None:
+        start, end, refit = spec.n_train, spec.n_train + spec.n_test, None
+    elif spec.mode == "rolling" and spec.rolling and spec.rolling.start is not None:
+        start = spec.rolling.start
+        end = spec.rolling.end if spec.rolling.end is not None else len(data.counts)
+        refit = spec.rolling.refit_every
+    else:
+        raise ValueError("分组实验必须指定训练和预测区间")
+    if not 1 <= start < end <= len(data.counts) or (refit is not None and refit < 1):
+        raise ValueError("无效的分组实验窗口")
+    config = default_fit_config(seed=spec.seed)
+    results, curves = {}, {}
+    for index, key in enumerate(names):
+        model = registry[key]()
+        if not isinstance(model, NHPP):
+            raise ValueError(f"{key} 无法预测分组失效数")
+        points, all_forecasts = [], []
+        fit = None
+        for i in range(start, end):
+            if on_progress is not None:
+                on_progress(Progress(model.name, index, len(names), i - start, end - start))
+            refitted = fit is None or (refit is not None and (i - start) % refit == 0)
+            if refitted:
+                fit = model.fit(
+                    from_grouped(data.edges[: i + 1], data.counts[:i], unit=data.unit), config
+                )
+            value = None
+            failure = "；".join(fit.warnings)
+            if model._prediction_ready():
+                try:
+                    value = model.mean_value(float(data.edges[i + 1])) - model.mean_value(
+                        float(data.edges[i])
+                    )
+                except (ValueError, ArithmeticError) as exc:
+                    failure = str(exc)
+                if value is None or not math.isfinite(value) or value < 0:
+                    value = None
+                    failure = failure or "模型未给出有效的期望区间失效数"
+            status = PredStatus.OK if value is not None else PredStatus.NOT_FITTED
+            forecast = IntervalForecast(
+                i + 1, None, value, status, reason=failure, basis="expected_path", point=value
+            )
+            actual = float(data.counts[i])
+            if spec.mode == "rolling":
+                points.append(RollingPoint(i, actual, forecast, refitted, fit.status, fit))
+            else:
+                points.append(HoldoutPoint(i + 1, actual, forecast, value))
+            all_forecasts.append(value)
+        metrics = compute_metrics(data.counts[start:end].tolist(), all_forecasts)
+        name = model.name
+        curves[name] = mean_curve(model, data, fit)
+        if spec.mode == "rolling":
+            results[name] = RollingResult(tuple(points), metrics, fit, {})
+        else:
+            results[name] = HoldoutResult(fit, tuple(points), metrics, spec.holdout_mode)
+        if on_progress is not None:
+            on_progress(Progress(model.name, index, len(names), end - start, end - start))
+    common = compare_rolling(results) if spec.mode == "rolling" else None
+    return ExperimentResult(
+        spec,
+        checksum,
+        _commit(),
+        started,
+        datetime.now(UTC),
+        results,
+        common,
+        {},
+        {},
+        curves,
+    )
+
+
 def run_experiment(
     spec: ExperimentSpec,
     *,
     record_logpdf: bool = False,
     record_prequential: bool = False,
-    data: EventData | None = None,
+    data: EventData | GroupedData | None = None,
     sha256: str | None = None,
     on_progress: Callable[[Progress], None] | None = None,
 ) -> ExperimentResult:
@@ -193,17 +285,19 @@ def run_experiment(
         data = load_dataset(spec.dataset)
         checksum = sha256 or dataset_sha256(spec.dataset)
     else:
-        if not isinstance(data, EventData):
-            raise ValueError("injected data must be EventData")
         if not sha256:
             raise ValueError("sha256 is required when data is injected")
         checksum = sha256
-    if not isinstance(data, EventData):
-        raise ValueError("experiment requires event data")
-    registry = model_registry()
+    registry = _snapshot_registry(spec)
     names = [name.lower() for name in spec.models]
     if not names or len(names) != len(set(names)) or any(n not in registry for n in names):
         raise ValueError("unknown, duplicate or empty models")
+    if isinstance(data, GroupedData):
+        if spec.evaluation_target != "interval_failure_count":
+            raise ValueError("分组实验必须明确使用区间失效数")
+        return _grouped_result(spec, data, registry, names, started, checksum, on_progress)
+    if spec.evaluation_target != "failure_interval":
+        raise ValueError("事件实验必须使用失效间隔")
     if spec.mode == "holdout":
         if spec.n_train is None or spec.n_test is None:
             raise ValueError("holdout requires n_train and n_test")

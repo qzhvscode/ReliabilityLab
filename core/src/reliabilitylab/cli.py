@@ -627,6 +627,104 @@ def run_report(
         typer.echo(f"数据库: {report.database}")
 
 
+models_app = typer.Typer(help="离线候选模型库")
+app.add_typer(models_app, name="models")
+
+
+@models_app.command("catalog")
+def models_catalog() -> None:
+    """List the full locally verified formula catalog."""
+    import json
+    from dataclasses import asdict
+
+    from reliabilitylab.models.catalog import CATALOG
+
+    typer.echo(json.dumps([asdict(item) for item in CATALOG], ensure_ascii=False, indent=2))
+
+
+@models_app.command("replay")
+def replay_advised_model(experiment_json: Path) -> None:
+    """Repeat a built-in dataset experiment from saved REST detail and formula snapshots."""
+    import json
+
+    from reliabilitylab.data.registry import dataset_sha256
+    from reliabilitylab.experiment import ExperimentSpec, run_experiment
+    from reliabilitylab.validation.rolling import RollingSpec
+
+    try:
+        detail = json.loads(experiment_json.read_text(encoding="utf-8-sig"))
+        raw = detail["spec"].copy()
+        if raw["rolling"] is not None:
+            raw["rolling"] = RollingSpec(**raw["rolling"])
+        raw["models"] = tuple(raw["models"])
+        spec = ExperimentSpec(**raw)
+        if dataset_sha256(spec.dataset) != detail["dataset_sha256"]:
+            raise ValueError("本地数据版本与实验记录不一致")
+        result = run_experiment(spec)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    output = {
+        "evaluation": "选定之后的评估",
+        "evaluation_target": spec.evaluation_target,
+        "models": {
+            name: {
+                "status": row.fit.status.value if row.fit else "failed",
+                "params": row.fit.params if row.fit else {},
+                "mae": row.metrics.mae.value,
+            }
+            for name, row in result.results.items()
+        },
+    }
+    typer.echo(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+@app.command("advise")
+def advise_models(
+    dataset: str,
+    n_train: int = typer.Option(..., "--n-train", min=2),
+    tags: str = typer.Option("", "--tags"),
+    trend: str | None = typer.Option(None, "--trend"),
+) -> None:
+    """Rank offline formulas on the validation tail within the training prefix."""
+    import json
+    from dataclasses import asdict
+
+    from reliabilitylab.data.contracts import GroupedData
+    from reliabilitylab.data.registry import load_dataset
+    from reliabilitylab.models.catalog import match_catalog
+    from reliabilitylab.validation.model_advice import (
+        CandidateFormula,
+        prepare_model_advice,
+        rank_model_candidates,
+    )
+
+    try:
+        data = load_dataset(dataset)
+        required = tuple(item.strip() for item in tags.split(",") if item.strip())
+        prepared = prepare_model_advice(data, n_train, tags=required)
+        entries = match_catalog(
+            "grouped" if isinstance(data, GroupedData) else "event",
+            trend.upper() if trend else prepared.assessment.trend,
+            required,
+        )[:5]
+        assessment, results = rank_model_candidates(
+            prepared, [CandidateFormula(entry.key, entry.expression) for entry in entries]
+        )
+    except (ValueError, LookupError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    output = {
+        "assessment": asdict(assessment),
+        "candidates": [
+            {
+                **asdict(item),
+                "entry": asdict(next(entry for entry in entries if entry.key == item.key)),
+            }
+            for item in sorted(results, key=lambda result: (result.rank is None, result.rank or 0))
+        ],
+    }
+    typer.echo(json.dumps(output, ensure_ascii=False, indent=2, allow_nan=False))
+
+
 @app.command("recommend")
 def recommend_models(
     dataset: str,

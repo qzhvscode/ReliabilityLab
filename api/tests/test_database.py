@@ -2,6 +2,7 @@
 
 import math
 import os
+from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
@@ -57,8 +58,26 @@ def test_migration_upgrade_and_downgrade():
 
 
 def exercise_roundtrip(engine):
+    from sqlalchemy import MetaData, Table
+
     with engine.begin() as connection:
+        config = Config(str(API_ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0004_custom_models")
+        table = Table("custom_models", MetaData(), autoload_with=connection)
+        connection.execute(
+            table.insert().values(
+                key="legacy", expression="a*t", created_at=datetime(2026, 1, 1)
+            )
+        )
         migrate(connection, "up")
+        table = Table("custom_models", MetaData(), autoload_with=connection)
+        row = connection.execute(select(table)).one()
+        assert (row.display_name, row.scope, row.source) == (
+            "legacy",
+            "library",
+            "user",
+        )
     with Session(engine) as session, session.begin():
         n = import_datasets(session)
         count = session.scalar(select(func.count()).select_from(Observation))

@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -135,9 +136,22 @@ class CustomModel(Base):
     """A user formula that passed the admission tests (migration 0004)."""
 
     __tablename__ = "custom_models"
-    __table_args__ = ({"mysql_charset": "utf8mb4"},)
+    __table_args__ = (
+        CheckConstraint(
+            "scope IN ('library', 'experiment')", name="ck_custom_models_scope"
+        ),
+        CheckConstraint(
+            "source IN ('user', 'catalog', 'ai')", name="ck_custom_models_source"
+        ),
+        {"mysql_charset": "utf8mb4"},
+    )
     key: Mapped[str] = mapped_column(String(16), primary_key=True)
     expression: Mapped[str] = mapped_column(String(200))
+    display_name: Mapped[str] = mapped_column(String(120))
+    scope: Mapped[str] = mapped_column(String(16), server_default="library")
+    source: Mapped[str] = mapped_column(String(16), server_default="user")
+    source_detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 

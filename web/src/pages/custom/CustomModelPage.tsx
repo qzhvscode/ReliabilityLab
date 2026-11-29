@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { ModelAdvisor } from './ModelAdvisor';
 
 const EXAMPLES: Array<[string, string, string]> = [
   ['delayed_s', 'a*(1-(1+b*t)*exp(-b*t))', '延迟 S 型（Yamada）'],
@@ -26,6 +27,7 @@ export const CustomModelPage: React.FC = () => {
   };
   const check = useMutation({ mutationFn: api.checkCustomModel });
   const save = useMutation({ mutationFn: api.saveCustomModel, onSuccess: refresh });
+  const retire = useMutation({ mutationFn: api.retireAdvisedModel, onSuccess: refresh });
   const remove = useMutation({ mutationFn: api.deleteCustomModel, onSuccess: refresh });
   const edit = (k: string, e: string) => {
     setKey(k);
@@ -44,7 +46,7 @@ export const CustomModelPage: React.FC = () => {
         <h1 className="page-title">填一个均值函数，就是一个模型</h1>
       </div>
       <p style={{ margin: '14px 0', color: 'var(--ink-soft)' }}>
-        写出累计失效的均值函数 m(t)，强度 λ(t) 与似然由系统自动得到。参数一律为正，最多 4 个；可用 + − * / ^ 和 exp、expm1、log、log1p、sqrt、tanh；要求 m(0) = 0 且不减。只支持事件数据，不出结论卡。
+        写出累计失效的均值函数 m(t)，强度 λ(t) 与似然由系统自动得到。参数一律为正，最多 4 个；可用 + − * / ^ 和 exp、expm1、log、log1p、sqrt、tanh；要求 m(0) = 0 且不减。公式模型可用于事件数据，分组评测可在下方推荐向导中运行。
       </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         {EXAMPLES.map(([k, e, label]) => (
@@ -70,7 +72,7 @@ export const CustomModelPage: React.FC = () => {
         <button type="button" className="btn btn-primary" disabled={busy || !current || !report?.admitted} onClick={() => save.mutate(body)}>
           {save.isPending ? '保存中...' : '保存并启用'}
         </button>
-        {[check.error, save.error, remove.error].filter(Boolean).map((e, i) => (
+        {[check.error, save.error, remove.error, retire.error].filter(Boolean).map((e, i) => (
           <div key={i} className="pitfall" role="alert" style={{ marginTop: 10 }}>{(e as Error).message}</div>
         ))}
         {save.data && <div className="info-callout" style={{ marginTop: 10 }}>已保存 {save.data.key}。<Link to="/modeling">去建模页使用 →</Link></div>}
@@ -95,6 +97,7 @@ export const CustomModelPage: React.FC = () => {
         </section>
       )}
 
+      <ModelAdvisor />
       <h3 className="section-title"><span className="n">贰</span> 已启用的公式</h3>
       {saved.data?.length ? (
         <table className="academic-table">
@@ -103,7 +106,9 @@ export const CustomModelPage: React.FC = () => {
               <tr key={m.key}>
                 <td className="font-mono">{m.key}</td>
                 <td className="font-mono">{m.expression}</td>
-                <td><button type="button" className="btn btn-sm" onClick={() => window.confirm(`删除 ${m.key}？已有实验不受影响。`) && remove.mutate(m.key)}>删除</button></td>
+                <td><button type="button" className="btn btn-sm" onClick={() => window.confirm(`删除 ${m.key}？已有实验不受影响。`) && remove.mutate(m.key)}>删除</button>{' '}
+                  <button type="button" className="btn btn-sm" onClick={() => retire.mutate(m.key)}>停用</button>
+                </td>
               </tr>
             ))}
           </tbody>

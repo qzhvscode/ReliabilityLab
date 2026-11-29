@@ -3,6 +3,7 @@
  * 统一处理错误响应（409、413、422、503 等）并透传后端 detail 原因
  */
 
+import type { components } from '../types/api.generated';
 import type {
   AdmissionOut,
   AssistantRequest,
@@ -126,7 +127,27 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return response.json();
 }
 
+type AdviceJob = components['schemas']['ModelAdviceJob'];
+type AdviceRequest = components['schemas']['ModelAdviceRequest'];
+type AdviceSelection = components['schemas']['ModelAdviceSelection'];
+type AdviceModel = components['schemas']['StoredAdviceModel'];
+
+const advicePath = (name: string, id?: string) =>
+  '/datasets/' + encodeURIComponent(name) + '/model-advice-jobs' +
+  (id ? '/' + encodeURIComponent(id) : '');
+
 export const api = {
+  startModelAdvice: (name: string, data: AdviceRequest) =>
+    request<AdviceJob>(advicePath(name), { method: 'POST', body: JSON.stringify(data) }),
+  getModelAdviceJob: (name: string, id: string) => request<AdviceJob>(advicePath(name, id)),
+  cancelModelAdviceJob: (name: string, id: string) =>
+    request<AdviceJob>(advicePath(name, id), { method: 'DELETE' }),
+  selectAdvisedModel: (name: string, id: string, data: AdviceSelection) =>
+    request<JobOut>(advicePath(name, id) + '/select', { method: 'POST', body: JSON.stringify(data) }),
+  promoteAdvisedModel: (key: string) =>
+    request<AdviceModel>('/custom-models/' + encodeURIComponent(key) + '/promote', { method: 'POST' }),
+  retireAdvisedModel: (key: string) =>
+    request<AdviceModel>('/custom-models/' + encodeURIComponent(key) + '/retire', { method: 'POST' }),
   // 健康状态
   getHealth: () => request<HealthResponse>('/health'),
 

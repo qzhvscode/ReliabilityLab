@@ -176,10 +176,12 @@ def _newton(objective: Callable[[np.ndarray], float], z: np.ndarray) -> np.ndarr
     for _ in range(20):
         plus = [objective(z + step[i]) for i in range(size)]
         minus = [objective(z - step[i]) for i in range(size)]
-        near = np.array(plus) - np.array(minus)
-        far = np.array(
-            [objective(z + 2 * step[i]) - objective(z - 2 * step[i]) for i in range(size)]
-        )
+        farther_plus = [objective(z + 2 * step[i]) for i in range(size)]
+        farther_minus = [objective(z - 2 * step[i]) for i in range(size)]
+        if not np.all(np.isfinite([plus, minus, farther_plus, farther_minus])):
+            break
+        near = np.subtract(plus, minus)
+        far = np.subtract(farther_plus, farther_minus)
         # Five-point stencil: with ln T ≈ 11 the three-point bias alone exceeds 1e-4.
         grad = (8 * near - far) / 12e-4
         hess = np.empty((size, size))

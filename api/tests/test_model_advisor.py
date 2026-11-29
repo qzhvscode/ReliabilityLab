@@ -15,7 +15,9 @@ from reliabilitylab.validation.model_advice import (
 from reliabilitylab_api.assistant import AssistantSettings
 from reliabilitylab_api.model_advisor import (
     CatalogHint,
+    Proposal,
     Reference,
+    proposal_constraint_issue,
     request_model_proposals,
     verify_reference,
 )
@@ -171,3 +173,19 @@ def test_disabled_and_timeout_skip_ai_candidates(settings, prepared):
     )
     assert delayed.status == "timeout" and delayed.candidates == ()
     assert "private" not in repr(delayed)
+
+
+def test_ai_formula_with_unsupported_parameter_bounds_is_rejected():
+    proposal = Proposal.model_validate(
+        {
+            "label": "bounded",
+            "expression": "a*t",
+            "parameters": [
+                {"name": "a", "meaning": "rate", "constraints": "0 < a < 1"}
+            ],
+            "assumptions": [],
+            "rationale": "data",
+            "references": [],
+        }
+    )
+    assert "无法表达参数 a" in proposal_constraint_issue(proposal, proposal.expression)

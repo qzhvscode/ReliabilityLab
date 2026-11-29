@@ -50,10 +50,11 @@ class JobState:
     finished_at: datetime | None = None
     experiment_id: int | None = None
     error: str | None = None
+    advice: dict | None = None
     cancel_requested: bool = False
 
 
-Work = Callable[[Callable[[Progress], None], Callable[[], None]], int]
+Work = Callable[[Callable[[Progress], None], Callable[[], None]], int | dict]
 """Run with ``(on_progress, before_save)`` and return the stored experiment id."""
 
 
@@ -98,7 +99,11 @@ class JobManager:
     def all(self) -> list[JobState]:
         """Newest first."""
         with self._lock:
-            return [entry.state for entry in reversed(self._jobs.values())]
+            return [
+                entry.state
+                for entry in reversed(self._jobs.values())
+                if entry.state.mode != "model_advice"
+            ]
 
     def cancel(self, job_id: str) -> JobState | None:
         """Ask a job to stop; a finished job, or one being stored, is left alone."""
@@ -155,8 +160,12 @@ class JobManager:
 
         changes: dict[str, object]
         try:
-            experiment_id = work(on_progress, before_save)
-            changes = {"status": "done", "experiment_id": experiment_id}
+            result = work(on_progress, before_save)
+            changes = {"status": "done"}
+            if isinstance(result, dict):
+                changes["advice"] = result
+            else:
+                changes["experiment_id"] = result
         except RunCancelled:
             changes = {"status": "cancelled"}
         except JobFailed as exc:
