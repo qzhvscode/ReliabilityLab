@@ -14,4 +14,4 @@
 | W6 | [W6_GPT_任务卡.md](W6_GPT_任务卡.md)：H4 可靠性结论卡、对比 / 诊断 / 结论接口 | GPT |
 | W6 | [W6_Gemini_任务卡.md](W6_Gemini_任务卡.md)：Web 对比页、诊断页、结论卡页 | Gemini |
 | W7 | 未单独发卡：第 7 周前五批功能由 Claude 直接实现，见 PR #81–#85 | Claude |
-| W7–W8 | [W7-W8_GPT_任务卡.md](W7-W8_GPT_任务卡.md)：进度记录、课程报告、第六批功能、AI 助手、发布；Claude 验收 | GPT |
+| W7–W8 | [W7-W8_GPT_任务卡.md](W7-W8_GPT_任务卡.md)：进度记录、课程报告、第六批功能、AI 助手、AI 模型推荐（T7.17）、发布；Claude 验收 | GPT |
