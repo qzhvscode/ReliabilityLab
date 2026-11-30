@@ -156,5 +156,7 @@ test('实验详情下载可复现 ZIP', async ({ request, page }) => {
   await page.goto('/experiments/' + id);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '下载可复现包' }).click();
-  expect((await download).suggestedFilename()).toBe('experiment-' + id + '-bundle.zip');
+  const archive = await download;
+  expect(archive.suggestedFilename()).toBe('experiment-' + id + '-bundle.zip');
+  expect(await archive.failure()).toBeNull();
 });

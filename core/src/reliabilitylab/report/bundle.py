@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
@@ -165,8 +166,16 @@ def _zip(files: dict[str, bytes]) -> bytes:
 
 
 def _data(raw: bytes, manifest: dict) -> EventData:
-    precision = "round_trip" if manifest.get("data_encoding") == "normalized_times" else None
-    table = pd.read_csv(io.BytesIO(raw), float_precision=precision)
+    if manifest.get("data_encoding") == "normalized_times":
+        rows = csv.reader(io.StringIO(raw.decode("utf-8")))
+        if next(rows, None) != ["time"]:
+            raise ValueError("标准化观测 CSV 需要 time 列")
+        return from_failure_times(
+            [float(value) for (value,) in rows],
+            end_time=manifest["end_time"],
+            unit=manifest["unit"],
+        )
+    table = pd.read_csv(io.BytesIO(raw))
     header = list(table.columns)
     if header not in (["interval"], ["time"]):
         raise ValueError("可复现包数据 CSV 口径无效")
