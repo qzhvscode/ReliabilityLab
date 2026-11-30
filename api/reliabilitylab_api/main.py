@@ -116,6 +116,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from reliabilitylab_api.bundle_hook import BundleExportError, export_saved_bundle
 from reliabilitylab_api.config import Settings
 from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
@@ -2739,6 +2740,49 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         except LookupError as exc:
             raise HTTPException(404, f"未知实验：{experiment_id}") from exc
         return _experiment_detail_payload(experiment_id, detail)
+
+    @application.get(
+        "/experiments/{experiment_id}/bundle",
+        response_class=Response,
+        tags=["experiments"],
+        summary="下载实验可复现包",
+        description="读取已存实验并下载 experiment-{id}-bundle.zip，导出时不重新拟合。",
+        responses={
+            200: {
+                "content": {
+                    "application/zip": {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                },
+                "headers": {
+                    "Content-Disposition": {
+                        "schema": {"type": "string"},
+                        "description": "experiment-{id}-bundle.zip",
+                    }
+                },
+            },
+            404: {
+                "model": ErrorResponse,
+                "description": "未知实验（code = unknown_experiment）",
+            },
+            409: {
+                "model": ErrorResponse,
+                "description": ("code = bundle_dataset_changed / bundle_unsupported"),
+            },
+        },
+    )
+    def experiment_bundle(experiment_id: int, session: SessionDep) -> Response:
+        try:
+            archive = export_saved_bundle(session, experiment_id)
+        except BundleExportError as exc:
+            status = 404 if exc.code == "unknown_experiment" else 409
+            raise ApiError(status, exc.code, str(exc)) from exc
+        filename = f"experiment-{experiment_id}-bundle.zip"
+        return Response(
+            archive,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @application.get(
         "/experiments/{experiment_id}/predictions",

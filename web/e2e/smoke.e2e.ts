@@ -145,3 +145,18 @@ test('模拟实验走实际后台队列并展示覆盖率', async ({ page }) => 
   await expect(page.getByRole('heading', { name: '模拟数据 · 覆盖率' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Wald · 全样本' })).toBeVisible();
 });
+
+
+test('实验详情下载可复现 ZIP', async ({ request, page }) => {
+  const response = await request.post('http://127.0.0.1:8000/experiments', {
+    data: { dataset: 'ntds', models: ['go'], mode: 'holdout', n_train: 26, n_test: 5 },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json();
+  await page.goto('/experiments/' + id);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载可复现包' }).click();
+  const archive = await download;
+  expect(archive.suggestedFilename()).toBe('experiment-' + id + '-bundle.zip');
+  expect(await archive.failure()).toBeNull();
+});

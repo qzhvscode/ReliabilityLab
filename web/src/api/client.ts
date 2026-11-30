@@ -126,6 +126,25 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 }
 
 export const api = {
+  async downloadExperimentBundle(id: number): Promise<void> {
+    const endpoint = '/experiments/' + encodeURIComponent(id) + '/bundle';
+    const response = await fetch(API_BASE + endpoint, { headers: { Accept: 'application/zip' } });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error?.message ?? ('下载失败（HTTP ' + response.status + '）'));
+    }
+    const url = URL.createObjectURL(await response.blob());
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'experiment-' + id + '-bundle.zip';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }
+  },
   // 健康状态
   getHealth: () => request<HealthResponse>('/health'),
 
