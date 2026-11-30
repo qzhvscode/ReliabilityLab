@@ -10,9 +10,14 @@ from reliabilitylab.data.contracts import from_failure_times, from_grouped
 from reliabilitylab.data.registry import load_dataset
 from reliabilitylab.models.formula import formula_model
 from reliabilitylab.validation.model_advice import (
+    MIN_COMMON_POINTS,
     CandidateFormula,
+    FitAssessment,
+    ModelScore,
+    PreparedAdvice,
     advice_training_data,
     evaluate_model_advice,
+    rank_model_candidates,
 )
 
 
@@ -63,3 +68,44 @@ def test_tohma_candidate_rank_and_scores_ignore_perturbed_holdout():
     }
     assert results[2].step == "parse"
     assert results[2].rank is None
+
+
+def test_sys1_event_advice_ignores_perturbed_holdout():
+    data = load_dataset("sys1")
+    n_train = 68
+    times = data.times.copy()
+    times[n_train:] = times[n_train - 1] + 10000 * np.arange(1, data.n - n_train + 1)
+    changed = from_failure_times(times, end_time=times[-1] + 100, unit=data.unit)
+    candidates = (
+        CandidateFormula("power", "a*t^b"),
+        CandidateFormula("fault_linear", "a*(-expm1(-b*t))+c*(t+expm1(-b*t)/b)"),
+    )
+    expected = evaluate_model_advice(data, n_train, candidates, tags=("fault_introduction",))
+    assert expected == evaluate_model_advice(
+        changed, n_train, candidates, tags=("fault_introduction",)
+    )
+    assert expected[0].evaluation_target == "failure_interval"
+    assert any(row.rank is not None for row in expected[1])
+
+
+@pytest.mark.parametrize("n_common", [0, MIN_COMMON_POINTS - 1, MIN_COMMON_POINTS])
+def test_only_enough_common_points_allow_ranking(monkeypatch, n_common):
+    from reliabilitylab.validation import model_advice
+
+    data = from_failure_times(range(1, 12), unit="days")
+    assessment = FitAssessment(True, (), 11, 7, "failure_interval", "STABLE", (), ())
+    prepared = PreparedAdvice(assessment, data, 4, 0, {})
+    monkeypatch.setattr(
+        model_advice,
+        "_evaluate",
+        lambda *_: (ModelScore("FLAT", "ok"), {i: 2.0 for i in range(4, 4 + n_common)}),
+    )
+    _, (row,) = rank_model_candidates(prepared, [CandidateFormula("flat", "a*t")])
+    assert row.score.n_common == n_common
+    assert row.score.mae == (1.0 if n_common else None)
+    if n_common < MIN_COMMON_POINTS:
+        assert row.rank is None
+        assert str(MIN_COMMON_POINTS) in row.reason
+    else:
+        assert row.rank == 1
+        assert row.reason is None

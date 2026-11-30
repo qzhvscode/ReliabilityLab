@@ -18,6 +18,7 @@ from reliabilitylab.validation.rolling import RollingSpec, run_rolling
 
 BUILTIN_FEATURES = frozenset({"s_shaped"})
 VALIDATION_FRACTION = 0.2
+MIN_COMMON_POINTS = 5
 
 
 @dataclass(frozen=True)
@@ -256,7 +257,9 @@ def rank_model_candidates(
         (
             item
             for item in proposals
-            if item.step == "score" and scores[item.score.key].mae is not None
+            if item.step == "score"
+            and scores[item.score.key].mae is not None
+            and scores[item.score.key].n_common >= MIN_COMMON_POINTS
         ),
         key=lambda item: (scores[item.score.key].mae, item.key),
     )
@@ -266,7 +269,7 @@ def rank_model_candidates(
             item,
             score=scores[item.score.key],
             rank=ranks.get(item.key),
-            reason="没有共同评分点"
+            reason=f"共同评分点 {scores[item.score.key].n_common} 个，需至少 {MIN_COMMON_POINTS} 个"
             if item.step == "score" and item.key not in ranks
             else item.reason,
         )
