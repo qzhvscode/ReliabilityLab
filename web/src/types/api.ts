@@ -107,3 +107,7 @@ export type GM11Steps = components['schemas']['GM11Steps'];
 export type SimulationJob = components['schemas']['SimulationJob'];
 export type SimulationRequest = components['schemas']['SimulationRequest'];
 export type SimulationCoverage = components['schemas']['SimulationCoverage'];
+
+export type AssistantRequest = components['schemas']['AssistantRequest'];
+export type AssistantResponse = components['schemas']['AssistantResponse'];
+export type AssistantStatus = components['schemas']['AssistantStatus'];

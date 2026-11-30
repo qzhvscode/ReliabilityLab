@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
     # Never the configured database: the tests upload data and run experiments.
+    os.environ["DEEPSEEK_API_KEY"] = ""
     os.environ["DATABASE_URL"] = f"sqlite:///{(Path(folder) / 'e2e.db').as_posix()}"
     from reliabilitylab_api.main import create_app
     from reliabilitylab_api.repository import import_datasets

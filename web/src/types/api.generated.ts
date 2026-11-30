@@ -609,6 +609,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 解释助手配置状态 */
+        get: operations["assistant_status_assistant_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/experiments/{experiment_id}/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 解释实验结果
+         * @description 按用户请求发送实验图表数据、指标、排名与诊断。只有显式授权才发送逐点观测。可以显式设置结论卡的任务时长。
+         */
+        post: operations["experiment_assistant_experiments__experiment_id__assistant_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/experiments/{experiment_id}/check-text": {
         parameters: {
             query?: never;
@@ -698,6 +735,66 @@ export interface components {
             aic: number | null;
             /** Log Lik */
             log_lik: number | null;
+        };
+        /** AssistantConclusionRequest */
+        AssistantConclusionRequest: {
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "jm" | "go" | "mo" | "iss";
+            /** Mission */
+            mission: number;
+            /**
+             * Target Reliability
+             * @default 0.9
+             */
+            target_reliability: number;
+            /** Target Intensity */
+            target_intensity?: number | null;
+        };
+        /** AssistantRequest */
+        AssistantRequest: {
+            /** Question */
+            question: string;
+            /**
+             * Include Observations
+             * @description 明确授权本次发送图表使用的原始观测。
+             * @default false
+             */
+            include_observations: boolean;
+            conclusion?: components["schemas"]["AssistantConclusionRequest"] | null;
+        };
+        /** AssistantResponse */
+        AssistantResponse: {
+            /** Answer */
+            answer: string;
+            checked: components["schemas"]["NumberCheck"];
+            /** Model */
+            model: string;
+            /** Usage */
+            usage: {
+                [key: string]: number;
+            };
+            /** Elapsed S */
+            elapsed_s: number;
+            /** Context Truncated */
+            context_truncated: boolean;
+            /**
+             * Sent Context
+             * @description 逐字返回本次发送并参与数字核对的 JSON 摘要。
+             */
+            sent_context: string;
+        };
+        /**
+         * AssistantStatus
+         * @description Only deployment readiness and model name.
+         */
+        AssistantStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Model */
+            model: string;
         };
         /**
          * Audit
@@ -3612,6 +3709,97 @@ export interface operations {
             };
             /** @description holdout 实验没有诊断数据，或 reference 不在模型列表中（code = not_rolling / invalid_parameter） */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_status_assistant_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+        };
+    };
+    experiment_assistant_experiments__experiment_id__assistant_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantResponse"];
+                };
+            };
+            /** @description 未知实验（code = unknown_experiment） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无效问题（invalid_assistant_question） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 助手上游服务错误或返回空回答 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未配置（code = assistant_disabled） */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 超时（code = assistant_timeout） */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
