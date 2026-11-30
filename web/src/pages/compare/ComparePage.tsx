@@ -262,9 +262,11 @@ export const ComparePage: React.FC = () => {
 
       {comparison && (
         <>
+          {comparison.selected_evaluation && <p className="info-callout">选定之后的评估</p>}
+          {comparison.evaluation_target === 'interval_failure_count' && <p>评分对象为各组的失效数，MAE 的单位为失效数。</p>}
           <InsightsBlock kind="experiment" id={String(expId)} title="实验解读" />
 
-          {comparison.mode === 'rolling' && (
+          {comparison.mode === 'rolling' && comparison.evaluation_target !== 'interval_failure_count' && (
             <label style={{ display: 'block', marginBottom: 12 }}>
               <input type="checkbox" checked={ensembles} onChange={(e) => setEnsembles(e.target.checked)} /> 加入四种组合模型（权重只用之前的误差；加入后共同点与名次重新计算，解读面板仍只针对单模型）
             </label>

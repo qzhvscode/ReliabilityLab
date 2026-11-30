@@ -283,7 +283,7 @@ export const ExperimentDetailPage: React.FC = () => {
       },
       yAxis: {
         type: 'value',
-        name: '失效间隔时长',
+        name: experiment.spec.evaluation_target === 'interval_failure_count' ? '分组失效数' : '失效间隔时长',
       },
       series: seriesList,
     };
@@ -311,6 +311,8 @@ export const ExperimentDetailPage: React.FC = () => {
     );
   }
 
+  const chosen = experiment.spec.selection;
+  const grouped = experiment.spec.evaluation_target === 'interval_failure_count';
   const statusMeta = STATUS_EXPLANATIONS[experiment.status] || {
     label: experiment.status,
     badgeClass: 'badge',
@@ -352,9 +354,9 @@ export const ExperimentDetailPage: React.FC = () => {
                 setDownloading(false);
               }
             }}>{downloading ? '正在下载…' : '下载可复现包'}</button>
-            <Link to={`/diagnose?experiment_id=${experiment.id}`} className="btn btn-sm">
+            {!grouped && <Link to={`/diagnose?experiment_id=${experiment.id}`} className="btn btn-sm">
               序贯诊断 →
-            </Link>
+            </Link>}
             <Link to={`/datasets/${encodeURIComponent(experiment.dataset)}`} className="btn btn-sm">
               查看数据集 →
             </Link>
@@ -369,6 +371,7 @@ export const ExperimentDetailPage: React.FC = () => {
       </header>
 
       {bundleError && <p role="alert">{bundleError}</p>}
+      {chosen != null && <p className="info-callout">选定之后的评估 · {grouped ? '预测每个分组的失效数' : '预测失效间隔'}</p>}
       {/* 实验状态说明卡片 */}
       <section className="decree-card" style={{ marginBottom: '24px' }}>
         <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--rubric)' }}>
@@ -601,7 +604,7 @@ export const ExperimentDetailPage: React.FC = () => {
           <div className="chart-card" data-testid="chart-pred">
             <div className="chart-header">
               <span className="chart-no">图 2</span>
-              <span className="chart-title">失效间隔点预测对比</span>
+              <span className="chart-title">{grouped ? "分组失效数预测对比" : "失效间隔点预测对比"}</span>
             </div>
             {isPredLoading ? (
               <div style={{ padding: '80px', textAlign: 'center' }}>载入逐点预测数据...</div>
@@ -609,7 +612,7 @@ export const ExperimentDetailPage: React.FC = () => {
               <EChart options={predictionComparisonChartOption} height={340} />
             )}
             <div className="chart-note">
-              实线为实际失效间隔，虚线为模型预测；图例 RMSE 直接来自指标，红标为没有给出预测的点，悬停查看状态与原因。
+              实线为{grouped ? '各组实际失效数' : '实际失效间隔'}，虚线为模型预测；图例 RMSE 直接来自指标，红标为没有给出预测的点。
             </div>
           </div>
         </div>

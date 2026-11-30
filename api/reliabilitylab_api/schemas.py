@@ -126,6 +126,7 @@ class ModelInfo(BaseModel):
     assumptions: list[str]
     formulas: dict[str, str]
     params: dict[str, str]
+    supports_grouped: bool | None = None
 
 
 class RollingSpecIn(RequestModel):
@@ -509,6 +510,10 @@ class Comparison(BaseModel):
 
     experiment_id: int
     mode: str
+    evaluation_target: Literal["failure_interval", "interval_failure_count"] | None = (
+        None
+    )
+    selected_evaluation: bool | None = None
     scopes: ComparisonScopes
     excluded: list[ExcludedModel]
     residual_tests: list[ResidualTestOut]
@@ -1009,3 +1014,134 @@ class AssistantResponse(BaseModel):
     sent_context: str = Field(
         description="逐字返回本次发送并参与数字核对的 JSON 摘要。"
     )
+
+
+FeatureTag = Literal[
+    "imperfect_debugging",
+    "testing_effort",
+    "fault_introduction",
+    "s_shaped",
+    "power_law",
+]
+
+
+class ModelAdviceRequest(RequestModel):
+    n_train: int = Field(ge=2, strict=True)
+    tags: list[FeatureTag] = Field(max_length=5, default_factory=list)
+    requirement: str = Field(default="", max_length=1000)
+    use_ai: bool = False
+    web_search: bool = False
+
+
+class ModelAdviceExperiment(ExperimentRequest):
+    models: list[str] = Field(default_factory=list)
+
+
+class ModelAdviceSelection(RequestModel):
+    candidate_id: str
+    experiment: ModelAdviceExperiment
+
+
+class AdviceModelScore(BaseModel):
+    key: str
+    fit_status: str
+    n_common: int
+    mae: float | None
+    reason: str | None
+
+
+class AdviceAssessment(BaseModel):
+    adequate: bool
+    reasons: list[str]
+    n_train: int
+    n_validation: int
+    evaluation_target: Literal["failure_interval", "interval_failure_count"]
+    trend: str
+    recommendation: list[str]
+    builtins: list[AdviceModelScore]
+
+
+class AdviceReference(BaseModel):
+    title: str
+    doi: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    location: str | None = None
+    status: Literal["verified", "title_mismatch", "not_found", "unverified"]
+
+
+class AdviceParameter(BaseModel):
+    name: str
+    meaning: str
+    constraints: str
+
+
+class ModelCatalogEntry(BaseModel):
+    key: str
+    name: str
+    expression: str
+    parameters: list[AdviceParameter]
+    data_kinds: list[Literal["event", "grouped"]]
+    trends: list[str]
+    tags: list[FeatureTag]
+    assumptions: list[str]
+    references: list[AdviceReference]
+
+
+class AdviceCheck(BaseModel):
+    step: str
+    status: Literal["passed", "rejected", "skipped"]
+    reason: str | None = None
+
+
+class AdviceCandidate(BaseModel):
+    id: str
+    source: Literal["catalog", "ai"]
+    catalog_key: str | None = None
+    label: str
+    expression: str | None
+    rank: int | None = None
+    score: AdviceModelScore | None = None
+    verification: list[AdviceCheck]
+    parameters: list[AdviceParameter] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    references: list[AdviceReference]
+    rationale: str | None = None
+    rationale_numbers: NumberCheck | None = None
+
+
+class AdviceProvider(BaseModel):
+    status: Literal["ok", "disabled", "timeout", "upstream_error", "invalid_output"]
+    reason: str | None
+    sent_context: str | None
+    context_truncated: bool
+    model: str | None
+    web_search_used: bool
+    usage: dict[str, int]
+
+
+class AdviceResult(BaseModel):
+    assessment: AdviceAssessment
+    candidates: list[AdviceCandidate]
+    ai: AdviceProvider
+
+
+class ModelAdviceJob(BaseModel):
+    id: str
+    status: Literal["queued", "running", "saving", "done", "failed", "cancelled"]
+    done: int
+    total: int | None
+    stage: str | None
+    cancel_requested: bool
+    error: str | None
+    result: AdviceResult | None
+
+
+class StoredAdviceModel(BaseModel):
+    key: str
+    display_name: str
+    expression: str
+    scope: Literal["library", "experiment"]
+    source: Literal["user", "catalog", "ai"]
+    retired_at: datetime | None

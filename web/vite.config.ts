@@ -44,6 +44,7 @@ export default defineConfig({
       '/datasets': createProxyOption(),
       '/models': createProxyOption(),
       '/custom-models': createProxyOption(),
+      '/model-catalog': createProxyOption(),
       '/experiments': createProxyOption(),
       '/experiment-jobs': createProxyOption(),
       '/simulation-jobs': createProxyOption(),

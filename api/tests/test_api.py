@@ -97,12 +97,12 @@ def test_all_endpoints_normal_paths(client_with_data: TestClient):
         (
             {
                 "dataset": "tohma",
-                "models": ["go"],
+                "models": ["jm"],
                 "mode": "holdout",
                 "n_train": 5,
                 "n_test": 5,
             },
-            "分组数据",
+            "分组评测支持",
         ),
         (
             {
@@ -199,6 +199,12 @@ def test_openapi_yaml_matches_generated_schema():
     assert yaml.safe_load(render_openapi(app)) == committed
     paths = committed["paths"]
     assert set(paths) == {
+        "/model-catalog",
+        "/datasets/{name}/model-advice-jobs",
+        "/datasets/{name}/model-advice-jobs/{job_id}",
+        "/datasets/{name}/model-advice-jobs/{job_id}/select",
+        "/custom-models/{key}/promote",
+        "/custom-models/{key}/retire",
         "/health",
         "/datasets",
         "/datasets/{name}",
@@ -238,7 +244,7 @@ def test_openapi_yaml_matches_generated_schema():
         for item in paths.values()
         for method in item
     )
-    assert operations == 39
+    assert operations == 46
     schemas = committed["components"]["schemas"]
     for name in (
         "ErrorResponse",
