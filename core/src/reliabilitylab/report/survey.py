@@ -112,10 +112,13 @@ def write_survey(out: Path) -> tuple[Path, Path]:
     excluded = "；".join(f"{model}：{reason}" for model, reason in OMITTED.items())
     config = {
         "generated_at_utc": generated,
-        "models": models,
+        "models": json.dumps([model.upper() for model in MODELS], ensure_ascii=False),
         "start_rule": START_RULE,
         "refit_every": REFIT_EVERY,
-        "omitted": excluded,
+        "omitted": json.dumps(
+            [{"model": model, "reason": reason} for model, reason in OMITTED.items()],
+            ensure_ascii=False,
+        ),
     }
     result_keys = [f.name for f in fields(SurveyRow)]
     csv_output = io.StringIO(newline="")

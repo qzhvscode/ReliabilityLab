@@ -739,7 +739,9 @@ def recommend_models(
 
 
 @app.command("survey")
-def survey(out: Path = Path("reports/survey")) -> None:
+def survey(
+    out: Annotated[Path, typer.Option(envvar="RLAB_SURVEY_DIR")] = Path("reports/survey"),
+) -> None:
     """保存全体内置事件数据集的滚动评测对照。"""
     from reliabilitylab.report.survey import write_survey
 

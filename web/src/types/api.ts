@@ -104,6 +104,7 @@ export type Insights = components['schemas']['Insights'];
 
 export type SolverTrace = components['schemas']['SolverTrace'];
 export type GM11Steps = components['schemas']['GM11Steps'];
+export type SurveySnapshot = components['schemas']['SurveySnapshot'];
 export type SimulationJob = components['schemas']['SimulationJob'];
 export type SimulationRequest = components['schemas']['SimulationRequest'];
 export type SimulationCoverage = components['schemas']['SimulationCoverage'];

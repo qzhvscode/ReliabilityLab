@@ -160,3 +160,11 @@ test('实验详情下载可复现 ZIP', async ({ request, page }) => {
   expect(archive.suggestedFilename()).toBe('experiment-' + id + '-bundle.zip');
   expect(await archive.failure()).toBeNull();
 });
+
+
+test('横向报告尚未生成时提示运行 CLI', async ({ page }) => {
+  await page.goto('/datasets');
+  await page.getByRole('link', { name: '横向报告' }).click();
+  await expect(page.getByRole('heading', { name: '多数据集滚动评测' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('rlab survey --out reports/survey');
+});
