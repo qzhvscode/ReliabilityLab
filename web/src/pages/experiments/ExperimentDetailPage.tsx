@@ -37,6 +37,8 @@ const STATUS_EXPLANATIONS: Record<
 
 export const ExperimentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const [bundleError, setBundleError] = useState<string>();
+  const [downloading, setDownloading] = useState(false);
   const [metricScope, setMetricScope] = useState<'all' | 'common' | 'comparable'>('all');
 
   // 获取实验详情
@@ -338,6 +340,17 @@ export const ExperimentDetailPage: React.FC = () => {
             <Link to={`/experiments/${experiment.id}/compare`} className="btn btn-sm">
               模型对比 →
             </Link>
+            <button className="btn btn-sm" type="button" disabled={downloading} onClick={async () => {
+              setBundleError(undefined);
+              setDownloading(true);
+              try {
+                await api.downloadExperimentBundle(experiment.id);
+              } catch (error) {
+                setBundleError(error instanceof Error ? error.message : '下载失败');
+              } finally {
+                setDownloading(false);
+              }
+            }}>{downloading ? '正在下载…' : '下载可复现包'}</button>
             <Link to={`/diagnose?experiment_id=${experiment.id}`} className="btn btn-sm">
               序贯诊断 →
             </Link>
@@ -354,6 +367,7 @@ export const ExperimentDetailPage: React.FC = () => {
         </div>
       </header>
 
+      {bundleError && <p role="alert">{bundleError}</p>}
       {/* 实验状态说明卡片 */}
       <section className="decree-card" style={{ marginBottom: '24px' }}>
         <div style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--rubric)' }}>

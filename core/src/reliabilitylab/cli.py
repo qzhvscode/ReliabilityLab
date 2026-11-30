@@ -636,14 +636,30 @@ app.add_typer(bundle_app, name="bundle")
 
 @bundle_app.command("export")
 def bundle_export(
-    report_dir: Annotated[Path, typer.Option("--report-dir")],
+    report_dir: Annotated[Path | None, typer.Option("--report-dir")] = None,
     out: Annotated[Path, typer.Option("--out")] = Path("experiment.zip"),
+    experiment: Annotated[int | None, typer.Option("--experiment", min=1)] = None,
 ) -> None:
-    """导出带 --bundle-ready 生成的报告目录。"""
+    """导出报告目录或数据库里的实验。"""
+    from importlib import import_module
+
     from reliabilitylab.report.bundle import pack_report
 
+    if (report_dir is None) == (experiment is None):
+        raise typer.BadParameter("请选择 --report-dir 或 --experiment 之一")
     try:
-        pack_report(report_dir, out)
+        if report_dir is not None:
+            pack_report(report_dir, out)
+        else:
+            try:
+                hook = import_module("reliabilitylab_api.bundle_hook")
+            except ModuleNotFoundError as exc:
+                if exc.name not in ("reliabilitylab_api", "reliabilitylab_api.bundle_hook"):
+                    raise
+                raise ValueError("数据库导出需要安装 reliabilitylab-api") from exc
+            archive = hook.export_configured_bundle(experiment)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(archive)
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(str(out))

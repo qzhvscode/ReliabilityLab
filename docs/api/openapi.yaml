@@ -1035,6 +1035,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /experiments/{experiment_id}/bundle:
+    get:
+      tags:
+      - experiments
+      summary: 下载实验可复现包
+      description: 读取已存实验并下载 experiment-{id}-bundle.zip，导出时不重新拟合。
+      operationId: experiment_bundle_experiments__experiment_id__bundle_get
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: experiment-{id}-bundle.zip
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: code = bundle_dataset_changed / bundle_unsupported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /experiments/{experiment_id}/predictions:
     get:
       tags:

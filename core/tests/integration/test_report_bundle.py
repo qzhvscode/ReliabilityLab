@@ -72,3 +72,18 @@ def test_difference_lists_relative_value_and_status_changes():
     found.clear()
     bundle._differences(2.0, 2.0 + 1e-10, "point", found)
     assert found == []
+
+
+def test_unknown_bundle_format_is_rejected_before_loading_data(tmp_path, monkeypatch):
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("invalid manifest must stop before loading observations")
+
+    monkeypatch.setattr(bundle, "_data", forbidden)
+    archive = tmp_path / "future.zip"
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("manifest.json", json.dumps({"format_version": 2}))
+        zipped.writestr("data.csv", "time\n1\n")
+        zipped.writestr("expected.json", "[]")
+    result = CliRunner().invoke(app, ["bundle", "verify", str(archive)])
+    assert result.exit_code == 2
+    assert "format_version" in result.output

@@ -48,6 +48,8 @@ def _snapshot(
     result: ExperimentResult,
     runs: dict | None = None,
     board: CommonBoard | None = None,
+    *,
+    persisted: bool = False,
 ) -> dict:
     source = result.results if runs is None else runs
     board = result.common if board is None else board
@@ -74,6 +76,20 @@ def _snapshot(
                     weights=item.weights,
                     members=list(item.members),
                 )
+            if persisted:
+                row.pop("weights", None)
+                row.pop("members", None)
+                invalid = [
+                    key
+                    for key in ("point", "median", "mean")
+                    if row[key] is not None and not math.isfinite(row[key])
+                ]
+                if invalid:
+                    row["reason"] += (
+                        ("; " if row["reason"] else "") + "nonfinite: " + ", ".join(invalid)
+                    )
+                    for key in invalid:
+                        row[key] = None
             predictions[str(item.index)] = row
         outcomes[name] = {"predictions": predictions, "metrics": asdict(run.metrics)}
     if board is not None:
@@ -97,7 +113,7 @@ def write_report_sources(
     if digest != holdout.dataset_sha256 or digest != rolling.dataset_sha256:
         raise ValueError("原数据哈希已改变，无法导出可复现材料")
     manifest = {
-        "format": FORMAT,
+        "format_version": FORMAT,
         "data_sha256": digest,
         "unit": data.unit,
         "end_time": data.end_time,
@@ -121,8 +137,12 @@ def write_report_sources(
 
 def _read_manifest(files: dict[str, bytes]) -> dict:
     manifest = json.loads(files["manifest.json"])
-    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
-        raise ValueError("不支持的可复现包格式")
+    if (
+        not isinstance(manifest, dict)
+        or type(manifest.get("format_version")) is not int
+        or manifest["format_version"] != FORMAT
+    ):
+        raise ValueError("不支持的可复现包 format_version")
     if hashlib.sha256(files["data.csv"]).hexdigest() != manifest.get("data_sha256"):
         raise ValueError("数据 CSV 哈希不符，已拒绝重跑")
     return manifest
@@ -133,15 +153,20 @@ def pack_report(directory: Path, out: Path) -> None:
     files = {name: (directory / "replay" / name).read_bytes() for name in FILES}
     _read_manifest(files)
     out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(_zip(files))
+
+
+def _zip(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
         for name, data in files.items():
             archive.writestr(name, data)
-    out.write_bytes(buffer.getvalue())
+    return buffer.getvalue()
 
 
 def _data(raw: bytes, manifest: dict) -> EventData:
-    table = pd.read_csv(io.BytesIO(raw))
+    precision = "round_trip" if manifest.get("data_encoding") == "normalized_times" else None
+    table = pd.read_csv(io.BytesIO(raw), float_precision=precision)
     header = list(table.columns)
     if header not in (["interval"], ["time"]):
         raise ValueError("可复现包数据 CSV 口径无效")
@@ -211,14 +236,14 @@ def verify_bundle(path: Path) -> dict:
             spec,
             data=data,
             sha256=manifest["data_sha256"],
-            record_logpdf=setting["prequential"],
+            record_logpdf=setting.get("logpdf", setting["prequential"]),
             record_prequential=setting["prequential"],
         )
         if setting["include_ensembles"]:
             runs = {**result.results, **combine_all(result.results)}
             current = _snapshot(result, runs, compare_rolling(runs))
         else:
-            current = _snapshot(result)
+            current = _snapshot(result, persisted=setting.get("persisted", False))
         _differences(prior, current, f"{spec.mode}[{index}]", differences)
         compared.append({"mode": spec.mode, "models": list(current)})
     versions = runtime_versions()
@@ -232,8 +257,62 @@ def verify_bundle(path: Path) -> dict:
     return {
         "consistent": not differences,
         "relative_tolerance": TOLERANCE,
+        "data_encoding": manifest.get("data_encoding", "original_csv"),
+        "source_data_sha256": manifest.get("source_data_sha256", manifest["data_sha256"]),
         "compared": compared,
         "versions_differ": changed,
         "difference_note": "BP 等模型跨平台数值可能不同，仍逐点比对。",
         "differences": differences,
     }
+
+
+def pack_saved_experiment(detail: dict, data: EventData, raw: bytes, *, normalized: bool) -> bytes:
+    """Pack persisted predictions and metrics without fitting on export."""
+    checksum = hashlib.sha256(raw).hexdigest()
+    if not normalized and checksum != detail["dataset_sha256"]:
+        raise ValueError("原数据哈希已改变")
+    rolling = detail["mode"] == "rolling"
+    logpdf = False
+    expected = {}
+    for name, run in detail["runs"].items():
+        predictions = {}
+        for point in run["predictions"]:
+            fields = ["actual", "point", "median", "mean", "status", "basis", "reason"]
+            if rolling:
+                fields.extend(("refitted", "fit_status", "u", "logpdf"))
+            logpdf |= point["logpdf"] is not None
+            predictions[str(point["index"])] = {field: point[field] for field in fields}
+        scopes = {}
+        for key, metrics in run["metrics"].items():
+            counters = metrics["mae"]
+            scopes["metrics" if key == "all" else key] = {
+                **{field: item["value"] for field, item in metrics.items()},
+                **{field: value for field, value in counters.items() if field != "value"},
+            }
+        expected[name] = {"predictions": predictions, **scopes}
+    manifest = {
+        "format_version": FORMAT,
+        "data_sha256": checksum,
+        "source_data_sha256": detail["dataset_sha256"],
+        "data_encoding": "normalized_times" if normalized else "original_csv",
+        "unit": data.unit,
+        "end_time": data.end_time,
+        "commit": detail["git_commit"],
+        "versions": runtime_versions(),
+        "versions_basis": "export_runtime",
+        "experiments": [
+            {
+                "spec": detail["spec"],
+                "include_ensembles": False,
+                "prequential": detail["prequential_available"],
+                "logpdf": logpdf,
+                "persisted": True,
+            }
+        ],
+    }
+    files = {
+        "manifest.json": json.dumps(manifest, ensure_ascii=False, allow_nan=False).encode(),
+        "data.csv": raw,
+        "expected.json": json.dumps([expected], ensure_ascii=False, allow_nan=False).encode(),
+    }
+    return _zip(files)
