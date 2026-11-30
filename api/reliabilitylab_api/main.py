@@ -99,6 +99,11 @@ from reliabilitylab.validation.rolling import (
     RollingSpec,
     compare_rolling,
 )
+from reliabilitylab.validation.simulation import (
+    SIMULATION_PARAMETERS,
+    expected_event_count,
+    simulate,
+)
 from reliabilitylab.validation.solver_trace import (
     TRACE_MODELS,
     TraceError,
@@ -184,6 +189,8 @@ from reliabilitylab_api.schemas import (
     RunDetail,
     Sensitivity,
     SensitivityPointOut,
+    SimulationJob,
+    SimulationRequest,
     SolverTrace,
     Surface,
     TrendInfo,
@@ -1572,6 +1579,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @application.exception_handler(RequestValidationError)
     async def _request_error(request: Request, exc: RequestValidationError) -> Response:
         """Use the validation envelope promised by the number-check endpoint."""
+        if request.scope.get("endpoint") is create_simulation_job:
+            return _api_error(
+                request,
+                ApiError(
+                    422, "invalid_simulation_request", "模拟请求格式或数值范围不合法"
+                ),
+            )
         if request.scope.get("endpoint") is not experiment_check_text:
             return await request_validation_exception_handler(request, exc)
         too_long = any(
@@ -2459,6 +2473,138 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return ExperimentCreated(
             **_summary(experiment_id, detail), n_models=len(detail["runs"])
         )
+
+    def simulation_job_out(state: JobState) -> SimulationJob:
+        return SimulationJob(
+            id=state.id,
+            status=state.status,
+            done=state.done,
+            total=state.total,
+            created_at=state.created_at,
+            started_at=state.started_at,
+            finished_at=state.finished_at,
+            cancel_requested=state.cancel_requested,
+            error=state.error,
+            result=asdict(state.simulation_report) if state.simulation_report else None,
+        )
+
+    @application.post(
+        "/simulation-jobs",
+        status_code=202,
+        response_model=SimulationJob,
+        tags=["simulation"],
+        summary="提交后台 NHPP 模拟实验",
+        description=(
+            "与实验共用单工作线程及队列上限。模拟只在本进程保留，"
+            "不出现在 GET /experiment-jobs。每次期望事件最多 10,000，"
+            "总期望事件最多 1,000,000。"
+        ),
+        responses={
+            422: {
+                "model": ErrorResponse,
+                "description": (
+                    "code = invalid_simulation_request / missing_simulation_params / "
+                    "extra_simulation_params / invalid_simulation_params / "
+                    "simulation_too_large"
+                ),
+            },
+            429: {
+                "model": ErrorResponse,
+                "description": "排队已满（code = too_many_jobs）",
+            },
+        },
+    )
+    def create_simulation_job(payload: SimulationRequest) -> SimulationJob:
+        required = set(SIMULATION_PARAMETERS[payload.model])
+        missing, extra = (
+            required - payload.params.keys(),
+            payload.params.keys() - required,
+        )
+        if missing:
+            raise ApiError(
+                422,
+                "missing_simulation_params",
+                "缺少参数：" + ", ".join(sorted(missing)),
+                field="params",
+            )
+        if extra:
+            raise ApiError(
+                422,
+                "extra_simulation_params",
+                "多余参数：" + ", ".join(sorted(extra)),
+                field="params",
+            )
+        try:
+            expected = expected_event_count(
+                payload.model, payload.params, payload.horizon
+            )
+        except ValueError as exc:
+            raise ApiError(
+                422, "invalid_simulation_params", str(exc), field="params"
+            ) from exc
+        if expected > 10_000 or expected * payload.reps > 1_000_000:
+            raise ApiError(422, "simulation_too_large", "预计事件量超出模拟上限")
+
+        def work(on_progress, _before_save):
+            def on_step(done: int, total: int) -> None:
+                on_progress(Progress(payload.model, 0, 1, done, total))
+
+            return simulate(
+                payload.model,
+                payload.params,
+                payload.horizon,
+                payload.reps,
+                payload.seed,
+                on_step=on_step,
+            )
+
+        try:
+            state = jobs.submit(
+                "模拟数据",
+                "simulation",
+                (payload.model,),
+                work,
+                total=payload.reps,
+            )
+        except TooManyJobs as exc:
+            raise ApiError(429, "too_many_jobs", "后台队列已满，请等任务完成") from exc
+        return simulation_job_out(state)
+
+    @application.get(
+        "/simulation-jobs/{job_id}",
+        response_model=SimulationJob,
+        tags=["simulation"],
+        summary="查询模拟实验进度和结果",
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知任务（code = unknown_job）",
+            }
+        },
+    )
+    def simulation_job_detail(job_id: str) -> SimulationJob:
+        state = jobs.get(job_id, simulation=True)
+        if state is None:
+            raise ApiError(404, "unknown_job", "未找到模拟任务")
+        return simulation_job_out(state)
+
+    @application.delete(
+        "/simulation-jobs/{job_id}",
+        response_model=SimulationJob,
+        tags=["simulation"],
+        summary="取消模拟实验",
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知任务（code = unknown_job）",
+            }
+        },
+    )
+    def cancel_simulation_job(job_id: str) -> SimulationJob:
+        state = jobs.cancel(job_id, simulation=True)
+        if state is None:
+            raise ApiError(404, "unknown_job", "未找到模拟任务")
+        return simulation_job_out(state)
 
     @application.post(
         "/experiment-jobs",

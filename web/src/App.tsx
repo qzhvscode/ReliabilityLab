@@ -11,6 +11,7 @@ import { DiagnosePage } from './pages/diagnose/DiagnosePage';
 import { ConclusionPage } from './pages/conclusion/ConclusionPage';
 import { CustomModelPage } from './pages/custom/CustomModelPage';
 import { AuditPage } from './pages/audit/AuditPage';
+import { SimulationPage } from './pages/simulation/SimulationPage';
 import { QuestionsPage } from './pages/questions/QuestionsPage';
 
 export const App: React.FC = () => {
@@ -19,6 +20,7 @@ export const App: React.FC = () => {
       <Route path="/" element={<AppLayout />}>
         <Route index element={<Navigate to="/datasets" replace />} />
         <Route path="custom" element={<CustomModelPage />} />
+        <Route path="simulation" element={<SimulationPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="questions" element={<QuestionsPage />} />
         <Route path="datasets" element={<DatasetListPage />} />

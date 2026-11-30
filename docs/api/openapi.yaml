@@ -797,6 +797,102 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /simulation-jobs:
+    post:
+      tags:
+      - simulation
+      summary: 提交后台 NHPP 模拟实验
+      description: 与实验共用单工作线程及队列上限。模拟只在本进程保留，不出现在 GET /experiment-jobs。每次期望事件最多 10,000，总期望事件最多 1,000,000。
+      operationId: create_simulation_job_simulation_jobs_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulationRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationJob'
+        '422':
+          description: code = invalid_simulation_request / missing_simulation_params / extra_simulation_params
+            / invalid_simulation_params / simulation_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 排队已满（code = too_many_jobs）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /simulation-jobs/{job_id}:
+    get:
+      tags:
+      - simulation
+      summary: 查询模拟实验进度和结果
+      operationId: simulation_job_detail_simulation_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationJob'
+        '404':
+          description: 未知任务（code = unknown_job）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - simulation
+      summary: 取消模拟实验
+      operationId: cancel_simulation_job_simulation_jobs__job_id__delete
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationJob'
+        '404':
+          description: 未知任务（code = unknown_job）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /experiment-jobs:
     get:
       tags:
@@ -3466,6 +3562,284 @@ components:
       - note
       title: SensitivityPointOut
       description: Required test time for one target reliability.
+    SimulationCoverage:
+      properties:
+        covered:
+          type: integer
+          title: Covered
+        total:
+          type: integer
+          title: Total
+        rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Rate
+        lower:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lower
+        upper:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Upper
+      type: object
+      required:
+      - covered
+      - total
+      - rate
+      - lower
+      - upper
+      title: SimulationCoverage
+      description: Binomial interval and the coverage numerator and denominator.
+    SimulationJob:
+      properties:
+        id:
+          type: string
+          title: Id
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - done
+          - failed
+          - cancelled
+          title: Status
+        done:
+          type: integer
+          title: Done
+        total:
+          type: integer
+          title: Total
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        started_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Started At
+        finished_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finished At
+        cancel_requested:
+          type: boolean
+          title: Cancel Requested
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/SimulationResult'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - status
+      - done
+      - total
+      - created_at
+      - started_at
+      - finished_at
+      - cancel_requested
+      - error
+      - result
+      title: SimulationJob
+    SimulationParameter:
+      properties:
+        truth:
+          type: number
+          title: Truth
+        bias:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Bias
+        rmse:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Rmse
+        wald_ok:
+          $ref: '#/components/schemas/SimulationCoverage'
+        wald_all:
+          $ref: '#/components/schemas/SimulationCoverage'
+        profile_ok:
+          $ref: '#/components/schemas/SimulationCoverage'
+        profile_all:
+          $ref: '#/components/schemas/SimulationCoverage'
+        wald_unavailable_ok:
+          type: integer
+          title: Wald Unavailable Ok
+        profile_unavailable_ok:
+          type: integer
+          title: Profile Unavailable Ok
+      type: object
+      required:
+      - truth
+      - bias
+      - rmse
+      - wald_ok
+      - wald_all
+      - profile_ok
+      - profile_all
+      - wald_unavailable_ok
+      - profile_unavailable_ok
+      title: SimulationParameter
+    SimulationReplication:
+      properties:
+        seed:
+          type: string
+          title: Seed
+          description: 派生种子可超出 JavaScript 安全整数，用字符串保留全部位。
+        n_events:
+          type: integer
+          title: N Events
+        status:
+          type: string
+          title: Status
+        reason:
+          type: string
+          title: Reason
+        estimates:
+          additionalProperties:
+            type: number
+          type: object
+          title: Estimates
+        wald_covered:
+          additionalProperties:
+            anyOf:
+            - type: boolean
+            - type: 'null'
+          type: object
+          title: Wald Covered
+        profile_covered:
+          additionalProperties:
+            anyOf:
+            - type: boolean
+            - type: 'null'
+          type: object
+          title: Profile Covered
+      type: object
+      required:
+      - seed
+      - n_events
+      - status
+      - reason
+      - estimates
+      - wald_covered
+      - profile_covered
+      title: SimulationReplication
+    SimulationRequest:
+      properties:
+        model:
+          type: string
+          enum:
+          - go
+          - mo
+          - delayed_s
+          title: Model
+        params:
+          additionalProperties:
+            type: number
+          type: object
+          title: Params
+          description: GO 和延迟 S 型需要 a、b；MO 需要 lambda0、theta。所有参数为正。
+        horizon:
+          type: number
+          maximum: 1000000000.0
+          exclusiveMinimum: 0.0
+          title: Horizon
+        reps:
+          type: integer
+          maximum: 2000.0
+          minimum: 1.0
+          title: Reps
+          default: 200
+        seed:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Seed
+          description: 请求为安全整数，结果种子用十进制字符串以保留全部位。
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - model
+      - params
+      - horizon
+      title: SimulationRequest
+      description: Simulation model and parameters for the shared worker.
+    SimulationResult:
+      properties:
+        model:
+          type: string
+          title: Model
+        params:
+          additionalProperties:
+            type: number
+          type: object
+          title: Params
+        horizon:
+          type: number
+          title: Horizon
+        reps:
+          type: integer
+          title: Reps
+        seed:
+          type: string
+          title: Seed
+          description: 和逐次复测种子采用相同的十进制字符串格式。
+        expected_events:
+          type: number
+          title: Expected Events
+        statuses:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Statuses
+        parameters:
+          additionalProperties:
+            $ref: '#/components/schemas/SimulationParameter'
+          type: object
+          title: Parameters
+        replications:
+          items:
+            $ref: '#/components/schemas/SimulationReplication'
+          type: array
+          title: Replications
+        label:
+          type: string
+          const: 模拟数据
+          title: Label
+        method:
+          type: string
+          title: Method
+      type: object
+      required:
+      - model
+      - params
+      - horizon
+      - reps
+      - seed
+      - expected_events
+      - statuses
+      - parameters
+      - replications
+      - label
+      - method
+      title: SimulationResult
     SolverTrace:
       properties:
         dataset:

@@ -897,3 +897,81 @@ class GM11Steps(BaseModel):
     response: list[float]
     restored: list[float]
     next_interval: float
+
+
+class SimulationRequest(RequestModel):
+    """Simulation model and parameters for the shared worker."""
+
+    model: Literal["go", "mo", "delayed_s"]
+    params: dict[str, float] = Field(
+        description="GO 和延迟 S 型需要 a、b；MO 需要 lambda0、theta。所有参数为正。"
+    )
+    horizon: float = Field(gt=0, le=1e9, allow_inf_nan=False)
+    reps: int = Field(default=200, ge=1, le=2000)
+    seed: int = Field(
+        default=0,
+        ge=0,
+        le=9_007_199_254_740_991,
+        description="请求为安全整数，结果种子用十进制字符串以保留全部位。",
+    )
+
+
+class SimulationCoverage(BaseModel):
+    """Binomial interval and the coverage numerator and denominator."""
+
+    covered: int
+    total: int
+    rate: float | None
+    lower: float | None
+    upper: float | None
+
+
+class SimulationParameter(BaseModel):
+    truth: float
+    bias: float | None
+    rmse: float | None
+    wald_ok: SimulationCoverage
+    wald_all: SimulationCoverage
+    profile_ok: SimulationCoverage
+    profile_all: SimulationCoverage
+    wald_unavailable_ok: int
+    profile_unavailable_ok: int
+
+
+class SimulationReplication(BaseModel):
+    seed: str = Field(
+        description="派生种子可超出 JavaScript 安全整数，用字符串保留全部位。"
+    )
+    n_events: int
+    status: str
+    reason: str
+    estimates: dict[str, float]
+    wald_covered: dict[str, bool | None]
+    profile_covered: dict[str, bool | None]
+
+
+class SimulationResult(BaseModel):
+    model: str
+    params: dict[str, float]
+    horizon: float
+    reps: int
+    seed: str = Field(description="和逐次复测种子采用相同的十进制字符串格式。")
+    expected_events: float
+    statuses: dict[str, int]
+    parameters: dict[str, SimulationParameter]
+    replications: list[SimulationReplication]
+    label: Literal["模拟数据"]
+    method: str
+
+
+class SimulationJob(BaseModel):
+    id: str
+    status: Literal["queued", "running", "done", "failed", "cancelled"]
+    done: int
+    total: int
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    cancel_requested: bool
+    error: str | None
+    result: SimulationResult | None
