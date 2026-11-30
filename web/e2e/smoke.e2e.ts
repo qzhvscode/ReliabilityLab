@@ -153,11 +153,12 @@ test('离线模型推荐：选定、运行、入库并在新实验中使用', as
   await page.goto('/custom#model-advisor');
   const advisor = page.locator('#model-advisor');
   await expect(advisor.getByText('AI 未启用，仍可使用离线模型库。')).toBeVisible();
-  await advisor.getByLabel('推荐数据集').selectOption('ntds');
-  await advisor.getByLabel('推荐训练点数').fill('26');
+  await advisor.getByLabel('推荐数据集').selectOption('tohma');
+  await advisor.getByLabel('推荐训练点数').fill('83');
+  await advisor.getByLabel('S 型过程').check();
   await advisor.getByRole('button', { name: '开始模型推荐' }).click();
   await expect(advisor.getByRole('heading', { name: '候选模型' })).toBeVisible({ timeout: 90_000 });
-  await advisor.getByRole('button', { name: '选定并运行' }).first().click();
+  await advisor.getByRole('button', { name: '选定并运行', disabled: false }).first().click();
   await expect(advisor.getByRole('link', { name: '查看选定后的实验结果' })).toBeVisible();
   const href = await advisor.getByRole('link', { name: '查看选定后的实验结果' }).getAttribute('href');
   const url = 'http://127.0.0.1:8000';
@@ -170,7 +171,7 @@ test('离线模型推荐：选定、运行、入库并在新实验中使用', as
   models = await (await request.get(url + '/models')).json();
   expect(models.some((row: { key: string }) => row.key === key)).toBe(true);
   const rerun = await request.post(url + '/experiments', {
-    data: { dataset: 'ntds', models: [key], mode: 'holdout', n_train: 26, n_test: 5 },
+    data: { dataset: 'tohma', models: [key], mode: 'holdout', n_train: 83, n_test: 5 },
   });
   expect(rerun.status()).toBe(201);
   await page.goto(href!);
