@@ -1218,6 +1218,76 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /assistant/status:
+    get:
+      tags:
+      - assistant
+      summary: 解释助手配置状态
+      operationId: assistant_status_assistant_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantStatus'
+  /experiments/{experiment_id}/assistant:
+    post:
+      tags:
+      - assistant
+      summary: 解释实验结果
+      description: 按用户请求发送实验图表数据、指标、排名与诊断。只有显式授权才发送逐点观测。可以显式设置结论卡的任务时长。
+      operationId: experiment_assistant_experiments__experiment_id__assistant_post
+      parameters:
+      - name: experiment_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Experiment Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantResponse'
+        '404':
+          description: 未知实验（code = unknown_experiment）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无效问题（invalid_assistant_question）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: 助手上游服务错误或返回空回答
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: 未配置（code = assistant_disabled）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: 超时（code = assistant_timeout）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /experiments/{experiment_id}/check-text:
     post:
       tags:
@@ -1375,6 +1445,108 @@ components:
       - log_lik
       title: AicRow
       description: AIC of a likelihood model on the same data; supporting evidence only.
+    AssistantConclusionRequest:
+      properties:
+        model:
+          type: string
+          enum:
+          - jm
+          - go
+          - mo
+          - iss
+          title: Model
+        mission:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Mission
+        target_reliability:
+          type: number
+          exclusiveMaximum: 1.0
+          exclusiveMinimum: 0.0
+          title: Target Reliability
+          default: 0.9
+        target_intensity:
+          anyOf:
+          - type: number
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Target Intensity
+      additionalProperties: false
+      type: object
+      required:
+      - model
+      - mission
+      title: AssistantConclusionRequest
+    AssistantRequest:
+      properties:
+        question:
+          type: string
+          maxLength: 500
+          minLength: 1
+          title: Question
+        include_observations:
+          type: boolean
+          title: Include Observations
+          description: 明确授权本次发送图表使用的原始观测。
+          default: false
+        conclusion:
+          anyOf:
+          - $ref: '#/components/schemas/AssistantConclusionRequest'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - question
+      title: AssistantRequest
+    AssistantResponse:
+      properties:
+        answer:
+          type: string
+          title: Answer
+        checked:
+          $ref: '#/components/schemas/NumberCheck'
+        model:
+          type: string
+          title: Model
+        usage:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Usage
+        elapsed_s:
+          type: number
+          title: Elapsed S
+        context_truncated:
+          type: boolean
+          title: Context Truncated
+        sent_context:
+          type: string
+          title: Sent Context
+          description: 逐字返回本次发送并参与数字核对的 JSON 摘要。
+      type: object
+      required:
+      - answer
+      - checked
+      - model
+      - usage
+      - elapsed_s
+      - context_truncated
+      - sent_context
+      title: AssistantResponse
+    AssistantStatus:
+      properties:
+        configured:
+          type: boolean
+          title: Configured
+        model:
+          type: string
+          title: Model
+      type: object
+      required:
+      - configured
+      - model
+      title: AssistantStatus
+      description: Only deployment readiness and model name.
     Audit:
       properties:
         dataset:

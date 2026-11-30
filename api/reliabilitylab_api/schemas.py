@@ -975,3 +975,37 @@ class SimulationJob(BaseModel):
     cancel_requested: bool
     error: str | None
     result: SimulationResult | None
+
+
+class AssistantStatus(BaseModel):
+    """Only deployment readiness and model name."""
+
+    configured: bool
+    model: str
+
+
+class AssistantConclusionRequest(RequestModel):
+    model: Literal["jm", "go", "mo", "iss"]
+    mission: float = Field(gt=0, allow_inf_nan=False)
+    target_reliability: float = Field(default=0.9, gt=0, lt=1)
+    target_intensity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class AssistantRequest(RequestModel):
+    question: str = Field(min_length=1, max_length=500)
+    include_observations: bool = Field(
+        default=False, description="明确授权本次发送图表使用的原始观测。"
+    )
+    conclusion: AssistantConclusionRequest | None = None
+
+
+class AssistantResponse(BaseModel):
+    answer: str
+    checked: NumberCheck
+    model: str
+    usage: dict[str, int]
+    elapsed_s: float
+    context_truncated: bool
+    sent_context: str = Field(
+        description="逐字返回本次发送并参与数字核对的 JSON 摘要。"
+    )

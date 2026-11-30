@@ -1,3 +1,4 @@
+import { AssistantPanel } from './AssistantPanel';
 /**
  * 实验详情页面 (/experiments/:id)
  * 包含：实验状态徽标解释、参数表（含标色与警告）、指标表（按口径切换）、累计拟合图与预测对比图
@@ -613,6 +614,7 @@ export const ExperimentDetailPage: React.FC = () => {
           </div>
         </div>
       </section>
+      <AssistantPanel key={experiment.id} experimentId={experiment.id} />
     </div>
   );
 };
