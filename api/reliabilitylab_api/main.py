@@ -126,7 +126,7 @@ from reliabilitylab_api.assistant import (
     chart_points,
 )
 from reliabilitylab_api.bundle_hook import BundleExportError, export_saved_bundle
-from reliabilitylab_api.config import Settings
+from reliabilitylab_api.config import Settings, SurveySettings
 from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
 from reliabilitylab_api.repository import (
@@ -212,6 +212,7 @@ from reliabilitylab_api.schemas import (
     WaldInterval,
     YPlot,
 )
+from reliabilitylab_api.survey_snapshot import SurveySnapshot, read_survey
 
 FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
@@ -1911,6 +1912,40 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @application.get(
+        "/survey",
+        tags=["survey"],
+        response_model=SurveySnapshot,
+        summary="读取已生成的多数据集评测",
+        description=(
+            "读取 RLAB_SURVEY_DIR 中的 survey.csv。"
+            "在仓库根目录运行 rlab survey 默认写入 reports/survey，"
+            "API 默认读取同一目录。"
+            "若使用 --out 或从其他目录运行，请将 API 的 RLAB_SURVEY_DIR 设为输出目录的"
+            "绝对路径。请求不会触发拟合或评测。"
+        ),
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "尚无报告。code = survey_not_found",
+            },
+            500: {
+                "model": ErrorResponse,
+                "description": "无法读取报告。code = invalid_survey",
+            },
+        },
+    )
+    def survey_snapshot() -> SurveySnapshot:
+        """Read the published CSV without running any models."""
+        try:
+            return read_survey(SurveySettings().rlab_survey_dir / "survey.csv")
+        except FileNotFoundError as exc:
+            raise ApiError(404, "survey_not_found", "请先运行 rlab survey") from exc
+        except (csv.Error, OSError, ValueError) as exc:
+            raise ApiError(
+                500, "invalid_survey", "横向报告无法读取，请重新生成"
+            ) from exc
 
     @application.get(
         "/health",
