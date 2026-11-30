@@ -77,16 +77,20 @@ def survey_row(dataset: str, data: EventData) -> SurveyRow:
     )
     board = experiment.common
     assert board is not None
-    comparable_maes = sorted(
-        (metrics.mae, name)
+    comparable_maes = {
+        name: metrics.mae
         for name, metrics in board.comparable.items()
         if board.comparable_ranks[name] is not None
         and metrics.mae is not None
         and math.isfinite(metrics.mae)
-    )
-    best_mae = comparable_maes[0][0] if comparable_maes else None
+    }
+    best_mae = min(comparable_maes.values(), default=None)
     leaders = (
-        [name for mae, name in comparable_maes if mae <= best_mae * (1 + TIE)]
+        # Keep display order stable when numerical differences swap tied models.
+        sorted(
+            (name for name, mae in comparable_maes.items() if mae <= best_mae * (1 + TIE)),
+            reverse=True,
+        )
         if best_mae is not None
         else []
     )
