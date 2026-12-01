@@ -179,3 +179,20 @@ test('横向报告尚未生成时提示运行 CLI', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '多数据集滚动评测' })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('rlab survey --out reports/survey');
 });
+
+
+test('批注刷新后保留并可导出讲稿', async ({ page }) => {
+  await page.goto('/datasets/ntds');
+  await page.getByText('本人批注', { exact: true }).first().click();
+  await page.getByLabel('批注正文').filter({ visible: true }).fill('本次汇报重点');
+  await page.getByRole('button', { name: '保存批注' }).click();
+  await expect(page.getByText('本次汇报重点', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByText('本人批注', { exact: true }).first().click();
+  await expect(page.getByText('本次汇报重点', { exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出讲稿' }).click();
+  const talk = await download;
+  expect(talk.suggestedFilename()).toBe('reliabilitylab-talk.md');
+  expect(await talk.failure()).toBeNull();
+});

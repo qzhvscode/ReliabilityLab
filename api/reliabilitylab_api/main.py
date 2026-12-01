@@ -82,6 +82,7 @@ from reliabilitylab.extensions import check_formula, check_key, load_plugins_fro
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
 from reliabilitylab.models.formula import Formula, FormulaError, formula_model
 from reliabilitylab.models.registry import register_model, unregister_model
+from reliabilitylab.report.talk import TalkChart, render_talk
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
 from reliabilitylab.validation.profile import (
@@ -117,6 +118,13 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from reliabilitylab_api.annotations import (
+    ChartTarget,
+    add_annotation,
+    delete_annotation,
+    list_annotations,
+    update_annotation,
+)
 from reliabilitylab_api.assistant import (
     AssistantError,
     AssistantSettings,
@@ -141,6 +149,11 @@ from reliabilitylab_api.schemas import (
     AdmissionCheck,
     AdmissionOut,
     AicRow,
+    AnnotationChart,
+    AnnotationCreate,
+    AnnotationOut,
+    AnnotationPage,
+    AnnotationUpdate,
     AssistantRequest,
     AssistantResponse,
     AssistantStatus,
@@ -1874,7 +1887,21 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @application.exception_handler(RequestValidationError)
     async def _request_error(request: Request, exc: RequestValidationError) -> Response:
         """Use the validation envelope promised by the number-check endpoint."""
-        if request.scope.get("endpoint") is create_simulation_job:
+        endpoint = request.scope.get("endpoint")
+        if endpoint in (
+            find_annotations,
+            create_annotation,
+            change_annotation,
+            remove_annotation,
+        ):
+            return _api_error(
+                request, ApiError(422, "invalid_annotation", "批注请求无效")
+            )
+        if endpoint is export_talk:
+            return _api_error(
+                request, ApiError(422, "invalid_talk_target", "导出目标无效")
+            )
+        if endpoint is create_simulation_job:
             return _api_error(
                 request,
                 ApiError(
@@ -1912,6 +1939,194 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    chart_pages = {
+        "dataset": (
+            ("cumulative", "累计失效阶梯图", {"data", "selection"}),
+            ("observations", "失效间隔或分组计数", set()),
+            ("laplace", "滚动 Laplace 因子检验曲线", {"trend"}),
+            ("mean_interval", "算术平均失效间隔曲线", set()),
+        ),
+        "experiment": (
+            ("fit", "累计失效均值函数拟合", set()),
+            ("prediction", "失效间隔点预测对比", set()),
+        ),
+    }
+    annotation_description = (
+        "dataset 支持 cumulative、observations、laplace、mean_interval；"
+        "experiment 支持 fit、prediction。object_kind 须与 page 一致。"
+    )
+    invalid_note = {
+        "model": ErrorResponse,
+        "description": "无效页面、图表、对象标识或正文。code = invalid_annotation",
+    }
+    missing_target = {
+        "model": ErrorResponse,
+        "description": "未找到目标。code = unknown_dataset / unknown_experiment",
+    }
+    missing_note = {
+        "model": ErrorResponse,
+        "description": "未找到批注。code = unknown_annotation",
+    }
+
+    def note_target(page, chart, kind, key) -> ChartTarget:
+        charts = chart_pages.get(page, ())
+        if page != kind or chart not in {chart_id for chart_id, _, _ in charts}:
+            raise ApiError(422, "invalid_annotation", "图表、页面或对象类型不匹配")
+        if kind == "experiment" and not (
+            key.isascii() and key.isdecimal() and 0 < int(key) <= 2147483647
+        ):
+            raise ApiError(422, "invalid_annotation", "实验标识必须为正整数")
+        return ChartTarget(
+            page, chart, kind, str(int(key)) if kind == "experiment" else key
+        )
+
+    def ensure_note_dataset(session, name):
+        if name not in list_datasets() and not session.scalar(
+            select(Dataset.id).where(Dataset.name == name)
+        ):
+            raise ApiError(404, "unknown_dataset", f"未知数据集：{name}")
+
+    @application.get(
+        "/annotations",
+        tags=["annotations"],
+        summary="读取图表批注",
+        description=annotation_description,
+        responses={422: invalid_note},
+    )
+    def find_annotations(
+        session: SessionDep,
+        page: AnnotationPage,
+        chart: AnnotationChart,
+        object_kind: AnnotationPage,
+        object_id: Annotated[str, Query(min_length=1, max_length=100)],
+    ) -> list[AnnotationOut]:
+        target = note_target(page, chart, object_kind, object_id)
+        return [
+            AnnotationOut.model_validate(note)
+            for note in list_annotations(session, target)
+        ]
+
+    @application.post(
+        "/annotations",
+        tags=["annotations"],
+        status_code=201,
+        summary="新增图表批注",
+        description=annotation_description,
+        responses={404: missing_target, 422: invalid_note},
+    )
+    def create_annotation(
+        payload: AnnotationCreate, session: SessionDep
+    ) -> AnnotationOut:
+        target = note_target(
+            payload.page, payload.chart, payload.object_kind, payload.object_id
+        )
+        if target.object_kind == "dataset":
+            ensure_note_dataset(session, target.object_id)
+        elif session.get(Experiment, int(target.object_id)) is None:
+            raise ApiError(404, "unknown_experiment", "未找到实验")
+        note = AnnotationOut.model_validate(
+            add_annotation(session, target, payload.body)
+        )
+        session.commit()
+        return note
+
+    @application.patch(
+        "/annotations/{note_id}",
+        tags=["annotations"],
+        summary="修改批注正文",
+        responses={404: missing_note, 422: invalid_note},
+    )
+    def change_annotation(
+        note_id: int, payload: AnnotationUpdate, session: SessionDep
+    ) -> AnnotationOut:
+        try:
+            note = AnnotationOut.model_validate(
+                update_annotation(session, note_id, payload.body)
+            )
+        except LookupError as exc:
+            raise ApiError(404, "unknown_annotation", "未找到批注") from exc
+        session.commit()
+        return note
+
+    @application.delete(
+        "/annotations/{note_id}",
+        tags=["annotations"],
+        status_code=204,
+        summary="删除批注",
+        responses={404: missing_note, 422: invalid_note},
+    )
+    def remove_annotation(note_id: int, session: SessionDep) -> Response:
+        try:
+            delete_annotation(session, note_id)
+        except LookupError as exc:
+            raise ApiError(404, "unknown_annotation", "未找到批注") from exc
+        session.commit()
+        return Response(status_code=204)
+
+    @application.get(
+        "/export/talk",
+        tags=["annotations"],
+        summary="下载 Markdown 答辩讲稿",
+        description="按页面顺序导出图表、原样系统解读和本人批注。至少指定数据集或实验。",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {"text/markdown": {"schema": {"type": "string"}}},
+                "headers": {"Content-Disposition": {"schema": {"type": "string"}}},
+            },
+            404: missing_target,
+            422: {
+                "model": ErrorResponse,
+                "description": "无效导出目标。code = invalid_talk_target",
+            },
+        },
+    )
+    def export_talk(
+        session: SessionDep,
+        dataset: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+        experiment: Annotated[int | None, Query(ge=1, le=2147483647)] = None,
+    ) -> Response:
+        if dataset is None and experiment is None:
+            raise ApiError(422, "invalid_talk_target", "至少指定数据集或实验")
+        sections = []
+        if dataset is not None:
+            ensure_note_dataset(session, dataset)
+            sections.append(
+                ("dataset", dataset, dataset_insights(dataset, session).findings)
+            )
+        if experiment is not None:
+            detail = _load_detail(session, experiment)
+            if dataset is not None and detail["dataset"] != dataset:
+                raise ApiError(422, "invalid_talk_target", "数据集与实验不对应")
+            findings = _findings(_experiment_findings(experiment, detail))
+            sections.append(("experiment", str(experiment), findings))
+
+        charts = []
+        for page, key, findings in sections:
+            for chart, title, topics in chart_pages[page]:
+                statements = tuple(
+                    item.statement
+                    for item in findings
+                    if (page == "experiment" and chart == "prediction")
+                    or item.topic in topics
+                )
+                notes = list_annotations(session, note_target(page, chart, page, key))
+                charts.append(
+                    TalkChart(
+                        "数据" if page == "dataset" else "实验",
+                        title,
+                        statements,
+                        tuple(note.body for note in notes),
+                    )
+                )
+        return Response(
+            render_talk(charts),
+            media_type="text/markdown",
+            headers={
+                "Content-Disposition": 'attachment; filename="reliabilitylab-talk.md"'
+            },
+        )
 
     @application.get(
         "/survey",

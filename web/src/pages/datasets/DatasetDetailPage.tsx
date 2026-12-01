@@ -5,6 +5,7 @@
  */
 
 import { ReportButton } from '../../components/datasets/ReportButton';
+import { ChartAnnotations, TalkDownload } from '../../components/common/ChartAnnotations';
 import { InsightsBlock } from '../../components/common/InsightsBlock';
 import { Term } from '../../components/common/Term';
 import React, { useMemo } from 'react';
@@ -456,6 +457,7 @@ export const DatasetDetailPage: React.FC = () => {
         )}
       </section>
 
+      {name && <TalkDownload target={{ dataset: name }} />}
       {name && <InsightsBlock kind="dataset" id={name} title="数据解读" />}
       {name && <InsightsBlock kind="health" id={name} title="数据体检（只检查，不修改数据）" />}
 
@@ -471,6 +473,7 @@ export const DatasetDetailPage: React.FC = () => {
             <div className="chart-header">
               <span className="chart-no">图 1</span>
               <span className="chart-title">累计失效阶梯图</span>
+              {name && <ChartAnnotations page="dataset" chart="cumulative" id={name} />}
             </div>
             {isObsLoading ? (
               <div style={{ padding: '60px', textAlign: 'center' }}>载入观测数据...</div>
@@ -489,6 +492,7 @@ export const DatasetDetailPage: React.FC = () => {
               <span className="chart-title">
                 {detail.data_kind === 'grouped_counts' ? '分组失效计数柱状图' : '失效间隔散点图'}
               </span>
+              {name && <ChartAnnotations page="dataset" chart="observations" id={name} />}
             </div>
             {isObsLoading ? (
               <div style={{ padding: '60px', textAlign: 'center' }}>载入观测数据...</div>
@@ -507,6 +511,7 @@ export const DatasetDetailPage: React.FC = () => {
             <div className="chart-header">
               <span className="chart-no">图 3</span>
               <span className="chart-title">滚动 Laplace 因子检验曲线<Term k="laplace" /></span>
+              {name && <ChartAnnotations page="dataset" chart="laplace" id={name} />}
             </div>
             <EChart options={laplaceChartOption} height={300} />
             <div className="chart-note">
@@ -519,6 +524,7 @@ export const DatasetDetailPage: React.FC = () => {
             <div className="chart-header">
               <span className="chart-no">图 4</span>
               <span className="chart-title">算术平均失效间隔曲线</span>
+              {name && <ChartAnnotations page="dataset" chart="mean_interval" id={name} />}
             </div>
             {detail.running_mean && detail.running_mean.length > 0 ? (
               <EChart options={runningMeanOption} height={300} />

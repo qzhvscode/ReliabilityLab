@@ -52,6 +52,10 @@ export interface ApiError extends Error {
   bodyData?: unknown;
 }
 
+type Annotation = import('../types/api.generated').components['schemas']['AnnotationOut'];
+type AnnotationCreate = import('../types/api.generated').components['schemas']['AnnotationCreate'];
+export type AnnotationTarget = Omit<AnnotationCreate, 'body'>;
+
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -130,6 +134,26 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 }
 
 export const api = {
+  getAnnotations: (target: AnnotationTarget) =>
+    request<Annotation[]>('/annotations?' + new URLSearchParams(target)),
+  addAnnotation: (body: AnnotationCreate) =>
+    request<Annotation>('/annotations', { method: 'POST', body: JSON.stringify(body) }),
+  changeAnnotation: (id: number, body: string) =>
+    request<Annotation>('/annotations/' + id, { method: 'PATCH', body: JSON.stringify({ body }) }),
+  removeAnnotation: (id: number) =>
+    request<null>('/annotations/' + id, { method: 'DELETE' }),
+  exportTalk: async (target: { dataset: string } | { experiment: string }) => {
+    const response = await fetch(API_BASE + '/export/talk?' + new URLSearchParams(target), {
+      headers: { Accept: 'text/markdown' },
+    });
+    if (!response.ok) throw new Error('讲稿导出失败（HTTP ' + response.status + '）');
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'reliabilitylab-talk.md';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  },
   getSurvey: () => request<SurveySnapshot>('/survey'),
   async downloadExperimentBundle(id: number): Promise<void> {
     const endpoint = '/experiments/' + encodeURIComponent(id) + '/bundle';

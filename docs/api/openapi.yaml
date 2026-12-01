@@ -5,6 +5,218 @@ info:
     和 inf 一律序列化为 null，并保留 status。
   version: 0.3.1
 paths:
+  /annotations:
+    get:
+      tags:
+      - annotations
+      summary: 读取图表批注
+      description: dataset 支持 cumulative、observations、laplace、mean_interval；experiment 支持 fit、prediction。object_kind
+        须与 page 一致。
+      operationId: find_annotations_annotations_get
+      parameters:
+      - name: page
+        in: query
+        required: true
+        schema:
+          enum:
+          - dataset
+          - experiment
+          type: string
+          title: Page
+      - name: chart
+        in: query
+        required: true
+        schema:
+          enum:
+          - cumulative
+          - observations
+          - laplace
+          - mean_interval
+          - fit
+          - prediction
+          type: string
+          title: Chart
+      - name: object_kind
+        in: query
+        required: true
+        schema:
+          enum:
+          - dataset
+          - experiment
+          type: string
+          title: Object Kind
+      - name: object_id
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+          title: Object Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnnotationOut'
+                title: Response Find Annotations Annotations Get
+        '422':
+          description: 无效页面、图表、对象标识或正文。code = invalid_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+      - annotations
+      summary: 新增图表批注
+      description: dataset 支持 cumulative、observations、laplace、mean_interval；experiment 支持 fit、prediction。object_kind
+        须与 page 一致。
+      operationId: create_annotation_annotations_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationOut'
+        '404':
+          description: 未找到目标。code = unknown_dataset / unknown_experiment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无效页面、图表、对象标识或正文。code = invalid_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /annotations/{note_id}:
+    patch:
+      tags:
+      - annotations
+      summary: 修改批注正文
+      operationId: change_annotation_annotations__note_id__patch
+      parameters:
+      - name: note_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Note Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnotationOut'
+        '404':
+          description: 未找到批注。code = unknown_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无效页面、图表、对象标识或正文。code = invalid_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - annotations
+      summary: 删除批注
+      operationId: remove_annotation_annotations__note_id__delete
+      parameters:
+      - name: note_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Note Id
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: 未找到批注。code = unknown_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无效页面、图表、对象标识或正文。code = invalid_annotation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /export/talk:
+    get:
+      tags:
+      - annotations
+      summary: 下载 Markdown 答辩讲稿
+      description: 按页面顺序导出图表、原样系统解读和本人批注。至少指定数据集或实验。
+      operationId: export_talk_export_talk_get
+      parameters:
+      - name: dataset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 100
+          - type: 'null'
+          title: Dataset
+      - name: experiment
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 2147483647
+            minimum: 1
+          - type: 'null'
+          title: Experiment
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/markdown:
+              schema:
+                type: string
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+        '404':
+          description: 未找到目标。code = unknown_dataset / unknown_experiment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 无效导出目标。code = invalid_talk_target
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /survey:
     get:
       tags:
@@ -1388,143 +1600,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
-  /annotations:
-    get:
-      tags: [annotations]
-      summary: 读取图表批注
-      operationId: find_annotations_annotations_get
-      parameters:
-      - name: page
-        in: query
-        required: true
-        schema: {type: string, minLength: 1, maxLength: 64}
-      - name: chart
-        in: query
-        required: true
-        schema: {type: string, minLength: 1, maxLength: 64}
-      - name: object_kind
-        in: query
-        required: true
-        schema: {type: string, enum: [dataset, experiment]}
-      - name: object_id
-        in: query
-        required: true
-        schema: {type: string, minLength: 1, maxLength: 100}
-      responses:
-        '200':
-          description: 指定图表、数据集或实验的用户批注。
-          content:
-            application/json:
-              schema: {type: array, items: {$ref: '#/components/schemas/Annotation'}}
-    post:
-      tags: [annotations]
-      summary: 新增图表批注
-      operationId: create_annotation_annotations_post
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/AnnotationCreate'}
-      responses:
-        '201':
-          description: 已保存。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Annotation'}
-  /annotations/{note_id}:
-    parameters:
-    - name: note_id
-      in: path
-      required: true
-      schema: {type: integer, minimum: 1}
-    patch:
-      tags: [annotations]
-      summary: 修改批注正文
-      operationId: change_annotation_annotations__note_id__patch
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/AnnotationUpdate'}
-      responses:
-        '200':
-          description: 已修改。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Annotation'}
-        '404':
-          description: 未找到批注。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ErrorResponse'}
-    delete:
-      tags: [annotations]
-      summary: 删除批注
-      operationId: remove_annotation_annotations__note_id__delete
-      responses:
-        '204': {description: 已删除。}
-        '404':
-          description: 未找到批注。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ErrorResponse'}
-  /export/talk:
-    get:
-      tags: [annotations]
-      summary: 下载 Markdown 答辩讲稿
-      description: 至少指定数据集或实验。如果同时指定，两者须对应。按页面顺序写图表、原样系统解读和本人批注。
-      operationId: export_talk_export_talk_get
-      parameters:
-      - name: dataset
-        in: query
-        schema: {type: string}
-      - name: experiment
-        in: query
-        schema: {type: integer, minimum: 1}
-      responses:
-        '200':
-          description: UTF-8 Markdown。
-          headers:
-            Content-Disposition:
-              schema: {type: string}
-          content:
-            text/markdown:
-              schema: {type: string}
-        '404':
-          description: 数据集或实验不存在。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ErrorResponse'}
-        '422':
-          description: 未指定对象，或数据集与实验不对应。
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ErrorResponse'}
 components:
   schemas:
-    AnnotationCreate:
-      type: object
-      required: [page, chart, object_kind, object_id, body]
-      properties:
-        page: {type: string, minLength: 1, maxLength: 64}
-        chart: {type: string, minLength: 1, maxLength: 64}
-        object_kind: {type: string, enum: [dataset, experiment]}
-        object_id: {type: string, minLength: 1, maxLength: 100}
-        body: {type: string, minLength: 1, maxLength: 10000}
-    AnnotationUpdate:
-      type: object
-      required: [body]
-      properties:
-        body: {type: string, minLength: 1, maxLength: 10000}
-    Annotation:
-      allOf:
-      - {$ref: '#/components/schemas/AnnotationCreate'}
-      - type: object
-        required: [id, created_at, updated_at]
-        properties:
-          id: {type: integer}
-          created_at: {type: string, format: date-time}
-          updated_at: {type: string, format: date-time}
     AdmissionCheck:
       properties:
         code:
@@ -1607,6 +1684,118 @@ components:
       - log_lik
       title: AicRow
       description: AIC of a likelihood model on the same data; supporting evidence only.
+    AnnotationCreate:
+      properties:
+        page:
+          type: string
+          enum:
+          - dataset
+          - experiment
+          title: Page
+        chart:
+          type: string
+          enum:
+          - cumulative
+          - observations
+          - laplace
+          - mean_interval
+          - fit
+          - prediction
+          title: Chart
+        object_kind:
+          type: string
+          enum:
+          - dataset
+          - experiment
+          title: Object Kind
+        object_id:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Object Id
+        body:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Body
+      additionalProperties: false
+      type: object
+      required:
+      - page
+      - chart
+      - object_kind
+      - object_id
+      - body
+      title: AnnotationCreate
+    AnnotationOut:
+      properties:
+        page:
+          type: string
+          enum:
+          - dataset
+          - experiment
+          title: Page
+        chart:
+          type: string
+          enum:
+          - cumulative
+          - observations
+          - laplace
+          - mean_interval
+          - fit
+          - prediction
+          title: Chart
+        object_kind:
+          type: string
+          enum:
+          - dataset
+          - experiment
+          title: Object Kind
+        object_id:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Object Id
+        body:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Body
+        id:
+          type: integer
+          title: Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      additionalProperties: false
+      type: object
+      required:
+      - page
+      - chart
+      - object_kind
+      - object_id
+      - body
+      - id
+      - created_at
+      - updated_at
+      title: AnnotationOut
+    AnnotationUpdate:
+      properties:
+        body:
+          type: string
+          maxLength: 10000
+          minLength: 1
+          title: Body
+      additionalProperties: false
+      type: object
+      required:
+      - body
+      title: AnnotationUpdate
     AssistantConclusionRequest:
       properties:
         model:

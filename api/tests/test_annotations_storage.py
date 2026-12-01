@@ -1,10 +1,15 @@
 """Notes survive commits and stay scoped to their chart and object."""
 
+import os
+
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from conftest import API_ROOT
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
-from test_database import migrate
 
+from alembic import command
 from reliabilitylab_api.annotations import (
     ChartTarget,
     add_annotation,
@@ -14,14 +19,48 @@ from reliabilitylab_api.annotations import (
 )
 
 
-def test_annotations_migration_and_roundtrip():
-    engine = create_engine("sqlite://")
+@pytest.mark.parametrize(
+    "backend",
+    ["sqlite", pytest.param("mysql", marks=pytest.mark.slow)],
+)
+def test_annotations_migration_and_roundtrip(backend):
+    url = "sqlite://" if backend == "sqlite" else os.environ.get("RLAB_MYSQL_URL")
+    if url is None:
+        pytest.skip("RLAB_MYSQL_URL not configured")
+    engine = create_engine(url)
+    try:
+        assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
+        try:
+            _exercise_migration(engine)
+        finally:
+            with engine.begin() as connection:
+                command.downgrade(_config(connection), "base")
+        assert set(inspect(engine).get_table_names()) <= {"alembic_version"}
+    finally:
+        engine.dispose()
+
+
+def _config(connection):
+    config = Config(str(API_ROOT / "alembic.ini"))
+    config.attributes["connection"] = connection
+    return config
+
+
+def _exercise_migration(engine):
     with engine.begin() as connection:
-        migrate(connection, "up")
+        config = _config(connection)
+        parent = (
+            ScriptDirectory.from_config(config)
+            .get_revision("0005_annotations")
+            .down_revision
+        )
+        command.upgrade(config, parent)
+        assert "annotations" not in inspect(connection).get_table_names()
+        command.upgrade(config, "0005_annotations")
         assert "annotations" in inspect(connection).get_table_names()
 
-    target = ChartTarget("diagnose", "plr", "experiment", "5")
-    other = ChartTarget("diagnose", "plr", "experiment", "6")
+    target = ChartTarget("experiment", "prediction", "experiment", "5")
+    other = ChartTarget("experiment", "prediction", "experiment", "6")
     with Session(engine) as session, session.begin():
         note = add_annotation(session, target, "解释基线，不修改分数。")
         note_id, created = note.id, note.created_at
@@ -40,5 +79,7 @@ def test_annotations_migration_and_roundtrip():
             update_annotation(session, note_id, "不存在")
 
     with engine.begin() as connection:
-        migrate(connection, "down")
+        config = _config(connection)
+        command.downgrade(config, parent)
         assert "annotations" not in inspect(connection).get_table_names()
+        assert "custom_models" in inspect(connection).get_table_names()
