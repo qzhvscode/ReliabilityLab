@@ -183,13 +183,14 @@ test('横向报告尚未生成时提示运行 CLI', async ({ page }) => {
 
 test('批注刷新后保留并可导出讲稿', async ({ page }) => {
   await page.goto('/datasets/ntds');
-  await page.getByText('本人批注', { exact: true }).first().click();
-  await page.getByLabel('批注正文').filter({ visible: true }).fill('本次汇报重点');
-  await page.getByRole('button', { name: '保存批注' }).click();
-  await expect(page.getByText('本次汇报重点', { exact: true })).toBeVisible();
+  const chart = page.getByTestId('chart-cumulative');
+  await chart.getByText('本人批注', { exact: true }).click();
+  await chart.getByLabel('批注正文').fill('本次汇报重点');
+  await chart.getByRole('button', { name: '保存批注' }).click();
+  await expect(chart.getByText('本次汇报重点', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByText('本人批注', { exact: true }).first().click();
-  await expect(page.getByText('本次汇报重点', { exact: true })).toBeVisible();
+  await chart.getByText('本人批注', { exact: true }).click();
+  await expect(chart.getByText('本次汇报重点', { exact: true })).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出讲稿' }).click();
   const talk = await download;
