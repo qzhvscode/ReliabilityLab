@@ -13,9 +13,11 @@ import itertools
 import math
 import re
 from collections.abc import Callable
+from fractions import Fraction
 
 import numpy as np
 from scipy.optimize import brentq, minimize
+from scipy.special import gammaln, xlogy
 
 from reliabilitylab.data.contracts import EventData, GroupedData
 from reliabilitylab.models.base import (
@@ -129,6 +131,13 @@ class Formula:
         else:
             raise FormulaError("公式只能包含数字、参数、t、四则运算、乘方和允许的函数")
 
+    def equivalence_key(self) -> tuple:
+        """Canonical signature under supported algebraic rewrites and parameter renaming."""
+        return min(
+            _formula_key(self._body, dict(zip(self.params, order, strict=True)))
+            for order in itertools.permutations(range(len(self.params)))
+        )
+
     def dual(self, t: np.ndarray | float, values: dict[str, float]) -> Dual:
         """Return m(t) and dm/dt; domain errors surface as NaN or infinities."""
         time = np.asarray(t, dtype=float)
@@ -163,6 +172,62 @@ class Formula:
         return value, slope
 
 
+def _combine(operator: str, *terms: tuple) -> tuple:
+    parts = tuple(
+        sorted(part for term in terms for part in (term[1:] if term[0] == operator else (term,)))
+    )
+    return (operator, *parts)
+
+
+def _negate(term: tuple) -> tuple:
+    if term[0] == "number":
+        return ("number", -term[1])
+    if term[0] == "+":
+        return _combine("+", *(_negate(part) for part in term[1:]))
+    if term[0] == "neg":
+        return term[1]
+    return ("neg", term)
+
+
+def _formula_key(node: ast.AST, names: dict[str, int]) -> tuple:
+    """Conservative rewrites on a previously validated expression tree."""
+    match node:
+        case ast.Constant(value=value):
+            return ("number", Fraction(str(value)))
+        case ast.Name(id="t"):
+            return ("time",)
+        case ast.Name(id=name):
+            return ("parameter", names[name])
+        case ast.UnaryOp(op=op, operand=part):
+            value = _formula_key(part, names)
+            return _negate(value) if isinstance(op, ast.USub) else value
+        case ast.Call(func=ast.Name(id=name), args=[part]):
+            value = _formula_key(part, names)
+            if name == "expm1":
+                return _combine("+", ("exp", value), ("number", -1))
+            return (name, value)
+        case ast.BinOp(left=left, op=op, right=right):
+            a, b = _formula_key(left, names), _formula_key(right, names)
+            if isinstance(op, ast.Add):
+                return _combine("+", a, b)
+            if isinstance(op, ast.Sub):
+                return _combine("+", a, _negate(b))
+            if isinstance(op, ast.Div):
+                if b[0] == "number" and b[1] != 0:
+                    return _combine("*", a, ("number", Fraction(1) / b[1]))
+                negated = _negate(a)
+                if negated < a:
+                    return _negate(("Div", negated, b))
+            if isinstance(op, ast.Mult):
+                negative = (a[0] == "neg") != (b[0] == "neg")
+                product = _combine("*", a[1] if a[0] == "neg" else a, b[1] if b[0] == "neg" else b)
+                return _negate(product) if negative else product
+            if isinstance(op, ast.Pow) and a[0] == "*" and b in (("number", 2), ("number", 3)):
+                return _combine("*", *(("Pow", term, b) for term in a[1:]))
+            return (type(op).__name__, a, b)
+    raise AssertionError("Validated formula contains an unsupported node")
+
+
 def _newton(objective: Callable[[np.ndarray], float], z: np.ndarray) -> np.ndarray:
     """Newton steps on a central-difference Hessian; stops when a step does not help.
 
@@ -175,10 +240,12 @@ def _newton(objective: Callable[[np.ndarray], float], z: np.ndarray) -> np.ndarr
     for _ in range(20):
         plus = [objective(z + step[i]) for i in range(size)]
         minus = [objective(z - step[i]) for i in range(size)]
-        near = np.array(plus) - np.array(minus)
-        far = np.array(
-            [objective(z + 2 * step[i]) - objective(z - 2 * step[i]) for i in range(size)]
-        )
+        farther_plus = [objective(z + 2 * step[i]) for i in range(size)]
+        farther_minus = [objective(z - 2 * step[i]) for i in range(size)]
+        if not np.all(np.isfinite([plus, minus, farther_plus, farther_minus])):
+            break
+        near = np.subtract(plus, minus)
+        far = np.subtract(farther_plus, farther_minus)
         # Five-point stencil: with ln T ≈ 11 the three-point bias alone exceeds 1e-4.
         grad = (8 * near - far) / 12e-4
         hess = np.empty((size, size))
@@ -211,25 +278,44 @@ class FormulaNHPP(NHPP):
     formula: Formula
 
     def estimation_problem(self, data: EventData | GroupedData) -> EstimationProblem:
-        """Event likelihood Σ ln λ(tᵢ) − m(T); m(0) must vanish."""
-        if not isinstance(data, EventData):
-            raise ValueError("公式模型只支持事件数据")
+        """Use event intensities or Poisson likelihood of observed bin increments."""
         formula = self.formula
-        n, end = data.n, float(data.end_time)
-        times = np.asarray(data.times, dtype=float)
-        if n <= len(formula.params) or end <= 0:
-            raise ValueError("观测数须多于参数个数")
-        grid = np.append(times, [0.0, end])
+        grouped = isinstance(data, GroupedData)
+        if grouped:
+            n = int(data.counts.sum())
+            n_obs, end = len(data.counts), float(data.edges[-1])
+            grid = np.append(data.edges, 0.0)
+            normalizer = float(np.sum(gammaln(data.counts.astype(float) + 1)))
+        else:
+            n = n_obs = data.n
+            end = float(data.end_time)
+            grid = np.append(data.times, [0.0, end])
+        if n <= 0 or n_obs <= len(formula.params) or end <= 0:
+            raise ValueError("观测数须多于参数个数，且至少有一次失效")
 
         def nll(vector) -> float:
             values = dict(zip(formula.params, map(float, vector), strict=True))
             mean, slope = formula.dual(grid, values)
-            rate = slope[:n]
-            if not np.all(np.isfinite(mean)) or not np.all(np.isfinite(rate)):
+            if not np.all(np.isfinite(mean)):
                 return math.inf
-            if np.any(rate <= 0) or abs(mean[n]) > 1e-9 * max(1.0, abs(mean[n + 1])):
-                return math.inf
-            value = float(mean[n + 1] - np.sum(np.log(rate)))
+            if grouped:
+                if abs(mean[-1]) > 1e-9 * max(1.0, abs(mean[-2])):
+                    return math.inf
+                mass = np.diff(mean[:-1])
+                if (
+                    np.any(mean[:-1] < 0)
+                    or np.any(mass < 0)
+                    or np.any((mass == 0) & (data.counts > 0))
+                ):
+                    return math.inf
+                value = float(np.sum(mass - xlogy(data.counts, mass)) + normalizer)
+            else:
+                rate = slope[:n]
+                if not np.all(np.isfinite(rate)) or np.any(rate <= 0):
+                    return math.inf
+                if abs(mean[n]) > 1e-9 * max(1.0, abs(mean[n + 1])):
+                    return math.inf
+                value = float(mean[n + 1] - np.sum(np.log(rate)))
             return value if math.isfinite(value) else math.inf
 
         levels = (0.1, 1.0, 1 / n, 2.0 * n, 0.3 / end, 3 / end, 30 / end, n / end)

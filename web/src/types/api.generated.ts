@@ -395,6 +395,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/model-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Model Catalog */
+        get: operations["list_model_catalog_model_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/model-advice-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Model Advice Job */
+        post: operations["create_model_advice_job_datasets__name__model_advice_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/model-advice-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Model Advice Job */
+        get: operations["read_model_advice_job_datasets__name__model_advice_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /** Cancel Model Advice Job */
+        delete: operations["cancel_model_advice_job_datasets__name__model_advice_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{name}/model-advice-jobs/{job_id}/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Select Advised Model */
+        post: operations["select_advised_model_datasets__name__model_advice_jobs__job_id__select_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-models/{key}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote Advised Model */
+        post: operations["promote_advised_model_custom_models__key__promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-models/{key}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire Library Model */
+        post: operations["retire_library_model_custom_models__key__retire_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/custom-models/check": {
         parameters: {
             query?: never;
@@ -804,6 +907,143 @@ export interface components {
             /** Checks */
             checks: components["schemas"]["AdmissionCheck"][];
         };
+        /** AdviceAssessment */
+        AdviceAssessment: {
+            /** Adequate */
+            adequate: boolean;
+            /** Reasons */
+            reasons: string[];
+            /** N Train */
+            n_train: number;
+            /** N Validation */
+            n_validation: number;
+            /**
+             * Evaluation Target
+             * @enum {string}
+             */
+            evaluation_target: "failure_interval" | "interval_failure_count";
+            /** Trend */
+            trend: string;
+            /** Recommendation */
+            recommendation: string[];
+            /** Builtins */
+            builtins: components["schemas"]["AdviceModelScore"][];
+        };
+        /** AdviceCandidate */
+        AdviceCandidate: {
+            /** Id */
+            id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "catalog" | "ai";
+            /** Catalog Key */
+            catalog_key?: string | null;
+            /** Equivalent Catalog Key */
+            equivalent_catalog_key?: string | null;
+            /** Label */
+            label: string;
+            /** Expression */
+            expression: string | null;
+            /** Rank */
+            rank?: number | null;
+            score?: components["schemas"]["AdviceModelScore"] | null;
+            /** Verification */
+            verification: components["schemas"]["AdviceCheck"][];
+            /** Parameters */
+            parameters?: components["schemas"]["AdviceParameter"][];
+            /** Assumptions */
+            assumptions?: string[];
+            /** References */
+            references: components["schemas"]["AdviceReference"][];
+            /** Rationale */
+            rationale?: string | null;
+            rationale_numbers?: components["schemas"]["NumberCheck"] | null;
+        };
+        /** AdviceCheck */
+        AdviceCheck: {
+            /** Step */
+            step: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "rejected" | "skipped";
+            /** Reason */
+            reason?: string | null;
+        };
+        /** AdviceModelScore */
+        AdviceModelScore: {
+            /** Key */
+            key: string;
+            /** Fit Status */
+            fit_status: string;
+            /** N Common */
+            n_common: number;
+            /** Mae */
+            mae: number | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /** AdviceParameter */
+        AdviceParameter: {
+            /** Name */
+            name: string;
+            /** Meaning */
+            meaning: string;
+            /** Constraints */
+            constraints: string;
+        };
+        /** AdviceProvider */
+        AdviceProvider: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "disabled" | "timeout" | "upstream_error" | "invalid_output";
+            /** Reason */
+            reason: string | null;
+            /** Sent Context */
+            sent_context: string | null;
+            /** Context Truncated */
+            context_truncated: boolean;
+            /** Model */
+            model: string | null;
+            /** Web Search Used */
+            web_search_used: boolean;
+            /** Usage */
+            usage: {
+                [key: string]: number;
+            };
+        };
+        /** AdviceReference */
+        AdviceReference: {
+            /** Title */
+            title: string;
+            /** Doi */
+            doi?: string | null;
+            /** Authors */
+            authors?: string[];
+            /** Year */
+            year?: number | null;
+            /** Venue */
+            venue?: string | null;
+            /** Location */
+            location?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "verified" | "title_mismatch" | "not_found" | "unverified";
+        };
+        /** AdviceResult */
+        AdviceResult: {
+            assessment: components["schemas"]["AdviceAssessment"];
+            /** Candidates */
+            candidates: components["schemas"]["AdviceCandidate"][];
+            ai: components["schemas"]["AdviceProvider"];
+        };
         /**
          * AicRow
          * @description AIC of a likelihood model on the same data; supporting evidence only.
@@ -1082,6 +1322,10 @@ export interface components {
             experiment_id: number;
             /** Mode */
             mode: string;
+            /** Evaluation Target */
+            evaluation_target?: ("failure_interval" | "interval_failure_count") | null;
+            /** Selected Evaluation */
+            selected_evaluation?: boolean | null;
             scopes: components["schemas"]["ComparisonScopes"];
             /** Excluded */
             excluded: components["schemas"]["ExcludedModel"][];
@@ -1759,6 +2003,123 @@ export interface components {
             /** N Ae Undefined */
             n_ae_undefined: number;
         };
+        /** ModelAdviceExperiment */
+        ModelAdviceExperiment: {
+            /**
+             * Dataset
+             * @description 注册表中的数据集名称
+             */
+            dataset: string;
+            /** Models */
+            models?: string[];
+            /**
+             * Mode
+             * @description 时间顺序留出或滚动一步评测
+             * @enum {string}
+             */
+            mode: "holdout" | "rolling";
+            /**
+             * N Train
+             * @description holdout 的训练点数
+             */
+            n_train?: number | null;
+            /**
+             * N Test
+             * @description holdout 的测试点数
+             */
+            n_test?: number | null;
+            /** @description rolling 模式参数 */
+            rolling?: components["schemas"]["RollingSpecIn"] | null;
+            /**
+             * Tune
+             * @description 是否在初始训练段内寻优 BP / SVR
+             * @default false
+             */
+            tune: boolean;
+            /**
+             * Seed
+             * @description 实验记录及模型随机种子
+             * @default 0
+             */
+            seed: number;
+            /**
+             * Holdout Mode
+             * @description holdout 的预测口径
+             * @default conditional
+             * @enum {string}
+             */
+            holdout_mode: "conditional" | "multistep";
+        };
+        /** ModelAdviceJob */
+        ModelAdviceJob: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "saving" | "done" | "failed" | "cancelled";
+            /** Done */
+            done: number;
+            /** Total */
+            total: number | null;
+            /** Stage */
+            stage: string | null;
+            /** Cancel Requested */
+            cancel_requested: boolean;
+            /** Error */
+            error: string | null;
+            result: components["schemas"]["AdviceResult"] | null;
+        };
+        /** ModelAdviceRequest */
+        ModelAdviceRequest: {
+            /** N Train */
+            n_train: number;
+            /** Tags */
+            tags?: ("imperfect_debugging" | "testing_effort" | "fault_introduction" | "s_shaped" | "power_law")[];
+            /**
+             * Requirement
+             * @default
+             */
+            requirement: string;
+            /**
+             * Use Ai
+             * @default false
+             */
+            use_ai: boolean;
+            /**
+             * Web Search
+             * @default false
+             */
+            web_search: boolean;
+        };
+        /** ModelAdviceSelection */
+        ModelAdviceSelection: {
+            /** Candidate Id */
+            candidate_id: string;
+            experiment: components["schemas"]["ModelAdviceExperiment"];
+        };
+        /** ModelCatalogEntry */
+        ModelCatalogEntry: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Expression */
+            expression: string;
+            /** Parameters */
+            parameters: components["schemas"]["AdviceParameter"][];
+            /** Data Kinds */
+            data_kinds: ("event" | "grouped")[];
+            /** Trends */
+            trends: string[];
+            /** Tags */
+            tags: ("imperfect_debugging" | "testing_effort" | "fault_introduction" | "s_shaped" | "power_law")[];
+            /** Assumptions */
+            assumptions: string[];
+            /** References */
+            references: components["schemas"]["AdviceReference"][];
+        };
         /**
          * ModelInfo
          * @description Registered model and its model card.
@@ -1782,6 +2143,8 @@ export interface components {
             params: {
                 [key: string]: string;
             };
+            /** Supports Grouped */
+            supports_grouped?: boolean | null;
         };
         /**
          * NumberCheck
@@ -2463,6 +2826,27 @@ export interface components {
             x: (number | null)[];
             /** Fun */
             fun: number | null;
+        };
+        /** StoredAdviceModel */
+        StoredAdviceModel: {
+            /** Key */
+            key: string;
+            /** Display Name */
+            display_name: string;
+            /** Expression */
+            expression: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "library" | "experiment";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "user" | "catalog" | "ai";
+            /** Retired At */
+            retired_at: string | null;
         };
         /**
          * Surface
@@ -3458,6 +3842,313 @@ export interface operations {
                 };
                 content: {
                     "text/html": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_model_catalog_model_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogEntry"][];
+                };
+            };
+        };
+    };
+    create_model_advice_job_datasets__name__model_advice_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelAdviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelAdviceJob"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_model_advice_job_datasets__name__model_advice_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelAdviceJob"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_model_advice_job_datasets__name__model_advice_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelAdviceJob"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    select_advised_model_datasets__name__model_advice_jobs__job_id__select_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelAdviceSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    promote_advised_model_custom_models__key__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredAdviceModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retire_library_model_custom_models__key__retire_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredAdviceModel"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

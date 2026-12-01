@@ -67,7 +67,19 @@ export const ModelingPage: React.FC = () => {
 
   // 当数据集切换时，自适应调整推荐初始参数
   const currentDatasetMeta = datasets?.find((d) => d.name === selectedDataset);
-  const nFailures = currentDatasetMeta?.n_failures;
+  const grouped = currentDatasetMeta?.data_kind === 'grouped_counts' ||
+    currentDatasetMeta?.data_kind === 'cumulative_counts';
+  const groupedObservations = useQuery({
+    queryKey: ['modeling-groups', selectedDataset],
+    enabled: Boolean(grouped && selectedDataset),
+    queryFn: () => api.getDatasetObservations(selectedDataset),
+  });
+  const nFailures = grouped ? groupedObservations.data?.groups?.length : currentDatasetMeta?.n_failures;
+  const availableModels = grouped ? models?.filter(model => model.supports_grouped) : models;
+  useEffect(() => {
+    if (grouped && models) setSelectedModels(previous => previous.filter(key =>
+      models.some(model => model.key === key && model.supports_grouped)));
+  }, [grouped, models]);
   useEffect(() => {
     if (nFailures != null) {
       const train = Math.max(10, Math.floor(nFailures * 0.75));
@@ -90,13 +102,13 @@ export const ModelingPage: React.FC = () => {
   };
 
   const handleSelectAllModels = () => {
-    if (!models) return;
-    setSelectedModels(models.map((m) => m.key));
+    if (!availableModels) return;
+    setSelectedModels(availableModels.map((m) => m.key));
   };
 
   const handleSelectClassicalOnly = () => {
-    if (!models) return;
-    setSelectedModels(models.filter((m) => m.family === 'classical').map((m) => m.key));
+    if (!availableModels) return;
+    setSelectedModels(availableModels.filter((m) => m.family === 'classical').map((m) => m.key));
   };
 
   const handleClearModels = () => {
@@ -119,22 +131,22 @@ export const ModelingPage: React.FC = () => {
     }
 
     // M1 校验：留出评测 n_train + n_test 超过 n 时给出提示
-    if (mode === 'holdout' && currentDatasetMeta) {
+    if (mode === 'holdout' && nFailures != null) {
       if (nTrain <= 0 || nTest <= 0) {
         setFormError('训练点数和测试点数必须为正整数');
         return;
       }
-      if (nTrain + nTest > currentDatasetMeta.n_failures) {
+      if (nTrain + nTest > (nFailures ?? 0)) {
         setFormError(
-          `留出训练点数 (${nTrain}) + 测试点数 (${nTest}) = ${nTrain + nTest}，已超过数据集样本总量 (${currentDatasetMeta.n_failures})`
+          `留出训练点数 (${nTrain}) + 测试点数 (${nTest}) = ${nTrain + nTest}，已超过数据集样本总量 (${(nFailures ?? 0)})`
         );
         return;
       }
     }
 
-    if (mode === 'rolling' && currentDatasetMeta) {
-      if (rollingStart <= 0 || rollingStart >= currentDatasetMeta.n_failures) {
-        setFormError(`滚动起始点必须在 1 至 ${currentDatasetMeta.n_failures - 1} 之间`);
+    if (mode === 'rolling' && nFailures != null) {
+      if (rollingStart <= 0 || rollingStart >= (nFailures ?? 0)) {
+        setFormError(`滚动起始点必须在 1 至 ${(nFailures ?? 0) - 1} 之间`);
         return;
       }
     }
@@ -143,7 +155,7 @@ export const ModelingPage: React.FC = () => {
       dataset: selectedDataset,
       models: selectedModels,
       mode,
-      tune,
+      tune: grouped ? false : tune,
       seed,
       holdout_mode: 'conditional',
     };
@@ -178,6 +190,10 @@ export const ModelingPage: React.FC = () => {
         <div className="page-kicker">模型求解与评测运行</div>
         <div className="page-title">
           <span>新建可靠性建模实验</span>
+          <Link to="/custom#model-advisor" className="btn btn-sm" state={{
+            dataset: selectedDataset, models: selectedModels, mode, nTrain: mode === 'rolling' ? rollingStart : nTrain,
+            nTest, refitEvery, tune, seed,
+          }}>帮我找模型</Link>
           <Link to="/experiments" className="btn btn-sm">
             查看历史实验记录 →
           </Link>
@@ -228,7 +244,7 @@ export const ModelingPage: React.FC = () => {
 
               {currentDatasetMeta && (
                 <div style={{ fontSize: '13px', color: 'var(--ink-soft)' }}>
-                  当前样本量：<b>{currentDatasetMeta.n_failures}</b> · 口径：<b>{currentDatasetMeta.data_kind}</b> · 单位：<b>{currentDatasetMeta.unit}</b>
+                  当前样本量：<b>{(nFailures ?? 0)}</b> · 口径：<b>{currentDatasetMeta.data_kind}</b> · 单位：<b>{currentDatasetMeta.unit}</b>
                 </div>
               )}
             </div>
@@ -290,7 +306,7 @@ export const ModelingPage: React.FC = () => {
                 gap: '12px',
               }}
             >
-              {models?.map((m) => {
+              {availableModels?.map((m) => {
                 const isChecked = selectedModels.includes(m.key);
                 return (
                   <label

@@ -853,6 +853,267 @@ paths:
             text/html:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /model-catalog:
+    get:
+      tags:
+      - models
+      summary: List Model Catalog
+      operationId: list_model_catalog_model_catalog_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ModelCatalogEntry'
+                type: array
+                title: Response List Model Catalog Model Catalog Get
+  /datasets/{name}/model-advice-jobs:
+    post:
+      tags:
+      - models
+      summary: Create Model Advice Job
+      operationId: create_model_advice_job_datasets__name__model_advice_jobs_post
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAdviceRequest'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAdviceJob'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+  /datasets/{name}/model-advice-jobs/{job_id}:
+    get:
+      tags:
+      - models
+      summary: Read Model Advice Job
+      operationId: read_model_advice_job_datasets__name__model_advice_jobs__job_id__get
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAdviceJob'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - models
+      summary: Cancel Model Advice Job
+      operationId: cancel_model_advice_job_datasets__name__model_advice_jobs__job_id__delete
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAdviceJob'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /datasets/{name}/model-advice-jobs/{job_id}/select:
+    post:
+      tags:
+      - models
+      summary: Select Advised Model
+      operationId: select_advised_model_datasets__name__model_advice_jobs__job_id__select_post
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAdviceSelection'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobOut'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Too Many Requests
+  /custom-models/{key}/promote:
+    post:
+      tags:
+      - models
+      summary: Promote Advised Model
+      operationId: promote_advised_model_custom_models__key__promote_post
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredAdviceModel'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unprocessable Entity
+  /custom-models/{key}/retire:
+    post:
+      tags:
+      - models
+      summary: Retire Library Model
+      operationId: retire_library_model_custom_models__key__retire_post
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Key
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredAdviceModel'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /custom-models/check:
     post:
       tags:
@@ -1658,6 +1919,303 @@ components:
       - checks
       title: AdmissionOut
       description: Admission tests of one candidate; admitted only when none failed.
+    AdviceAssessment:
+      properties:
+        adequate:
+          type: boolean
+          title: Adequate
+        reasons:
+          items:
+            type: string
+          type: array
+          title: Reasons
+        n_train:
+          type: integer
+          title: N Train
+        n_validation:
+          type: integer
+          title: N Validation
+        evaluation_target:
+          type: string
+          enum:
+          - failure_interval
+          - interval_failure_count
+          title: Evaluation Target
+        trend:
+          type: string
+          title: Trend
+        recommendation:
+          items:
+            type: string
+          type: array
+          title: Recommendation
+        builtins:
+          items:
+            $ref: '#/components/schemas/AdviceModelScore'
+          type: array
+          title: Builtins
+      type: object
+      required:
+      - adequate
+      - reasons
+      - n_train
+      - n_validation
+      - evaluation_target
+      - trend
+      - recommendation
+      - builtins
+      title: AdviceAssessment
+    AdviceCandidate:
+      properties:
+        id:
+          type: string
+          title: Id
+        source:
+          type: string
+          enum:
+          - catalog
+          - ai
+          title: Source
+        catalog_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Catalog Key
+        equivalent_catalog_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Equivalent Catalog Key
+        label:
+          type: string
+          title: Label
+        expression:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expression
+        rank:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rank
+        score:
+          anyOf:
+          - $ref: '#/components/schemas/AdviceModelScore'
+          - type: 'null'
+        verification:
+          items:
+            $ref: '#/components/schemas/AdviceCheck'
+          type: array
+          title: Verification
+        parameters:
+          items:
+            $ref: '#/components/schemas/AdviceParameter'
+          type: array
+          title: Parameters
+        assumptions:
+          items:
+            type: string
+          type: array
+          title: Assumptions
+        references:
+          items:
+            $ref: '#/components/schemas/AdviceReference'
+          type: array
+          title: References
+        rationale:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Rationale
+        rationale_numbers:
+          anyOf:
+          - $ref: '#/components/schemas/NumberCheck'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - source
+      - label
+      - expression
+      - verification
+      - references
+      title: AdviceCandidate
+    AdviceCheck:
+      properties:
+        step:
+          type: string
+          title: Step
+        status:
+          type: string
+          enum:
+          - passed
+          - rejected
+          - skipped
+          title: Status
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      type: object
+      required:
+      - step
+      - status
+      title: AdviceCheck
+    AdviceModelScore:
+      properties:
+        key:
+          type: string
+          title: Key
+        fit_status:
+          type: string
+          title: Fit Status
+        n_common:
+          type: integer
+          title: N Common
+        mae:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mae
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      type: object
+      required:
+      - key
+      - fit_status
+      - n_common
+      - mae
+      - reason
+      title: AdviceModelScore
+    AdviceParameter:
+      properties:
+        name:
+          type: string
+          title: Name
+        meaning:
+          type: string
+          title: Meaning
+        constraints:
+          type: string
+          title: Constraints
+      type: object
+      required:
+      - name
+      - meaning
+      - constraints
+      title: AdviceParameter
+    AdviceProvider:
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - disabled
+          - timeout
+          - upstream_error
+          - invalid_output
+          title: Status
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        sent_context:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sent Context
+        context_truncated:
+          type: boolean
+          title: Context Truncated
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        web_search_used:
+          type: boolean
+          title: Web Search Used
+        usage:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Usage
+      type: object
+      required:
+      - status
+      - reason
+      - sent_context
+      - context_truncated
+      - model
+      - web_search_used
+      - usage
+      title: AdviceProvider
+    AdviceReference:
+      properties:
+        title:
+          type: string
+          title: Title
+        doi:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Doi
+        authors:
+          items:
+            type: string
+          type: array
+          title: Authors
+        year:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Year
+        venue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Venue
+        location:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Location
+        status:
+          type: string
+          enum:
+          - verified
+          - title_mismatch
+          - not_found
+          - unverified
+          title: Status
+      type: object
+      required:
+      - title
+      - status
+      title: AdviceReference
+    AdviceResult:
+      properties:
+        assessment:
+          $ref: '#/components/schemas/AdviceAssessment'
+        candidates:
+          items:
+            $ref: '#/components/schemas/AdviceCandidate'
+          type: array
+          title: Candidates
+        ai:
+          $ref: '#/components/schemas/AdviceProvider'
+      type: object
+      required:
+      - assessment
+      - candidates
+      - ai
+      title: AdviceResult
     AicRow:
       properties:
         model:
@@ -2106,6 +2664,19 @@ components:
         mode:
           type: string
           title: Mode
+        evaluation_target:
+          anyOf:
+          - type: string
+            enum:
+            - failure_interval
+            - interval_failure_count
+          - type: 'null'
+          title: Evaluation Target
+        selected_evaluation:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Selected Evaluation
         scopes:
           $ref: '#/components/schemas/ComparisonScopes'
         excluded:
@@ -3276,6 +3847,229 @@ components:
       - n_ae_undefined
       title: MetricValue
       description: One metric under one scoring scope.
+    ModelAdviceExperiment:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+          description: 注册表中的数据集名称
+        models:
+          items:
+            type: string
+          type: array
+          title: Models
+        mode:
+          type: string
+          enum:
+          - holdout
+          - rolling
+          title: Mode
+          description: 时间顺序留出或滚动一步评测
+        n_train:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: N Train
+          description: holdout 的训练点数
+        n_test:
+          anyOf:
+          - type: integer
+            minimum: 1.0
+          - type: 'null'
+          title: N Test
+          description: holdout 的测试点数
+        rolling:
+          anyOf:
+          - $ref: '#/components/schemas/RollingSpecIn'
+          - type: 'null'
+          description: rolling 模式参数
+        tune:
+          type: boolean
+          title: Tune
+          description: 是否在初始训练段内寻优 BP / SVR
+          default: false
+        seed:
+          type: integer
+          title: Seed
+          description: 实验记录及模型随机种子
+          default: 0
+        holdout_mode:
+          type: string
+          enum:
+          - conditional
+          - multistep
+          title: Holdout Mode
+          description: holdout 的预测口径
+          default: conditional
+      additionalProperties: false
+      type: object
+      required:
+      - dataset
+      - mode
+      title: ModelAdviceExperiment
+    ModelAdviceJob:
+      properties:
+        id:
+          type: string
+          title: Id
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - saving
+          - done
+          - failed
+          - cancelled
+          title: Status
+        done:
+          type: integer
+          title: Done
+        total:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Total
+        stage:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Stage
+        cancel_requested:
+          type: boolean
+          title: Cancel Requested
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/AdviceResult'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - status
+      - done
+      - total
+      - stage
+      - cancel_requested
+      - error
+      - result
+      title: ModelAdviceJob
+    ModelAdviceRequest:
+      properties:
+        n_train:
+          type: integer
+          minimum: 2.0
+          title: N Train
+        tags:
+          items:
+            type: string
+            enum:
+            - imperfect_debugging
+            - testing_effort
+            - fault_introduction
+            - s_shaped
+            - power_law
+          type: array
+          maxItems: 5
+          title: Tags
+        requirement:
+          type: string
+          maxLength: 1000
+          title: Requirement
+          default: ''
+        use_ai:
+          type: boolean
+          title: Use Ai
+          default: false
+        web_search:
+          type: boolean
+          title: Web Search
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - n_train
+      title: ModelAdviceRequest
+    ModelAdviceSelection:
+      properties:
+        candidate_id:
+          type: string
+          title: Candidate Id
+        experiment:
+          $ref: '#/components/schemas/ModelAdviceExperiment'
+      additionalProperties: false
+      type: object
+      required:
+      - candidate_id
+      - experiment
+      title: ModelAdviceSelection
+    ModelCatalogEntry:
+      properties:
+        key:
+          type: string
+          title: Key
+        name:
+          type: string
+          title: Name
+        expression:
+          type: string
+          title: Expression
+        parameters:
+          items:
+            $ref: '#/components/schemas/AdviceParameter'
+          type: array
+          title: Parameters
+        data_kinds:
+          items:
+            type: string
+            enum:
+            - event
+            - grouped
+          type: array
+          title: Data Kinds
+        trends:
+          items:
+            type: string
+          type: array
+          title: Trends
+        tags:
+          items:
+            type: string
+            enum:
+            - imperfect_debugging
+            - testing_effort
+            - fault_introduction
+            - s_shaped
+            - power_law
+          type: array
+          title: Tags
+        assumptions:
+          items:
+            type: string
+          type: array
+          title: Assumptions
+        references:
+          items:
+            $ref: '#/components/schemas/AdviceReference'
+          type: array
+          title: References
+      type: object
+      required:
+      - key
+      - name
+      - expression
+      - parameters
+      - data_kinds
+      - trends
+      - tags
+      - assumptions
+      - references
+      title: ModelCatalogEntry
     ModelInfo:
       properties:
         key:
@@ -3305,6 +4099,11 @@ components:
             type: string
           type: object
           title: Params
+        supports_grouped:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Supports Grouped
       type: object
       required:
       - key
@@ -4530,6 +5329,45 @@ components:
       - fun
       title: SolverTracePoint
       description: Raw parameter coordinates and negative log likelihood.
+    StoredAdviceModel:
+      properties:
+        key:
+          type: string
+          title: Key
+        display_name:
+          type: string
+          title: Display Name
+        expression:
+          type: string
+          title: Expression
+        scope:
+          type: string
+          enum:
+          - library
+          - experiment
+          title: Scope
+        source:
+          type: string
+          enum:
+          - user
+          - catalog
+          - ai
+          title: Source
+        retired_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Retired At
+      type: object
+      required:
+      - key
+      - display_name
+      - expression
+      - scope
+      - source
+      - retired_at
+      title: StoredAdviceModel
     Surface:
       properties:
         a_values:
