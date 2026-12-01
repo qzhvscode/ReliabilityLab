@@ -1,6 +1,6 @@
-# T7.8 数字来源与复现记录
+# T8.1 数字来源与复现记录
 
-计算基线为 main 的 `d51582a`。正文中的实验数值在该版本实跑得到。下表用文件名、行键及列名定位到每个数值。显示位数以正文为准，CSV 保留原精度。模型名、数据集名及 H 系列编号是标识符，教材和课件的页码、表号、式号按原编号引用。
+计算基线为 main 的 `8685e77`，包含 T7.6–T7.17。正文中的实验数值已在该版本实跑复核。下表用文件名、行键及列名定位到每个数值。显示位数以正文为准，CSV 保留原精度。模型名、数据集名及 H 系列编号是标识符，教材和课件的页码、表号、式号按原编号引用。
 
 ## 复现实验
 
@@ -12,7 +12,7 @@ $env:PYTHONIOENCODING = "utf-8"
 $env:OPENBLAS_NUM_THREADS = "1"
 $env:OMP_NUM_THREADS = "1"
 $py = (Resolve-Path ".\.venv\Scripts\python.exe").Path
-$out = Join-Path $PWD "reports\t78"
+$out = Join-Path $PWD "reports\t81"
 New-Item -ItemType Directory -Force $out | Out-Null
 git rev-parse --short HEAD > "$out\revision.txt"
 
@@ -55,7 +55,7 @@ rg -n '>= 0.5|^TIE =|^BUDGET_SECONDS' core/src/reliabilitylab/validation/rolling
 | 可靠性结论卡 · 设置 | 任务时长 1000，目标 0.9，bootstrap 200 次、种子 0、失败 0 | `conclude` → `sys1-conclude.txt` 的任务配置行。 |
 | 可靠性结论卡 · 估计量表 | 四行的点估计和两组区间全部字段 | 同一输出以 `remaining_failures`、`current_intensity`、`mission_reliability`、`time_to_target_reliability` 为行键，从 `value,delta_low,delta_high,bootstrap_low,bootstrap_high` 五列读数。 |
 | 失败与局限 | sys1g 上 $`b\to0`$ 的极限、参数为空及状态 | `fit sys1g --model go` → `sys1g-go.txt` 的唯一结果行，含 `status=not_identifiable`、`params={}` 和警告。 |
-| 测试与质量保证 | 本机 core 360、API 74 通过及 1 跳过、Web 36 通过。CI E2E 6 通过 | 下节列出命令和文件位置。 |
+| 测试与质量保证 | 基线 CI core 406、API 137、Web 44、E2E 14 项通过 | 下节列出命令和文件位置。 |
 
 ## 教材式号与固定引用
 
@@ -71,7 +71,7 @@ rg -n '>= 0.5|^TIE =|^BUDGET_SECONDS' core/src/reliabilitylab/validation/rolling
 
 ## 测试计数与环境
 
-复用上面的 `$py`、`$out` 和环境变量。本机 Web 命令使用同一源码版本下已安装依赖的 `web/`。本机 API 跳过的是无本机 MySQL 测试连接的用例。基线 CI 使用 MySQL 服务，API 全部通过。能占用测试端口时可本地运行最后一条 E2E 命令。本次本机端口已被其他进程使用，因此正文引用同一提交的 CI E2E。
+复用上面的 `$py`、`$out` 和环境变量。本机 Web 命令使用同一源码版本下已安装依赖的 `web/`。本机要执行 MySQL 用例时，应按 README 指定独立空测试库。端到端测试需占用演示端口，运行前先关闭演示。正文使用同一计算基线的 CI 实跑计数，CI 配有 MySQL 8。
 
 ```powershell
 & $py -m pytest core -q --basetemp "$out\tmp-core" > "$out\pytest-core.txt"
@@ -90,10 +90,31 @@ try {
 } finally {
     Pop-Location
 }
-gh run view 46121361849 --log | Select-String '360 passed|75 passed|36 passed|6 passed' | ForEach-Object Line > "$out\ci-summary.txt"
+gh run view 46564393582 --log |
+    ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } |
+    Select-String '406 passed|137 passed|44 passed|14 passed' |
+    ForEach-Object Line > "$out\ci-summary.txt"
 ```
 
-- `pytest-core.txt` 末行为 `360 passed`。`pytest-api.txt` 末行为 `74 passed, 1 skipped`。
-- `web-test.txt` 的 `Tests` 行为 `36 passed`。
-- `ci-summary.txt` 按任务查找 `core`、`api`、`web` 和 `e2e` 的结果。E2E 运行真实前后端并得到 `6 passed`。[基线 CI](https://github.com/qzhvscode/ReliabilityLab/actions/runs/46121361849)
+- `ci-summary.txt` 按任务查找 `core`、`api`、`web` 和 `e2e`，计数依次是 406、137、44、14。E2E 启动真实 API 和前端。[基线 CI](https://github.com/qzhvscode/ReliabilityLab/actions/runs/46564393582)
 - 若要单独复核报告 H1–H5 所述的测试路径，在 `core/tests` 查找 `test_rolling_no_leakage_and_refit`、`test_drift_is_detected_by_the_y_plot`、`test_card_reports_the_unreachable_share`、`test_leaky_weights_ignore_training_and_honest_weights_ignore_test`。完整报告和 CSV 对照见 `integration/test_report_run.py`。
+
+
+## 全量数字核对
+
+先完成上面的实验与 CI 取证，再执行以下命令。原始文本输出仍保留，核对脚本把其中的数字映射到原文件和行号，并使用全部 CSV 和 JSON 结果对十份文档逐份运行 `rlab check-numbers`。结果和人工复核说明见[数字核对记录](number-audit.md)。
+
+```powershell
+Save-Rlab 'sys1-iss' @('fit','sys1','--model','iss')
+Save-Rlab 'sys1g-recommend' @('recommend','sys1g')
+$history = foreach ($run in 40979651485,41765544251,43433240434) {
+    gh run view $run --log |
+        ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } |
+        Select-String '52 passed|98 passed|171 passed|19 passed' |
+        ForEach-Object Line
+}
+$history | Set-Content "$out\historical-ci.txt" -Encoding utf8
+& $py docs/course/scripts/audit_numbers.py "$out" "$out-audit"
+```
+
+模板格式由课程提供，本阶段核对的是仓库内 Markdown 定稿。
