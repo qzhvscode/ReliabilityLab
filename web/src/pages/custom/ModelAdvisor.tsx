@@ -204,7 +204,9 @@ export function ModelAdvisor() {
       <div style={{ overflowX: 'auto' }}><table className="academic-table"><thead>
         <tr><th>候选与来源</th><th>公式</th><th>训练内 MAE</th><th>验证与出处</th><th>选择</th></tr>
       </thead><tbody>{result.candidates.map(row => <tr key={row.id}>
-        <td>{row.rank ?? '—'} · {row.label}（{row.source === 'ai' ? 'AI' : '模型库'}）</td>
+        <td>{row.rank ?? '—'} · {row.label}（{row.source === 'ai' ? 'AI' : '模型库'}）
+          {row.equivalent_catalog_key && <span> · 与模型库 {row.equivalent_catalog_key} 等价</span>}
+        </td>
         <td><code>{row.expression ?? '—'}</code></td>
         <td>{row.score?.mae?.toPrecision(5) ?? '无'}（{row.score?.n_common ?? 0} 点）</td>
         <td><details><summary>查看验证</summary>

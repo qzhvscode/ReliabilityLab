@@ -13,6 +13,7 @@ import itertools
 import math
 import re
 from collections.abc import Callable
+from fractions import Fraction
 
 import numpy as np
 from scipy.optimize import brentq, minimize
@@ -130,6 +131,13 @@ class Formula:
         else:
             raise FormulaError("公式只能包含数字、参数、t、四则运算、乘方和允许的函数")
 
+    def equivalence_key(self) -> tuple:
+        """Canonical signature under supported algebraic rewrites and parameter renaming."""
+        return min(
+            _formula_key(self._body, dict(zip(self.params, order, strict=True)))
+            for order in itertools.permutations(range(len(self.params)))
+        )
+
     def dual(self, t: np.ndarray | float, values: dict[str, float]) -> Dual:
         """Return m(t) and dm/dt; domain errors surface as NaN or infinities."""
         time = np.asarray(t, dtype=float)
@@ -162,6 +170,62 @@ class Formula:
         slope = np.where(du == 0, 0.0, v * np.power(u, v - 1) * du)
         slope = slope + np.where(dv == 0, 0.0, value * np.log(u) * dv)
         return value, slope
+
+
+def _combine(operator: str, *terms: tuple) -> tuple:
+    parts = tuple(
+        sorted(part for term in terms for part in (term[1:] if term[0] == operator else (term,)))
+    )
+    return (operator, *parts)
+
+
+def _negate(term: tuple) -> tuple:
+    if term[0] == "number":
+        return ("number", -term[1])
+    if term[0] == "+":
+        return _combine("+", *(_negate(part) for part in term[1:]))
+    if term[0] == "neg":
+        return term[1]
+    return ("neg", term)
+
+
+def _formula_key(node: ast.AST, names: dict[str, int]) -> tuple:
+    """Conservative rewrites on a previously validated expression tree."""
+    match node:
+        case ast.Constant(value=value):
+            return ("number", Fraction(str(value)))
+        case ast.Name(id="t"):
+            return ("time",)
+        case ast.Name(id=name):
+            return ("parameter", names[name])
+        case ast.UnaryOp(op=op, operand=part):
+            value = _formula_key(part, names)
+            return _negate(value) if isinstance(op, ast.USub) else value
+        case ast.Call(func=ast.Name(id=name), args=[part]):
+            value = _formula_key(part, names)
+            if name == "expm1":
+                return _combine("+", ("exp", value), ("number", -1))
+            return (name, value)
+        case ast.BinOp(left=left, op=op, right=right):
+            a, b = _formula_key(left, names), _formula_key(right, names)
+            if isinstance(op, ast.Add):
+                return _combine("+", a, b)
+            if isinstance(op, ast.Sub):
+                return _combine("+", a, _negate(b))
+            if isinstance(op, ast.Div):
+                if b[0] == "number" and b[1] != 0:
+                    return _combine("*", a, ("number", Fraction(1) / b[1]))
+                negated = _negate(a)
+                if negated < a:
+                    return _negate(("Div", negated, b))
+            if isinstance(op, ast.Mult):
+                negative = (a[0] == "neg") != (b[0] == "neg")
+                product = _combine("*", a[1] if a[0] == "neg" else a, b[1] if b[0] == "neg" else b)
+                return _negate(product) if negative else product
+            if isinstance(op, ast.Pow) and a[0] == "*" and b in (("number", 2), ("number", 3)):
+                return _combine("*", *(("Pow", term, b) for term in a[1:]))
+            return (type(op).__name__, a, b)
+    raise AssertionError("Validated formula contains an unsupported node")
 
 
 def _newton(objective: Callable[[np.ndarray], float], z: np.ndarray) -> np.ndarray:

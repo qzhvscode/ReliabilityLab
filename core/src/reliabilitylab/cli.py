@@ -836,6 +836,18 @@ def recommend_models(
         typer.echo(f"表: {target}")
 
 
+@app.command("survey")
+def survey(
+    out: Annotated[Path, typer.Option(envvar="RLAB_SURVEY_DIR")] = Path("reports/survey"),
+) -> None:
+    """保存全体内置事件数据集的滚动评测对照。"""
+    from reliabilitylab.report.survey import write_survey
+
+    csv_path, html_path = write_survey(out)
+    typer.echo(f"CSV: {csv_path}")
+    typer.echo(f"HTML: {html_path}")
+
+
 @app.command("diagnose")
 def diagnose(
     dataset: str,

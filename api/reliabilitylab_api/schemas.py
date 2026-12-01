@@ -1099,6 +1099,7 @@ class AdviceCandidate(BaseModel):
     id: str
     source: Literal["catalog", "ai"]
     catalog_key: str | None = None
+    equivalent_catalog_key: str | None = None
     label: str
     expression: str | None
     rank: int | None = None

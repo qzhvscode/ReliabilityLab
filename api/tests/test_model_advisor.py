@@ -189,3 +189,63 @@ def test_ai_formula_with_unsupported_parameter_bounds_is_rejected():
         }
     )
     assert "无法表达参数 a" in proposal_constraint_issue(proposal, proposal.expression)
+
+
+def test_catalog_equivalent_ai_is_not_a_separate_recommendation(monkeypatch, settings):
+    from reliabilitylab.data.registry import dataset_sha256, load_dataset
+
+    from reliabilitylab_api import model_advisor
+    from reliabilitylab_api.schemas import ModelAdviceRequest
+
+    renamed = Proposal.model_validate(
+        {
+            "label": "Erlang",
+            "expression": "A*(1-exp(-(t*beta))*(1+t*beta+(t*beta)^2/2))",
+            "parameters": [
+                {"name": name, "meaning": name, "constraints": ">0"}
+                for name in ("A", "beta")
+            ],
+            "assumptions": [],
+            "rationale": "S 型",
+            "references": [],
+        }
+    )
+    explicit = renamed.model_copy(
+        update={"expression": None, "catalog_key": "erlang_3"}
+    )
+
+    async def fake_provider(*args, **kwargs):
+        return model_advisor.ProviderAdvice(
+            "ok",
+            candidates=(
+                model_advisor.ProposalCheck(1, renamed),
+                model_advisor.ProposalCheck(2, explicit),
+            ),
+        )
+
+    monkeypatch.setattr(model_advisor, "request_model_proposals", fake_provider)
+    result = asyncio.run(
+        model_advisor.evaluate_advice_job(
+            settings,
+            load_dataset("tohma"),
+            dataset_sha256("tohma"),
+            ModelAdviceRequest(n_train=83, tags=["s_shaped"], use_ai=True),
+            lambda *args: None,
+        )
+    )
+    rows = {row["id"]: row for row in result["candidates"]}
+    assert rows["erlang_3"]["rank"] is not None
+    for key in ("ai_1", "ai_2"):
+        assert rows[key]["equivalent_catalog_key"] == "erlang_3"
+        assert rows[key]["rank"] is None and rows[key]["score"] is None
+        assert rows[key]["verification"][0]["step"] == "equivalence"
+
+
+def test_equivalence_rewrites_expm1_without_conflating_distinct_models():
+    from reliabilitylab.models.formula import Formula
+
+    catalog = Formula("a*(-expm1(-b*t))+c*(t+expm1(-b*t)/b)")
+    equivalent = Formula("q*(1-exp(-k*t))+r*(t-(1-exp(-k*t))/k)")
+    different = Formula("q*(1-exp(-k*t))+r*(t-(1-exp(-k*t))/(2*k))")
+    assert catalog.equivalence_key() == equivalent.equivalence_key()
+    assert catalog.equivalence_key() != different.equivalence_key()

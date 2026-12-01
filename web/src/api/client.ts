@@ -32,6 +32,7 @@ import type {
   Prequential,
   Profile,
   SolverTrace,
+  SurveySnapshot,
   SimulationJob,
   SimulationRequest,
   UploadPreview,
@@ -139,6 +140,7 @@ const advicePath = (name: string, id?: string) =>
   (id ? '/' + encodeURIComponent(id) : '');
 
 export const api = {
+  getSurvey: () => request<SurveySnapshot>('/survey'),
   async downloadExperimentBundle(id: number): Promise<void> {
     const endpoint = '/experiments/' + encodeURIComponent(id) + '/bundle';
     const response = await fetch(API_BASE + endpoint, { headers: { Accept: 'application/zip' } });

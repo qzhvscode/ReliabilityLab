@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/survey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取已生成的多数据集评测
+         * @description 读取 RLAB_SURVEY_DIR 中的 survey.csv。在仓库根目录运行 rlab survey 默认写入 reports/survey，API 默认读取同一目录。若使用 --out 或从其他目录运行，请将 API 的 RLAB_SURVEY_DIR 设为输出目录的绝对路径。请求不会触发拟合或评测。
+         */
+        get: operations["survey_snapshot_survey_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -858,6 +878,8 @@ export interface components {
             source: "catalog" | "ai";
             /** Catalog Key */
             catalog_key?: string | null;
+            /** Equivalent Catalog Key */
+            equivalent_catalog_key?: string | null;
             /** Label */
             label: string;
             /** Expression */
@@ -2720,6 +2742,81 @@ export interface components {
             mle: number[] | null;
         };
         /**
+         * SurveyOmission
+         * @description Model omitted from the survey and the reason for exclusion.
+         */
+        SurveyOmission: {
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * SurveyRow
+         * @description Rolling comparison and status totals for one event dataset.
+         */
+        SurveyRow: {
+            /** Dataset */
+            dataset: string;
+            /** N */
+            n: number;
+            /** Unit */
+            unit: string;
+            /** Trend */
+            trend: string;
+            /** Primary */
+            primary: string[];
+            /** Start */
+            start: number | null;
+            /** Comparable N */
+            comparable_n: number;
+            /** Best Model */
+            best_model: string | null;
+            /** Best Mae */
+            best_mae: number | null;
+            /** Fit Statuses */
+            fit_statuses: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Prediction Statuses */
+            prediction_statuses: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Excluded Coverage */
+            excluded_coverage: {
+                [key: string]: number;
+            };
+            /** Warning */
+            warning: string;
+        };
+        /**
+         * SurveySnapshot
+         * @description Report generation settings and the computed per-dataset rows.
+         */
+        SurveySnapshot: {
+            /**
+             * Generated At Utc
+             * Format: date-time
+             */
+            generated_at_utc: string;
+            /** Models */
+            models: string[];
+            /** Start Rule */
+            start_rule: string;
+            /** Refit Every */
+            refit_every: number;
+            /** Omitted */
+            omitted: components["schemas"]["SurveyOmission"][];
+            /** Note */
+            note: string;
+            /** Rows */
+            rows: components["schemas"]["SurveyRow"][];
+        };
+        /**
          * TrendInfo
          * @description Heuristic trend verdict and the evidence behind it.
          */
@@ -2831,6 +2928,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    survey_snapshot_survey_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveySnapshot"];
+                };
+            };
+            /** @description 尚无报告。code = survey_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无法读取报告。code = invalid_survey */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;

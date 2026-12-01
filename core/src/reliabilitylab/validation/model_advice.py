@@ -19,6 +19,7 @@ from reliabilitylab.validation.rolling import RollingSpec, run_rolling
 BUILTIN_FEATURES = frozenset({"s_shaped"})
 VALIDATION_FRACTION = 0.2
 MIN_COMMON_POINTS = 5
+RANK_TIE = 0.001
 
 
 @dataclass(frozen=True)
@@ -263,7 +264,14 @@ def rank_model_candidates(
         ),
         key=lambda item: (scores[item.score.key].mae, item.key),
     )
-    ranks = {item.key: rank for rank, item in enumerate(ranked, 1)}
+    ranks = {}
+    group_min = None
+    for position, item in enumerate(ranked, 1):
+        mae = scores[item.score.key].mae
+        if group_min is None or mae > group_min * (1 + RANK_TIE):
+            group_min = mae
+            rank = position
+        ranks[item.key] = rank
     proposals = [
         replace(
             item,

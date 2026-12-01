@@ -109,3 +109,23 @@ def test_only_enough_common_points_allow_ranking(monkeypatch, n_common):
     else:
         assert row.rank == 1
         assert row.reason is None
+
+
+def test_advice_uses_anchored_ties_and_competition_ranks(monkeypatch):
+    from reliabilitylab.validation import model_advice
+
+    data = from_failure_times(range(1, 12), unit="days")
+    assessment = FitAssessment(True, (), 11, 7, "failure_interval", "STABLE", (), ())
+    prepared = PreparedAdvice(assessment, data, 4, 0, {})
+    offsets = {"FIRST": 100.0, "NEAR": 100.099, "OUTSIDE": 100.101}
+
+    def evaluate(factory, *_):
+        return ModelScore(factory.name, "ok"), dict.fromkeys(
+            range(4, 11), 1 + offsets[factory.name]
+        )
+
+    monkeypatch.setattr(model_advice, "_evaluate", evaluate)
+    _, rows = rank_model_candidates(
+        prepared, [CandidateFormula(key.lower(), "a*t") for key in offsets]
+    )
+    assert [row.rank for row in rows] == [1, 1, 3]

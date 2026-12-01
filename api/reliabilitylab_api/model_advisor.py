@@ -334,9 +334,13 @@ async def evaluate_advice_job(
         web_search=request.web_search,
     )
     catalog = {entry.key: entry for entry in CATALOG}
+    equivalents = {
+        Formula(entry.expression).equivalence_key(): entry for entry in CATALOG
+    }
     formulas = []
     rows = {}
-    for entry in entries[:5]:
+
+    def add_catalog(entry):
         formulas.append(CandidateFormula(entry.key, entry.expression))
         rows[entry.key] = {
             "id": entry.key,
@@ -348,6 +352,9 @@ async def evaluate_advice_job(
             "assumptions": list(entry.assumptions),
             "references": [asdict(item) for item in entry.references],
         }
+
+    for entry in entries[:5]:
+        add_catalog(entry)
     for checked in provider.candidates:
         key = f"ai_{checked.index}"
         proposal = checked.proposal
@@ -405,7 +412,29 @@ async def evaluate_advice_job(
                     {"step": "structure", "status": "rejected", "reason": issue}
                 ]
             else:
-                formulas.append(CandidateFormula(key, expression))
+                try:
+                    equivalent = (
+                        catalog[proposal.catalog_key]
+                        if proposal.catalog_key
+                        else equivalents.get(Formula(expression).equivalence_key())
+                    )
+                except FormulaError:
+                    equivalent = None  # Let the core report the parser failure.
+                if equivalent is not None:
+                    row["equivalent_catalog_key"] = equivalent.key
+                    row["verification"] = [
+                        {
+                            "step": "equivalence",
+                            "status": "skipped",
+                            "reason": (
+                                f"与模型库条目 {equivalent.name} 等价，按库条目比较"
+                            ),
+                        }
+                    ]
+                    if equivalent.key not in rows and kind in equivalent.data_kinds:
+                        add_catalog(equivalent)
+                else:
+                    formulas.append(CandidateFormula(key, expression))
     assessment, ranked = rank_model_candidates(
         prepared,
         formulas,

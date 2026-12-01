@@ -5,6 +5,33 @@ info:
     和 inf 一律序列化为 null，并保留 status。
   version: 0.3.1
 paths:
+  /survey:
+    get:
+      tags:
+      - survey
+      summary: 读取已生成的多数据集评测
+      description: 读取 RLAB_SURVEY_DIR 中的 survey.csv。在仓库根目录运行 rlab survey 默认写入 reports/survey，API 默认读取同一目录。若使用
+        --out 或从其他目录运行，请将 API 的 RLAB_SURVEY_DIR 设为输出目录的绝对路径。请求不会触发拟合或评测。
+      operationId: survey_snapshot_survey_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SurveySnapshot'
+        '404':
+          description: 尚无报告。code = survey_not_found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: 无法读取报告。code = invalid_survey
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /health:
     get:
       tags:
@@ -1742,6 +1769,11 @@ components:
           - type: string
           - type: 'null'
           title: Catalog Key
+        equivalent_catalog_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Equivalent Catalog Key
         label:
           type: string
           title: Label
@@ -5054,6 +5086,137 @@ components:
       - mle
       title: Surface
       description: GO log-likelihood surface around the MLE.
+    SurveyOmission:
+      properties:
+        model:
+          type: string
+          title: Model
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - model
+      - reason
+      title: SurveyOmission
+      description: Model omitted from the survey and the reason for exclusion.
+    SurveyRow:
+      properties:
+        dataset:
+          type: string
+          title: Dataset
+        n:
+          type: integer
+          title: N
+        unit:
+          type: string
+          title: Unit
+        trend:
+          type: string
+          title: Trend
+        primary:
+          items:
+            type: string
+          type: array
+          title: Primary
+        start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Start
+        comparable_n:
+          type: integer
+          title: Comparable N
+        best_model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Best Model
+        best_mae:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Best Mae
+        fit_statuses:
+          additionalProperties:
+            additionalProperties:
+              type: integer
+            type: object
+          type: object
+          title: Fit Statuses
+        prediction_statuses:
+          additionalProperties:
+            additionalProperties:
+              type: integer
+            type: object
+          type: object
+          title: Prediction Statuses
+        excluded_coverage:
+          additionalProperties:
+            type: number
+          type: object
+          title: Excluded Coverage
+        warning:
+          type: string
+          title: Warning
+      type: object
+      required:
+      - dataset
+      - n
+      - unit
+      - trend
+      - primary
+      - start
+      - comparable_n
+      - best_model
+      - best_mae
+      - fit_statuses
+      - prediction_statuses
+      - excluded_coverage
+      - warning
+      title: SurveyRow
+      description: Rolling comparison and status totals for one event dataset.
+    SurveySnapshot:
+      properties:
+        generated_at_utc:
+          type: string
+          format: date-time
+          title: Generated At Utc
+        models:
+          items:
+            type: string
+          type: array
+          title: Models
+        start_rule:
+          type: string
+          title: Start Rule
+        refit_every:
+          type: integer
+          title: Refit Every
+        omitted:
+          items:
+            $ref: '#/components/schemas/SurveyOmission'
+          type: array
+          title: Omitted
+        note:
+          type: string
+          title: Note
+        rows:
+          items:
+            $ref: '#/components/schemas/SurveyRow'
+          type: array
+          title: Rows
+      type: object
+      required:
+      - generated_at_utc
+      - models
+      - start_rule
+      - refit_every
+      - omitted
+      - note
+      - rows
+      title: SurveySnapshot
+      description: Report generation settings and the computed per-dataset rows.
     TrendInfo:
       properties:
         category:

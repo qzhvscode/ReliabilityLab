@@ -202,3 +202,10 @@ test('离线模型推荐：选定、运行、入库并在新实验中使用', as
   await page.goto(href!);
   await expect(page.getByText(/选定之后的评估/)).toBeVisible();
 });
+
+test('横向报告尚未生成时提示运行 CLI', async ({ page }) => {
+  await page.goto('/datasets');
+  await page.getByRole('link', { name: '横向报告' }).click();
+  await expect(page.getByRole('heading', { name: '多数据集滚动评测' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('rlab survey --out reports/survey');
+});
