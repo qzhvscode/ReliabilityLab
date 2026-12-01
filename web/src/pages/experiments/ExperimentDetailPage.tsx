@@ -1,3 +1,4 @@
+import { ChartAnnotations, TalkDownload } from '../../components/common/ChartAnnotations';
 import { AssistantPanel } from './AssistantPanel';
 /**
  * 实验详情页面 (/experiments/:id)
@@ -352,6 +353,7 @@ export const ExperimentDetailPage: React.FC = () => {
                 setDownloading(false);
               }
             }}>{downloading ? '正在下载…' : '下载可复现包'}</button>
+            <TalkDownload target={{ experiment: String(experiment.id) }} />
             <Link to={`/diagnose?experiment_id=${experiment.id}`} className="btn btn-sm">
               序贯诊断 →
             </Link>
@@ -584,6 +586,7 @@ export const ExperimentDetailPage: React.FC = () => {
             <div className="chart-header">
               <span className="chart-no">图 1</span>
               <span className="chart-title">累计失效均值函数拟合 (m(t))</span>
+              <ChartAnnotations page="experiment" chart="fit" id={String(experiment.id)} />
             </div>
             <EChart options={cumulativeFitChartOption} height={340} />
             <div className="chart-note">
@@ -602,6 +605,7 @@ export const ExperimentDetailPage: React.FC = () => {
             <div className="chart-header">
               <span className="chart-no">图 2</span>
               <span className="chart-title">失效间隔点预测对比</span>
+              <ChartAnnotations page="experiment" chart="prediction" id={String(experiment.id)} />
             </div>
             {isPredLoading ? (
               <div style={{ padding: '80px', textAlign: 'center' }}>载入逐点预测数据...</div>

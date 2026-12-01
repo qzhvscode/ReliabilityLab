@@ -4,6 +4,68 @@
  */
 
 export interface paths {
+    "/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取图表批注
+         * @description dataset 支持 cumulative、observations、laplace、mean_interval；experiment 支持 fit、prediction。object_kind 须与 page 一致。
+         */
+        get: operations["find_annotations_annotations_get"];
+        put?: never;
+        /**
+         * 新增图表批注
+         * @description dataset 支持 cumulative、observations、laplace、mean_interval；experiment 支持 fit、prediction。object_kind 须与 page 一致。
+         */
+        post: operations["create_annotation_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/annotations/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除批注 */
+        delete: operations["remove_annotation_annotations__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** 修改批注正文 */
+        patch: operations["change_annotation_annotations__note_id__patch"];
+        trace?: never;
+    };
+    "/export/talk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 下载 Markdown 答辩讲稿
+         * @description 按页面顺序导出图表、原样系统解读和本人批注。至少指定数据集或实验。
+         */
+        get: operations["export_talk_export_talk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/survey": {
         parameters: {
             query?: never;
@@ -755,6 +817,67 @@ export interface components {
             aic: number | null;
             /** Log Lik */
             log_lik: number | null;
+        };
+        /** AnnotationCreate */
+        AnnotationCreate: {
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "dataset" | "experiment";
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "cumulative" | "observations" | "laplace" | "mean_interval" | "fit" | "prediction";
+            /**
+             * Object Kind
+             * @enum {string}
+             */
+            object_kind: "dataset" | "experiment";
+            /** Object Id */
+            object_id: string;
+            /** Body */
+            body: string;
+        };
+        /** AnnotationOut */
+        AnnotationOut: {
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "dataset" | "experiment";
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "cumulative" | "observations" | "laplace" | "mean_interval" | "fit" | "prediction";
+            /**
+             * Object Kind
+             * @enum {string}
+             */
+            object_kind: "dataset" | "experiment";
+            /** Object Id */
+            object_id: string;
+            /** Body */
+            body: string;
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AnnotationUpdate */
+        AnnotationUpdate: {
+            /** Body */
+            body: string;
         };
         /** AssistantConclusionRequest */
         AssistantConclusionRequest: {
@@ -2544,6 +2667,206 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    find_annotations_annotations_get: {
+        parameters: {
+            query: {
+                page: "dataset" | "experiment";
+                chart: "cumulative" | "observations" | "laplace" | "mean_interval" | "fit" | "prediction";
+                object_kind: "dataset" | "experiment";
+                object_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"][];
+                };
+            };
+            /** @description 无效页面、图表、对象标识或正文。code = invalid_annotation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_annotation_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description 未找到目标。code = unknown_dataset / unknown_experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无效页面、图表、对象标识或正文。code = invalid_annotation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_annotation_annotations__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未找到批注。code = unknown_annotation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无效页面、图表、对象标识或正文。code = invalid_annotation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_annotation_annotations__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationOut"];
+                };
+            };
+            /** @description 未找到批注。code = unknown_annotation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无效页面、图表、对象标识或正文。code = invalid_annotation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_talk_export_talk_get: {
+        parameters: {
+            query?: {
+                dataset?: string | null;
+                experiment?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            /** @description 未找到目标。code = unknown_dataset / unknown_experiment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无效导出目标。code = invalid_talk_target */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     survey_snapshot_survey_get: {
         parameters: {
             query?: never;

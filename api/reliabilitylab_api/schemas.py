@@ -5,9 +5,9 @@ filled with ``None``; the accompanying status string remains authoritative.
 """
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class RequestModel(BaseModel):
@@ -1009,3 +1009,37 @@ class AssistantResponse(BaseModel):
     sent_context: str = Field(
         description="逐字返回本次发送并参与数字核对的 JSON 摘要。"
     )
+
+
+AnnotationPage = Literal["dataset", "experiment"]
+AnnotationChart = Literal[
+    "cumulative", "observations", "laplace", "mean_interval", "fit", "prediction"
+]
+AnnotationBody = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)
+]
+
+
+class AnnotationTarget(RequestModel):
+    """A chart scoped to the dataset name or experiment ID shown on its page."""
+
+    page: AnnotationPage
+    chart: AnnotationChart
+    object_kind: Literal["dataset", "experiment"]
+    object_id: str = Field(min_length=1, max_length=100)
+
+
+class AnnotationCreate(AnnotationTarget):
+    body: AnnotationBody
+
+
+class AnnotationUpdate(RequestModel):
+    body: AnnotationBody
+
+
+class AnnotationOut(AnnotationCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    created_at: datetime
+    updated_at: datetime
