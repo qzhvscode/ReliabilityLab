@@ -2,12 +2,15 @@
 
 import math
 import os
+from datetime import datetime
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from reliabilitylab.experiment import ExperimentSpec, run_experiment
 from reliabilitylab.models.base import FitStatus, PredStatus
 from reliabilitylab_api.models import Dataset, Experiment, Observation
@@ -57,8 +60,43 @@ def test_migration_upgrade_and_downgrade():
 
 
 def exercise_roundtrip(engine):
+    from sqlalchemy import MetaData, Table
+
     with engine.begin() as connection:
-        migrate(connection, "up")
+        config = Config(str(API_ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        assert ScriptDirectory.from_config(config).get_heads() == ["0006_model_advice"]
+        command.upgrade(config, "0005_annotations")
+        notes = Table("annotations", MetaData(), autoload_with=connection)
+        now = datetime(2026, 1, 1)
+        connection.execute(
+            notes.insert().values(
+                page="dataset",
+                chart="cumulative",
+                object_kind="dataset",
+                object_id="ntds",
+                body="批注在 0006 升降级后仍应保留",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        table = Table("custom_models", MetaData(), autoload_with=connection)
+        connection.execute(
+            table.insert().values(
+                key="legacy", expression="a*t", created_at=datetime(2026, 1, 1)
+            )
+        )
+        command.upgrade(config, "head")
+        assert MigrationContext.configure(connection).get_current_heads() == (
+            "0006_model_advice",
+        )
+        table = Table("custom_models", MetaData(), autoload_with=connection)
+        row = connection.execute(select(table)).one()
+        assert (row.display_name, row.scope, row.source) == (
+            "legacy",
+            "library",
+            "user",
+        )
     with Session(engine) as session, session.begin():
         n = import_datasets(session)
         count = session.scalar(select(func.count()).select_from(Observation))
@@ -137,7 +175,21 @@ def exercise_roundtrip(engine):
         with pytest.raises(LookupError):
             load_experiment(session, -1)
     with engine.begin() as connection:
-        migrate(connection, "down")
+        config = Config(str(API_ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0005_annotations")
+        assert MigrationContext.configure(connection).get_current_heads() == (
+            "0005_annotations",
+        )
+        table = Table("custom_models", MetaData(), autoload_with=connection)
+        assert "scope" not in table.c
+        assert connection.execute(select(table.c.key)).scalar_one() == "legacy"
+        notes = Table("annotations", MetaData(), autoload_with=connection)
+        assert connection.execute(select(notes.c.body)).scalar_one() == (
+            "批注在 0006 升降级后仍应保留"
+        )
+        command.downgrade(config, "base")
+        assert set(inspect(connection).get_table_names()) <= {"alembic_version"}
 
 
 def test_sqlite_repository():

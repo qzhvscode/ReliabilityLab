@@ -51,12 +51,13 @@ class JobState:
     finished_at: datetime | None = None
     experiment_id: int | None = None
     error: str | None = None
+    advice: dict | None = None
     cancel_requested: bool = False
     simulation_report: SimulationReport | None = None
 
 
 Work = Callable[
-    [Callable[[Progress], None], Callable[[], None]], int | SimulationReport
+    [Callable[[Progress], None], Callable[[], None]], int | SimulationReport | dict
 ]
 """Background work returns a saved experiment ID or an in-memory result."""
 
@@ -115,7 +116,7 @@ class JobManager:
             return [
                 e.state
                 for e in reversed(self._jobs.values())
-                if e.state.mode != "simulation"
+                if e.state.mode not in ("simulation", "model_advice")
             ]
 
     def cancel(self, job_id: str, *, simulation: bool = False) -> JobState | None:
@@ -174,10 +175,13 @@ class JobManager:
         changes: dict[str, object]
         try:
             result = work(on_progress, before_save)
-            if isinstance(result, SimulationReport):
-                changes = {"status": "done", "simulation_report": result}
+            changes = {"status": "done"}
+            if isinstance(result, dict):
+                changes["advice"] = result
+            elif isinstance(result, SimulationReport):
+                changes["simulation_report"] = result
             else:
-                changes = {"status": "done", "experiment_id": result}
+                changes["experiment_id"] = result
         except RunCancelled:
             changes = {"status": "cancelled"}
         except JobFailed as exc:

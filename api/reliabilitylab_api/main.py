@@ -7,6 +7,7 @@ so the same result object feeds the CLI, the database and HTTP.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -22,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any
+from uuid import uuid4
 
 from fastapi import (
     Depends,
@@ -80,10 +82,17 @@ from reliabilitylab.experiment import (
 )
 from reliabilitylab.extensions import check_formula, check_key, load_plugins_from_env
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
-from reliabilitylab.models.formula import Formula, FormulaError, formula_model
+from reliabilitylab.models.catalog import CATALOG
+from reliabilitylab.models.formula import (
+    Formula,
+    FormulaError,
+    FormulaNHPP,
+    formula_model,
+)
 from reliabilitylab.models.registry import register_model, unregister_model
 from reliabilitylab.report.talk import TalkChart, render_talk
 from reliabilitylab.validation.metrics import MetricSet, compute_metrics
+from reliabilitylab.validation.model_advice import advice_training_data
 from reliabilitylab.validation.prequential import plr, u_plot, y_plot
 from reliabilitylab.validation.profile import (
     Profile as CoreProfile,
@@ -136,6 +145,7 @@ from reliabilitylab_api.assistant import (
 from reliabilitylab_api.bundle_hook import BundleExportError, export_saved_bundle
 from reliabilitylab_api.config import Settings, SurveySettings
 from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
+from reliabilitylab_api.model_advisor import evaluate_advice_job
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
 from reliabilitylab_api.repository import (
     dataset_names,
@@ -192,6 +202,10 @@ from reliabilitylab_api.schemas import (
     LaplacePoint,
     MeanTest,
     MetricValue,
+    ModelAdviceJob,
+    ModelAdviceRequest,
+    ModelAdviceSelection,
+    ModelCatalogEntry,
     ModelInfo,
     NumberCheck,
     NumberCheckRequest,
@@ -218,6 +232,7 @@ from reliabilitylab_api.schemas import (
     SimulationJob,
     SimulationRequest,
     SolverTrace,
+    StoredAdviceModel,
     Surface,
     TrendInfo,
     UploadPreview,
@@ -730,6 +745,8 @@ def _comparison_payload(experiment_id: int, detail: dict[str, Any]) -> Compariso
     return Comparison(
         experiment_id=experiment_id,
         mode=detail["mode"],
+        evaluation_target=detail["spec"].get("evaluation_target"),
+        selected_evaluation=bool(detail["spec"].get("selection")),
         scopes=ComparisonScopes(
             all=build("all"), common=build("common"), comparable=build("comparable")
         ),
@@ -988,7 +1005,12 @@ def _sync_custom(session: Session) -> None:
     never executed. Models registered by local plugins are not touched.
     """
     stored = {
-        row.key: row.expression for row in session.scalars(select(CustomModel)).all()
+        row.key: row.expression
+        for row in session.scalars(
+            select(CustomModel).where(
+                CustomModel.scope == "library", CustomModel.retired_at.is_(None)
+            )
+        ).all()
     }
     with _CUSTOM_LOCK:
         for key in set(_CUSTOM) - set(stored):
@@ -1674,6 +1696,36 @@ LimitParam = Annotated[int, Query(ge=1, le=100, description="最多返回条数"
 ModelFilter = Annotated[str | None, Query(description="按模型过滤，例如 jm")]
 
 
+def _supports_grouped(key: str, registry: dict) -> bool:
+    return key in ("go", "iss") or isinstance(registry[key](), FormulaNHPP)
+
+
+def _formula_snapshot(expression: str, source: str, source_detail: dict | None) -> dict:
+    return {
+        "expression": expression,
+        "sha256": hashlib.sha256(expression.encode("utf-8")).hexdigest(),
+        "source": source,
+        "source_detail": source_detail,
+    }
+
+
+def _advice_job_out(state: JobState) -> ModelAdviceJob:
+    return ModelAdviceJob(
+        id=state.id,
+        status=state.status,
+        stage=state.model,
+        done=state.done,
+        total=state.total,
+        cancel_requested=state.cancel_requested,
+        error=state.error,
+        result=state.advice,
+    )
+
+
+def _stored_advice_model(row: CustomModel) -> StoredAdviceModel:
+    return StoredAdviceModel.model_validate(row, from_attributes=True)
+
+
 def _experiment_spec(payload: ExperimentRequest, session: Session) -> ExperimentSpec:
     """Validate a request against the registry and build a core specification."""
     if payload.dataset not in set(dataset_names(session)):
@@ -1694,11 +1746,10 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
         raise
     except ValueError as exc:
         raise HTTPException(422, f"数据集读取失败：{exc}") from exc
-    if not isinstance(data, EventData):
-        raise HTTPException(
-            422, f"数据集 {payload.dataset} 为分组数据，实验仅支持事件数据"
-        )
-    n = data.n
+    grouped = isinstance(data, GroupedData)
+    if grouped and any(not _supports_grouped(key, registry) for key in names):
+        raise HTTPException(422, "分组评测支持 GO、ISS 和已准入的公式模型")
+    n = len(data.counts) if grouped else data.n
     if payload.mode == "holdout":
         if payload.n_train is None or payload.n_test is None:
             raise HTTPException(422, "holdout 模式需要 n_train 与 n_test")
@@ -1715,7 +1766,9 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
         if payload.n_train is not None or payload.n_test is not None:
             raise HTTPException(422, "rolling 模式不接受 n_train 或 n_test")
         rolling = RollingSpec(
-            start=payload.rolling.start if payload.rolling else None,
+            start=payload.rolling.start
+            if payload.rolling and payload.rolling.start is not None
+            else max(math.ceil(n / 2), 20),
             refit_every=payload.rolling.refit_every if payload.rolling else 1,
             end=payload.rolling.end if payload.rolling else None,
         )
@@ -1725,8 +1778,17 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
         end = rolling.end if rolling.end is not None else n
         if not 1 <= start < end <= n:
             raise HTTPException(422, f"窗口越界：需满足 1 ≤ start < end ≤ {n}")
+    snapshots = {}
+    for name in names:
+        row = session.get(CustomModel, name)
+        if row is not None:
+            snapshots[name] = _formula_snapshot(
+                row.expression, row.source, row.source_detail
+            )
     return ExperimentSpec(
         dataset=payload.dataset,
+        formula_snapshots=snapshots,
+        evaluation_target="interval_failure_count" if grouped else "failure_interval",
         models=tuple(names),
         mode=payload.mode,
         n_train=payload.n_train,
@@ -1741,12 +1803,12 @@ def _experiment_spec(payload: ExperimentRequest, session: Session) -> Experiment
 def _run(
     spec: ExperimentSpec,
     source: str,
-    data: EventData,
+    data: EventData | GroupedData,
     sha256: str,
     on_progress: Callable[[Progress], None] | None = None,
 ) -> ExperimentResult:
     """Run one validated specification, recording what diagnostics need."""
-    record = spec.mode == "rolling"
+    record = spec.mode == "rolling" and isinstance(data, EventData)
     injected = {} if source == "builtin" else {"data": data, "sha256": sha256}
     return run_experiment(
         spec,
@@ -1907,6 +1969,14 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 ApiError(
                     422, "invalid_simulation_request", "模拟请求格式或数值范围不合法"
                 ),
+            )
+        if request.scope.get("endpoint") in (
+            create_model_advice_job,
+            select_advised_model,
+        ):
+            return _api_error(
+                request,
+                ApiError(422, "invalid_model_advice", "模型推荐或选定请求格式无效"),
             )
         if request.scope.get("endpoint") is experiment_assistant:
             return _api_error(
@@ -2869,6 +2939,272 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             },
         )
 
+    @application.get(
+        "/model-catalog", response_model=list[ModelCatalogEntry], tags=["models"]
+    )
+    def list_model_catalog() -> list[ModelCatalogEntry]:
+        return [ModelCatalogEntry.model_validate(asdict(entry)) for entry in CATALOG]
+
+    def get_advice(name: str, job_id: str) -> JobState:
+        state = jobs.get(job_id)
+        if state is None or state.mode != "model_advice" or state.dataset != name:
+            raise ApiError(404, "unknown_job", "没有这个数据集的推荐任务")
+        return state
+
+    @application.post(
+        "/datasets/{name}/model-advice-jobs",
+        response_model=ModelAdviceJob,
+        status_code=202,
+        tags=["models"],
+        responses={422: {"model": ErrorResponse}, 429: {"model": ErrorResponse}},
+    )
+    def create_model_advice_job(
+        name: str,
+        payload: ModelAdviceRequest,
+        session: SessionDep,
+        settings: Annotated[AssistantSettings, Depends(assistant_settings)],
+    ) -> ModelAdviceJob:
+        data, _, sha = _resolve_dataset(session, name)
+        if payload.web_search and not payload.use_ai:
+            raise ApiError(422, "invalid_model_advice", "联网检索需要启用 AI")
+        try:
+            advice_training_data(data, payload.n_train)
+        except ValueError as exc:
+            raise ApiError(
+                422, "invalid_training_split", str(exc), field="n_train"
+            ) from exc
+
+        def work(on_progress, before_save) -> dict:
+            result = asyncio.run(
+                evaluate_advice_job(
+                    settings,
+                    data,
+                    sha,
+                    payload,
+                    lambda stage, done, total: on_progress(
+                        Progress(stage, 0, 1, done, total)
+                    ),
+                )
+            )
+            before_save()
+            return result
+
+        try:
+            return _advice_job_out(jobs.submit(name, "model_advice", (), work))
+        except TooManyJobs as exc:
+            raise ApiError(429, "too_many_jobs", "后台任务队列已满") from exc
+
+    @application.get(
+        "/datasets/{name}/model-advice-jobs/{job_id}",
+        response_model=ModelAdviceJob,
+        tags=["models"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def read_model_advice_job(name: str, job_id: str) -> ModelAdviceJob:
+        return _advice_job_out(get_advice(name, job_id))
+
+    @application.delete(
+        "/datasets/{name}/model-advice-jobs/{job_id}",
+        response_model=ModelAdviceJob,
+        tags=["models"],
+        responses={404: {"model": ErrorResponse}},
+    )
+    def cancel_model_advice_job(name: str, job_id: str) -> ModelAdviceJob:
+        get_advice(name, job_id)
+        state = jobs.cancel(job_id)
+        if state is None:
+            raise ApiError(404, "unknown_job", "推荐任务已过期")
+        return _advice_job_out(state)
+
+    @application.post(
+        "/datasets/{name}/model-advice-jobs/{job_id}/select",
+        response_model=JobOut,
+        status_code=202,
+        tags=["models"],
+        responses={code: {"model": ErrorResponse} for code in (404, 409, 422, 429)},
+    )
+    def select_advised_model(
+        name: str,
+        job_id: str,
+        payload: ModelAdviceSelection,
+        request: Request,
+        session: SessionDep,
+    ) -> JobOut:
+        state = get_advice(name, job_id)
+        advice = state.advice
+        if state.status != "done" or advice is None:
+            raise ApiError(409, "advice_not_ready", "推荐任务尚未产生可用候选")
+        chosen = next(
+            (row for row in advice["candidates"] if row["id"] == payload.candidate_id),
+            None,
+        )
+        if not chosen or chosen["rank"] is None or not chosen["expression"]:
+            raise ApiError(409, "candidate_not_selectable", "该候选没有通过训练内验证")
+        data, _, sha = _resolve_dataset(session, name)
+        if sha != advice["dataset_sha256"]:
+            raise ApiError(
+                409, "advice_dataset_changed", "数据集已更新，请重新寻找候选"
+            )
+        supplied = payload.experiment
+        n_train = advice["assessment"]["n_train"]
+        rolling = supplied.rolling
+        if (
+            supplied.dataset != name
+            or (
+                supplied.n_train
+                if supplied.mode == "holdout"
+                else rolling.start
+                if rolling
+                else None
+            )
+            != n_train
+        ):
+            raise ApiError(
+                422, "selection_split_mismatch", "实验须沿用推荐任务的训练边界"
+            )
+        if supplied.mode == "rolling" and (
+            supplied.n_train is not None or supplied.n_test is not None
+        ):
+            raise ApiError(
+                422, "invalid_selection_window", "滚动模式只接受 rolling 窗口"
+            )
+        if supplied.mode == "holdout" and rolling is not None:
+            raise ApiError(
+                422, "invalid_selection_window", "留出模式不接受 rolling 窗口"
+            )
+        grouped = isinstance(data, GroupedData)
+        n = len(data.counts) if grouped else data.n
+        end = (
+            n_train + (supplied.n_test or 0)
+            if supplied.mode == "holdout"
+            else rolling.end
+            if rolling and rolling.end is not None
+            else n
+        )
+        if not n_train < end <= n:
+            raise ApiError(422, "invalid_selection_window", "选定后的评估窗口越界")
+        names = tuple(key.strip().lower() for key in supplied.models)
+        _sync_custom(session)
+        registry = model_registry()
+        if len(set(names)) != len(names) or any(
+            key not in registry or (grouped and not _supports_grouped(key, registry))
+            for key in names
+        ):
+            raise ApiError(
+                422, "invalid_selection_models", "存在重复或不支持的对比模型"
+            )
+        key = "adv_" + uuid4().hex[:12]
+        provenance = {
+            "catalog_key": chosen.get("catalog_key"),
+            "ai_model": advice["ai"]["model"] if chosen["source"] == "ai" else None,
+            "requirement": advice["requirement"],
+            "rationale": chosen.get("rationale"),
+            "references": chosen["references"],
+            "admission": chosen.get("admission"),
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        snapshot = _formula_snapshot(chosen["expression"], chosen["source"], provenance)
+        extra = {}
+        for name_in_run in names:
+            row = session.get(CustomModel, name_in_run)
+            if row is not None:
+                extra[name_in_run] = _formula_snapshot(
+                    row.expression, row.source, row.source_detail
+                )
+        spec = ExperimentSpec(
+            dataset=name,
+            models=(*names, key),
+            mode=supplied.mode,
+            n_train=supplied.n_train,
+            n_test=supplied.n_test,
+            rolling=RollingSpec(n_train, rolling.refit_every, end) if rolling else None,
+            tune=supplied.tune,
+            seed=supplied.seed,
+            holdout_mode=supplied.holdout_mode,
+            formula_snapshots={**extra, key: snapshot},
+            selection={
+                "model_key": key,
+                "label": chosen["label"],
+                "candidate_id": chosen["id"],
+                "evaluation": "选定之后的评估",
+                "n_train": n_train,
+            },
+            evaluation_target="interval_failure_count"
+            if grouped
+            else "failure_interval",
+        )
+        engine = _engine(request)
+
+        def work(on_progress, before_save) -> int:
+            result = run_experiment(
+                spec,
+                data=data,
+                sha256=sha,
+                on_progress=on_progress,
+                record_prequential=not grouped and spec.mode == "rolling",
+                record_logpdf=not grouped and spec.mode == "rolling",
+            )
+            before_save()
+            with Session(engine) as own:
+                own.add(
+                    CustomModel(
+                        key=key,
+                        display_name=chosen["label"],
+                        expression=chosen["expression"],
+                        scope="experiment",
+                        source=chosen["source"],
+                        source_detail=provenance,
+                        created_at=datetime.now(UTC).replace(tzinfo=None),
+                    )
+                )
+                return _save(own, result)
+
+        try:
+            return _job_out(jobs.submit(name, spec.mode, spec.models, work))
+        except TooManyJobs as exc:
+            raise ApiError(429, "too_many_jobs", "后台任务队列已满") from exc
+
+    @application.post(
+        "/custom-models/{key}/promote",
+        response_model=StoredAdviceModel,
+        tags=["models"],
+        responses={code: {"model": ErrorResponse} for code in (404, 409, 422)},
+    )
+    def promote_advised_model(key: str, session: SessionDep) -> StoredAdviceModel:
+        row = session.get(CustomModel, key, with_for_update=True)
+        if row is None:
+            raise ApiError(404, "unknown_model", "没有这个公式")
+        if row.scope != "experiment" or row.retired_at is not None:
+            raise ApiError(409, "invalid_model_scope", "仅可将一次性模型加入模型库")
+        report = _admission(CustomModelIn(key=row.key, expression=row.expression))
+        if not report.admitted:
+            raise ApiError(422, "not_admitted", "重新准入未通过")
+        row.scope = "library"
+        row.source_detail = (row.source_detail or {}) | {
+            "promotion_admission": report.model_dump(mode="json")
+        }
+        session.commit()
+        _sync_custom(session)
+        return _stored_advice_model(row)
+
+    @application.post(
+        "/custom-models/{key}/retire",
+        response_model=StoredAdviceModel,
+        tags=["models"],
+        responses={code: {"model": ErrorResponse} for code in (404, 409)},
+    )
+    def retire_library_model(key: str, session: SessionDep) -> StoredAdviceModel:
+        row = session.get(CustomModel, key, with_for_update=True)
+        if row is None:
+            raise ApiError(404, "unknown_model", "没有这个公式")
+        if row.scope != "library":
+            raise ApiError(409, "invalid_model_scope", "只可停用模型库条目")
+        if row.retired_at is None:
+            row.retired_at = datetime.now(UTC).replace(tzinfo=None)
+            session.commit()
+        _sync_custom(session)
+        return _stored_advice_model(row)
+
     @application.post(
         "/custom-models/check",
         response_model=AdmissionOut,
@@ -2899,7 +3235,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     )
     def list_custom_models(session: SessionDep) -> list[CustomModelOut]:
         """Stored formulas, by key."""
-        rows = session.scalars(select(CustomModel).order_by(CustomModel.key)).all()
+        rows = session.scalars(
+            select(CustomModel)
+            .where(CustomModel.scope == "library", CustomModel.retired_at.is_(None))
+            .order_by(CustomModel.key)
+        ).all()
         return [CustomModelOut(key=r.key, expression=r.expression) for r in rows]
 
     @application.post(
@@ -2925,7 +3265,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         """Admit again on the server, then store; a failed model is never saved."""
         key = payload.key.strip()
         _sync_custom(session)
-        if key in _CUSTOM or (key in model_registry()):
+        if session.get(CustomModel, key) is not None or key in model_registry():
             raise ApiError(409, "duplicate_name", f"名称已存在：{key}", field="key")
         report = _admission(payload)
         if not report.admitted:
@@ -2939,6 +3279,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             CustomModel(
                 key=key,
                 expression=report.expression,
+                display_name=key,
                 created_at=datetime.now(UTC).replace(tzinfo=None),
             )
         )
@@ -2964,7 +3305,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def delete_custom_model(key: str, session: SessionDep) -> Response:
         """Remove a formula; stored experiments keep their results."""
         row = session.get(CustomModel, key)
-        if row is None:
+        if row is None or row.scope != "library":
             raise ApiError(404, "unknown_model", f"未知公式：{key}", field="key")
         session.delete(row)
         session.commit()
@@ -2992,6 +3333,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     assumptions=list(card.assumptions),
                     formulas=card.formulas,
                     params=card.params,
+                    supports_grouped=_supports_grouped(key, {key: factory}),
                 )
             )
         return rows
@@ -3223,7 +3565,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def job_detail(job_id: str) -> JobOut:
         """Progress counts forecast steps, which do not all take equally long."""
         state = jobs.get(job_id)
-        if state is None:
+        if state is None or state.mode == "model_advice":
             raise ApiError(404, "unknown_job", "没有这个任务，可能服务已重启")
         return _job_out(state)
 
@@ -3241,6 +3583,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     )
     def cancel_job(job_id: str) -> JobOut:
         """Stop at the next step; a cancelled experiment stores nothing."""
+        existing = jobs.get(job_id)
+        if existing is None or existing.mode == "model_advice":
+            raise ApiError(404, "unknown_job", "没有这个任务，可能服务已重启")
         state = jobs.cancel(job_id)
         if state is None:
             raise ApiError(404, "unknown_job", "没有这个任务，可能服务已重启")

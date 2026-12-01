@@ -173,6 +173,36 @@ test('助手未配置时实验详情照常可用', async ({ request, page }) => 
   await expect(page.getByRole('button', { name: '发送给 DeepSeek' })).toHaveCount(0);
 });
 
+
+test('离线模型推荐：选定、运行、入库并在新实验中使用', async ({ page, request }) => {
+  await page.goto('/custom#model-advisor');
+  const advisor = page.locator('#model-advisor');
+  await expect(advisor.getByText('AI 未启用，仍可使用离线模型库。')).toBeVisible();
+  await advisor.getByLabel('推荐数据集').selectOption('tohma');
+  await advisor.getByLabel('推荐训练点数').fill('83');
+  await advisor.getByLabel('S 型过程').check();
+  await advisor.getByRole('button', { name: '开始模型推荐' }).click();
+  await expect(advisor.getByRole('heading', { name: '候选模型' })).toBeVisible({ timeout: 90_000 });
+  await advisor.getByRole('button', { name: '选定并运行', disabled: false }).first().click();
+  await expect(advisor.getByRole('link', { name: '查看选定后的实验结果' })).toBeVisible();
+  const href = await advisor.getByRole('link', { name: '查看选定后的实验结果' }).getAttribute('href');
+  const url = 'http://127.0.0.1:8000';
+  const detail = await (await request.get(url + href)).json();
+  const key = detail.spec.selection.model_key;
+  let models = await (await request.get(url + '/models')).json();
+  expect(models.some((row: { key: string }) => row.key === key)).toBe(false);
+  await advisor.getByRole('button', { name: '加入模型库' }).click();
+  await expect(advisor.getByText('已加入模型库 · ' + key)).toBeVisible();
+  models = await (await request.get(url + '/models')).json();
+  expect(models.some((row: { key: string }) => row.key === key)).toBe(true);
+  const rerun = await request.post(url + '/experiments', {
+    data: { dataset: 'tohma', models: [key], mode: 'holdout', n_train: 83, n_test: 5 },
+  });
+  expect(rerun.status()).toBe(201);
+  await page.goto(href!);
+  await expect(page.getByText(/选定之后的评估/)).toBeVisible();
+});
+
 test('横向报告尚未生成时提示运行 CLI', async ({ page }) => {
   await page.goto('/datasets');
   await page.getByRole('link', { name: '横向报告' }).click();
