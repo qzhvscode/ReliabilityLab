@@ -35,14 +35,24 @@
 | v0.6.0 | 可靠性结论卡（H4：剩余错误数、当前强度、R(Δ\|T)、还需测试时间，delta 与 bootstrap 区间）；Web 对比页、诊断页、结论卡页 | 已发布 |
 | v1.0.0 | 答辩版 | 计划中 |
 
+变更清单见 [发布说明](CHANGELOG.md)。发布前验证见 [安装、离线与测试记录](docs/course/release-verification.md)。
+
 ## 一键启动演示
+
+首次运行时，在仓库根目录用 Python 3.12 创建虚拟环境并安装依赖。前端需要 Node.js 22。
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e "core[dev,data]" -e "api[dev]"
+npm --prefix web ci
+```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1        # 启动并打开浏览器
 powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -Stop  # 停止
 ```
 
-默认使用独立的 SQLite 演示库 `artifacts/demo.db`，并预置 sys1 的滚动与留出实验、NTDS 前 26 个间隔的数据集。加 `-UseEnv` 时改用 `api/.env` 中配置的数据库。
+启动器默认使用独立的 SQLite 演示库 `artifacts/demo.db`，并预置 sys1 的滚动与留出实验、NTDS 前 26 个间隔的数据集。加 `-UseEnv` 时改用 `api/.env` 中配置的数据库。依赖安装完成后可以离线启动，DeepSeek 相关功能需单独配置且依赖网络。
 
 ## 架构
 
@@ -116,7 +126,7 @@ pip install -e "core[dev,data]" -e "api[dev]"
 uvicorn reliabilitylab_api.main:app --reload
 ```
 
-浏览器打开 <http://127.0.0.1:8000/docs> 可直接调用 15 个端点：健康检查、数据集列表/详情/上传、原始观测、模型推荐、剖面似然、结论卡、模型注册表、实验创建/列表/详情、逐点预测、对比页、预测质量诊断。实验同步执行，结果写入 MySQL。
+浏览器打开 <http://127.0.0.1:8000/docs> 可查看当前接口契约，包括数据、模型、实验、诊断、结论、导出与批注。实验支持同步调用和后台任务，计算结果写入所配置的数据库。
 
 ### 对比页、诊断页与结论卡
 
