@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[0-9]+$')][string]$StudentId,
     [Parameter(Mandatory=$true)][string]$StudentName,

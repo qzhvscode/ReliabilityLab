@@ -64,11 +64,7 @@ def prepare(source):
             raise FileNotFoundError(image_path)
         return f"![图 {count}  {match.group(1)}]({image_path.as_posix()})"
     text=IMAGES.sub(image,text)
-    table_count=0
     lines=text.splitlines()
-    for i in reversed(range(len(lines))):
-        if lines[i].lstrip().startswith("|") and (i==0 or not lines[i-1].lstrip().startswith("|")):
-            table_count+=1
     table_number=0; result=[]
     for i,line in enumerate(lines):
         if line.lstrip().startswith("|") and (i==0 or not lines[i-1].lstrip().startswith("|")):
@@ -97,22 +93,43 @@ def format_word(path):
             if style.name.startswith("Heading"):
                 set_font(style,chinese="黑体",size=14 if style.name=="Heading 1" else 12)
     doc.styles["Normal"].paragraph_format.line_spacing=1.2
-    first_heading=True
+    # The first heading and the four identity fields form a separate cover.
+    cover=next(p for p in doc.paragraphs if p.style.name=="Heading 1")
+    cover.style=doc.styles["Title"]
+    set_font(doc.styles["Title"],chinese="黑体",size=22)
+    cover.alignment=1
+    cover.paragraph_format.space_before=Pt(125)
+    cover.paragraph_format.space_after=Pt(32)
+    identity = [p for p in doc.paragraphs if any(p.text.startswith(label) for label in ("姓名：","学号：","班级：","指导教师："))]
+    for paragraph in identity:
+        paragraph.alignment=1
+        paragraph.paragraph_format.space_after=Pt(14)
+    if identity:
+        last=identity[-1]
+        body=doc.element.body
+        # Pandoc places the TOC before the content; move it after the cover.
+        toc=next(iter(body.xpath("./w:sdt")),None)
+        if toc is not None:
+            last._p.addnext(toc)
+            first_toc=next(iter(toc.xpath(".//w:p")),None)
+            if first_toc is not None:
+                props=first_toc.get_or_add_pPr()
+                props.append(OxmlElement("w:pageBreakBefore"))
+                for el in first_toc.xpath(".//w:t"):
+                    if el.text=="Table of Contents":
+                        el.text="目录"
+            following=toc.getnext()
+        else:
+            following=last._p.getnext()
+        if following is not None and following.tag==qn("w:p"):
+            following.get_or_add_pPr().append(OxmlElement("w:pageBreakBefore"))
     for paragraph in doc.paragraphs:
-        if paragraph.style.name=="Heading 1":
-            if first_heading:
-                paragraph.alignment=1
-                paragraph.paragraph_format.space_before=Pt(48)
-                paragraph.paragraph_format.space_after=Pt(30)
-                first_heading=False
-            else:
-                paragraph.paragraph_format.page_break_before=True
-        if paragraph.style.name=="Heading 2":
+        if paragraph.style.name in ("Heading 1","Heading 2"):
             paragraph.paragraph_format.keep_with_next=True
         if paragraph._p.xpath(".//w:drawing"):
             paragraph.alignment=1
     for shape in doc.inline_shapes:
-        ratio=min(1,Cm(16)/shape.width,Cm(17)/shape.height)
+        ratio=min(1,Cm(16)/shape.width,Cm(12)/shape.height)
         shape.width=int(shape.width*ratio); shape.height=int(shape.height*ratio)
     for table in doc.tables:
         table.autofit=True
@@ -145,7 +162,7 @@ def export():
             target=DOCS/(source.stem+".docx")
             args=[PANDOC,str(rendered),"-f","markdown+tex_math_dollars","-o",str(target)]
             if source.stem=="report":
-                args+=["--toc","--toc-depth=2"]
+                args+=["--toc","--toc-depth=2","-M","toc-title=目录"]
             subprocess.run(args,check=True)
             format_word(target)
             document=word.Documents.Open(str(target.resolve()))
