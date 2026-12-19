@@ -1,0 +1,39 @@
+# ReliabilityLab 发布说明
+
+## v0.9.0（阶段一至三）
+
+本节以 `v0.6.0` 后合并的提交为范围，包含第七周的工程功能、报告和答辩材料。
+
+| 范围 | 变化 | PR |
+|---|---|---|
+| 算法设计 | 增加分层设计、模型推导、求解伪代码与验证记录 | [#80](https://github.com/qzhvscode/ReliabilityLab/pull/80) |
+| 演示与工作台 | SQLite 一键启动、预置实验、推荐缓存与界面文案 | [#81](https://github.com/qzhvscode/ReliabilityLab/pull/81) |
+| 规则解读 | 增加开篇三问与来自计算结果的解读 | [#82](https://github.com/qzhvscode/ReliabilityLab/pull/82) |
+| 组合与审计 | 增加泄漏审计、组合结果对比和导出 | [#83](https://github.com/qzhvscode/ReliabilityLab/pull/83) |
+| 模型扩展 | 受限公式模型、准入测试和本机插件接口 | [#84](https://github.com/qzhvscode/ReliabilityLab/pull/84) |
+| 数据与后台任务 | 上传预览、数据体检、后台运行与取消、前后端端到端测试 | [#85](https://github.com/qzhvscode/ReliabilityLab/pull/85) |
+| 任务规划 | 登记第七至八周任务卡 | [#86](https://github.com/qzhvscode/ReliabilityLab/pull/86) |
+| 进度记录 | 补齐第 4–7 周过程记录与演示命令 | [#87](https://github.com/qzhvscode/ReliabilityLab/pull/87) |
+| 报告性能 | 复用完整报告中的计算中间结果并验证耗时预算 | [#88](https://github.com/qzhvscode/ReliabilityLab/pull/88) |
+| 课程报告 | 提交报告初稿、数字来源索引和复现实验命令 | [#89](https://github.com/qzhvscode/ReliabilityLab/pull/89) |
+| 求解过程 | 展示经典模型求解轨迹与 GM(1,1) 教材窗口 | [#90](https://github.com/qzhvscode/ReliabilityLab/pull/90) |
+| 数字核对 | 按书写精度匹配实验数值，区分弱匹配和未匹配 | [#91](https://github.com/qzhvscode/ReliabilityLab/pull/91) |
+| 答辩题库 | 增加问题、答题要点、出处及复现命令 | [#92](https://github.com/qzhvscode/ReliabilityLab/pull/92) |
+| 横向评测 | 生成内置事件数据报告，工作台只读展示已保存结果 | [#93](https://github.com/qzhvscode/ReliabilityLab/pull/93) |
+| 模拟实验 | 后台生成 NHPP 仿真实验及区间覆盖率结果 | [#94](https://github.com/qzhvscode/ReliabilityLab/pull/94) |
+| 可复现包 | 从报告或保存的实验导出 ZIP，校验清单和源数据后重算 | [#95](https://github.com/qzhvscode/ReliabilityLab/pull/95) |
+| 批注和讲稿 | 固定图表标识的批注管理，导出系统解读和个人批注 | [#96](https://github.com/qzhvscode/ReliabilityLab/pull/96) |
+| 结果解释 | 可选 DeepSeek 解释，显示发送的实验摘要与数字核对结果 | [#97](https://github.com/qzhvscode/ReliabilityLab/pull/97) |
+| AI 推荐契约 | 登记 ADR-007 与 T7.17 任务卡 | [#98](https://github.com/qzhvscode/ReliabilityLab/pull/98) |
+| 模型推荐 | 提供离线目录与可选 AI 候选。准入、训练内验证、等价标注和并列评分均由本地程序完成 | [#99](https://github.com/qzhvscode/ReliabilityLab/pull/99) |
+
+### 部署与数据
+
+- 全新安装需要获取 Python 和 Node.js 依赖。依赖齐备后，默认 SQLite 演示和本机 MySQL 演示均可离线启动。
+- 从 `v0.6.0` 的数据库升级时，先按现有部署流程备份，再运行 `alembic upgrade head`。迁移新增自定义公式、批注和模型来源相关结构，最新版本为 `0006_model_advice`。
+- 用户选择 DeepSeek 解释或 AI 候选时需要网络与个人配置。离线仍可运行模型库候选、拟合、评测、诊断与报告。
+- 课程数据及其单位、来源与权利说明沿用仓库元数据。
+
+## v1.0.0（答辩版）
+
+包含经阶段四验收的课程报告定稿、算法设计修订、全量数字核对记录和发布前检查。标签由项目负责人在验收后操作，按 `v0.9.0`、`v1.0.0` 的顺序发布。
