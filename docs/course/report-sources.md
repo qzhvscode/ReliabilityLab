@@ -118,3 +118,11 @@ $history | Set-Content "$out\historical-ci.txt" -Encoding utf8
 ```
 
 模板格式由课程提供，本阶段核对的是仓库内 Markdown 定稿。
+
+
+## T8.3 提交包新增图表与算法文档实测数据
+
+- 从仓库根目录运行 python scripts/generate-submission-evidence.py。脚本调用 rlab data inspect 分别处理 sys1、tohma 和 ntds，原始图位于 artifacts/submission/evidence/<dataset>-eda/，使用完整观测作探索性分析。
+- rlab run --dataset sys1 --models all --start 68 --tune --bundle-ready --out artifacts/submission/evidence/sys1 产生 HTML、figures、metrics_rolling_strict.csv、metrics_rolling_comparable.csv 及 replay/expected.json。单模型与组合模型图来自后者的逐点真值、预测值、状态；表内八个单模型指标来自同一严格评分窗。
+- 单模型文档的完整数据默认配置参数用 rlab fit sys1 --model jm/go/mo/iss/gm11/arima/bp/svr 分别重跑；指标表为滚动结果，完整数据参数为探索性拟合，两种用途明确区分。
+- Web 截图由 node web/submission-screenshots.mjs 实际访问本地服务，并请求 NTDS（JM、GO、MO；训练 26，留出 5）。图像及耗时记录位于 artifacts/submission/evidence/web/。
