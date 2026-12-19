@@ -23,7 +23,7 @@
 | 数据集筛选报告定稿 | #9 `d750876` | 完成 | `docs/research/dataset-selection.md` |
 | 教材算例核对与第 2 周任务卡 | #13 `632d491` | 完成 | `docs/research/textbook-verification.md`，勘误 E1–E5 |
 
-测试：53 项全部通过；import-linter 两条契约均为 KEPT；main 分支 CI 通过。
+测试：基线 CI 收集 53 项，其中 52 项通过、1 项跳过。import-linter 两条契约均为 KEPT。[第 1 周 CI](https://github.com/qzhvscode/ReliabilityLab/actions/runs/40979651485)
 
 ## 3. 演示步骤（老师可现场复现）
 
