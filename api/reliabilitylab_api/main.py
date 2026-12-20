@@ -141,6 +141,7 @@ from reliabilitylab_api.assistant import (
     build_context,
     chart_focus,
     chart_points,
+    metric_rankings,
 )
 from reliabilitylab_api.bundle_hook import BundleExportError, export_saved_bundle
 from reliabilitylab_api.config import Settings, SurveySettings
@@ -1508,7 +1509,11 @@ def _assistant_context(
     findings = [
         asdict(item) for item in _experiment_findings(experiment_id, detail) if item
     ]
+    ranked = scopes.comparable.models or scopes.all.models
     sections = {
+        "metric_rankings": metric_rankings(
+            [row.model_dump(mode="json") for row in ranked]
+        ),
         "experiment": [
             {
                 "mode": detail["mode"],
@@ -1561,7 +1566,11 @@ def _assistant_context(
     return build_context(
         runs=[row.model_dump(mode="json", exclude={"curve"}) for row in runs],
         rankings=[
-            {"scope": key, **row.model_dump(mode="json")}
+            {
+                "scope": key,
+                "rank_by": "MAE",
+                **row.model_dump(mode="json"),
+            }
             for key in ("all", "common", "comparable")
             for row in getattr(scopes, key).models
         ],
