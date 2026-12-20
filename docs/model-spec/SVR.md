@@ -8,7 +8,7 @@
 
 ## 2. 数学定义（教材 6.3.2，p111–115）
 
-**ε-不敏感损失**（式 6.43）：
+**ε-不敏感损失**（式 6.38）：
 
 $$L\big(y,f(x)\big)=\begin{cases}0,&|y-f(x)|\le\varepsilon\\|y-f(x)|-\varepsilon,&\text{否则}\end{cases}$$
 
@@ -28,7 +28,7 @@ $$\max_{\alpha}\ \sum_i y_i\big(\alpha_i^{(U)}-\alpha_i^{(L)}\big)-\varepsilon\s
 
 $$f(x)=\sum_i\big(\alpha_i^{(U)}-\alpha_i^{(L)}\big)K(x_i,x)+b$$
 
-**径向基核**（式 6.52）：K(xᵢ, x) = exp(−‖xᵢ − x‖² / (2σ²))。scikit-learn 把同一个核写成 exp(−γ‖xᵢ − x‖²)，因此 **γ = 1/(2σ²)**，γ 写入 `params["gamma"]`。
+**径向基核**（式 6.52，教材漏印指数中的负号）：K(xᵢ, x) = exp(−‖xᵢ − x‖² / (2σ²))。scikit-learn 把同一个核写成 exp(−γ‖xᵢ − x‖²)，因此 **γ = 1/(2σ²)**，γ 写入 `params["gamma"]`。
 
 ## 3. 输入数据口径
 

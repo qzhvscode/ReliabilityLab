@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 
 const createProxyOption = () => ({
-  target: 'http://127.0.0.1:8000',
+  target: 'http://127.0.0.1:' + (process.env.RLAB_DEMO_API_PORT ?? '8000'),
   changeOrigin: true,
   bypass(req: any) {
     if (req.headers.accept?.includes('text/html')) {
@@ -38,7 +38,8 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: Number(process.env.RLAB_DEMO_WEB_PORT ?? 5173),
+    strictPort: !!process.env.RLAB_DEMO_WEB_PORT,
     proxy: {
       '/health': createProxyOption(),
       '/datasets': createProxyOption(),

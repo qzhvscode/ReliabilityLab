@@ -65,14 +65,14 @@ class MO(NHPP):
         )
 
     def mean_value(self, t: float) -> float:
-        """m(t)=log(1+lambda0*theta*t)/theta, textbook (5.22)."""
+        """m(t)=log(1+lambda0*theta*t)/theta, textbook (5.20)."""
         p = self._params()
         if t < 0:
             raise ValueError("time must be nonnegative")
         return math.log1p(p["lambda0"] * p["theta"] * t) / p["theta"]
 
     def intensity(self, t: float) -> float:
-        """lambda(t)=lambda0/(1+lambda0*theta*t), textbook (5.23)."""
+        """lambda(t)=lambda0/(1+lambda0*theta*t), textbook (5.21)."""
         p = self._params()
         if t < 0:
             raise ValueError("time must be nonnegative")
@@ -101,6 +101,6 @@ class MO(NHPP):
             "Musa–Okumoto",
             "classical",
             ("NHPP、对数增长",),
-            {"均值": "ln(1+λ₀θt)/θ，式5.22", "强度": "λ₀/(1+λ₀θt)，式5.23"},
+            {"均值": "ln(1+λ₀θt)/θ，式5.20", "强度": "λ₀/(1+λ₀θt)，式5.21"},
             {"lambda0": "初始强度", "theta": "衰减参数"},
         )
