@@ -1151,6 +1151,11 @@ export interface components {
              */
             include_observations: boolean;
             conclusion?: components["schemas"]["AssistantConclusionRequest"] | null;
+            /**
+             * History
+             * @description 此前的问答，按时间先后排列，只用于理解追问。
+             */
+            history?: components["schemas"]["AssistantTurn"][];
         };
         /** AssistantResponse */
         AssistantResponse: {
@@ -1182,6 +1187,19 @@ export interface components {
             configured: boolean;
             /** Model */
             model: string;
+        };
+        /**
+         * AssistantTurn
+         * @description One earlier message of the conversation shown on the page.
+         */
+        AssistantTurn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Content */
+            content: string;
         };
         /**
          * Audit

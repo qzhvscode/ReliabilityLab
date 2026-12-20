@@ -123,3 +123,40 @@ def test_disabled_and_timeout_are_distinct():
                 ask_deepseek(settings(key), "问", "{}", False, transport=transport)
             )
         assert (exc.value.status, exc.value.code) == expected
+
+
+def test_history_precedes_the_question_and_is_not_a_number_source():
+    """Earlier turns are sent in order but cannot vouch for a number."""
+    context, truncated = build_context(
+        runs=[{"model": "GO", "params": {"a": 33.9935}}], rankings=[], findings=[]
+    )
+    history = [
+        {"role": "user", "content": "a 是多少？"},
+        {"role": "assistant", "content": "a 是 755443。"},
+    ]
+
+    def handle(request: httpx.Request):
+        messages = json.loads(request.content)["messages"]
+        assert [row["role"] for row in messages] == [
+            "system",
+            "user",
+            "assistant",
+            "user",
+        ]
+        assert messages[1:3] == history
+        assert context in messages[3]["content"] and "再解释" in messages[3]["content"]
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "仍是 755443。"}}]}
+        )
+
+    reply = asyncio.run(
+        ask_deepseek(
+            settings(),
+            "再解释",
+            context,
+            truncated,
+            history=history,
+            transport=httpx.MockTransport(handle),
+        )
+    )
+    assert reply.checked.n_unmatched == 1

@@ -996,12 +996,24 @@ class AssistantConclusionRequest(RequestModel):
     target_intensity: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class AssistantTurn(RequestModel):
+    """One earlier message of the conversation shown on the page."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
 class AssistantRequest(RequestModel):
     question: str = Field(min_length=1, max_length=500)
     include_observations: bool = Field(
         default=False, description="明确授权本次发送图表使用的原始观测。"
     )
     conclusion: AssistantConclusionRequest | None = None
+    history: list[AssistantTurn] = Field(
+        default_factory=list,
+        max_length=12,
+        description="此前的问答，按时间先后排列，只用于理解追问。",
+    )
 
 
 class AssistantResponse(BaseModel):

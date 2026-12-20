@@ -2445,6 +2445,13 @@ components:
           anyOf:
           - $ref: '#/components/schemas/AssistantConclusionRequest'
           - type: 'null'
+        history:
+          items:
+            $ref: '#/components/schemas/AssistantTurn'
+          type: array
+          maxItems: 12
+          title: History
+          description: 此前的问答，按时间先后排列，只用于理解追问。
       additionalProperties: false
       type: object
       required:
@@ -2499,6 +2506,26 @@ components:
       - model
       title: AssistantStatus
       description: Only deployment readiness and model name.
+    AssistantTurn:
+      properties:
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+          title: Role
+        content:
+          type: string
+          maxLength: 8000
+          minLength: 1
+          title: Content
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - content
+      title: AssistantTurn
+      description: One earlier message of the conversation shown on the page.
     Audit:
       properties:
         dataset:

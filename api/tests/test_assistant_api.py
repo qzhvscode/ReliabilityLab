@@ -55,7 +55,7 @@ def test_experiment_summary_round_trip(client_with_data, monkeypatch, caplog):
             200, json={"choices": [{"message": {"content": "数值 987654321。"}}]}
         )
 
-    async def ask(settings, question, context, truncated):
+    async def ask(settings, question, context, truncated, *, history=()):
         return await ask_deepseek(
             settings,
             question,
