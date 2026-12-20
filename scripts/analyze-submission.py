@@ -57,6 +57,30 @@ def error_profile(replay):
                 yield f"  weights #{i}: " + ", ".join(f"{k}={v:.3f}" for k, v in weights.items())
 
 
+def plot_key_forecasts(replay):
+    """Four representative models; BP's outliers would flatten every other curve."""
+    import matplotlib.pyplot as plt
+
+    from reliabilitylab.viz.eda_plots import _font
+
+    _font()
+    figure, axis = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
+    index = sorted(replay["MO"]["predictions"], key=int)
+    x = [int(i) for i in index]
+    actual = [replay["MO"]["predictions"][i]["actual"] for i in index]
+    axis.plot(x, actual, color="#999999", lw=1.2, marker="o", ms=3, label="实测")
+    styles = {"MO": "#c0392b", "GO": "#2e6da4", "ARIMA": "#2f8f5b", "SVR": "#c98a1b"}
+    for name, color in styles.items():
+        rows = replay[name]["predictions"]
+        axis.plot(x, [rows[i]["point"] for i in index], color=color, lw=1.8, label=name)
+    axis.set(xlabel="失效序号", ylabel="失效间隔（CPU 秒）")
+    axis.legend(ncols=5, frameon=False, loc="upper left")
+    axis.grid(alpha=0.2)
+    axis.spines[["top", "right"]].set_visible(False)
+    figure.savefig(EVIDENCE / "sys1/figures/key_forecasts.png", dpi=220)
+    plt.close(figure)
+
+
 def fitted_settings():
     data = load_dataset("sys1")
     config = default_fit_config(0)
@@ -83,6 +107,7 @@ def fitted_settings():
 
 if __name__ == "__main__":
     replay = json.loads((EVIDENCE / "sys1/replay/expected.json").read_text(encoding="utf-8"))[1]
+    plot_key_forecasts(replay)
     lines = [*error_profile(replay), *fitted_settings()]
     (EVIDENCE / "analysis.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

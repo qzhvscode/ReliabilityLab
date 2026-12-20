@@ -341,7 +341,10 @@ def format_word(path, identity_fields):
         if paragraph.style.name in ("Image Caption", "Caption") or re.match(
             r"^[图表] \d+ ", paragraph.text
         ):
-            paragraph.paragraph_format.keep_with_next = paragraph.text.startswith("表 ")
+            is_table = paragraph.text.startswith("表 ")
+            paragraph.paragraph_format.keep_with_next = is_table
+            if not is_table:
+                paragraph.alignment = 1
             paragraph.paragraph_format.space_before = Pt(3)
             paragraph.paragraph_format.space_after = Pt(5)
             paragraph.paragraph_format.line_spacing = 1.0
@@ -360,9 +363,12 @@ def format_word(path, identity_fields):
         table.autofit = True
         if table.rows:
             table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
-        for row in table.rows:
+        for index, row in enumerate(table.rows):
             for cell in row.cells:
                 for para in cell.paragraphs:
+                    # Short tables stay on one page.
+                    if len(table.rows) <= 15 and index < len(table.rows) - 1:
+                        para.paragraph_format.keep_with_next = True
                     for run in para.runs:
                         run.font.size = Pt(9)
                         run.font.name = "Times New Roman"

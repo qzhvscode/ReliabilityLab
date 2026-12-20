@@ -327,7 +327,8 @@ g(N₀) ← Σ_{j=0}^{n−1} 1/(N₀−j) − n·S/(N₀·S − W)
 ```text
 事件数据：若 Σt ≥ n·T/2，返回 NOT_IDENTIFIABLE
           g(b) ← n/b − Σt − n·T/(e^(bT) − 1)
-分组数据：g(b) ← 分组泊松似然对 b 的剖面得分；区间两端不满足一正一负则返回 NOT_IDENTIFIABLE
+分组数据：g(b) ← 分组泊松似然对 b 的剖面得分
+          若区间左端不为正或右端不为负，返回 NOT_IDENTIFIABLE
 b ← Brent(g)；a ← n/F(b)，F(b) 为观测窗口内的检出比例
 预测：y ← m(t) + ln2；若 y ≥ a，返回 NO_FINITE_MEDIAN
       否则返回 −ln(1 − y/a)/b − t
@@ -465,7 +466,9 @@ JM 的 MAE 最小，MO 的相对误差最小。测试点只有 5 个，换一个
 
 ![sys1 上各模型的五项精度指标](../../artifacts/submission/evidence/sys1/figures/accuracy_bars.png)
 
-![sys1 上各模型的滚动预测与实测间隔](../../artifacts/submission/evidence/sys1/figures/rolling_forecasts.png)
+![sys1 上四个模型的滚动预测与实测间隔](../../artifacts/submission/evidence/sys1/figures/key_forecasts.png)
+
+上图选 MO、GO、ARIMA、SVR 四个有代表性的模型。实测值剧烈起伏，而各模型的预测都比较平缓，大致沿着“平均水平”变化；GO 后期上升最快。BP 有几个预测值过大，放在一起会压扁其他曲线，单独画在 BP 算法设计文档中。
 
 **指标不同，最好的模型也不同。** MAE 最小的是 MO，RMSE 最小的是 GO 和 ISS，AE 和 MSPE 最小的是 ARIMA。这是因为各模型犯错的方式不同：
 
@@ -520,7 +523,7 @@ GO 和 ISS 的误差从 896 增大到 7085。它们用较早的数据估计出�
 | JM | 0.209 | 0.004 | −546.0 | 偏乐观 |
 | ARIMA | 0.186 | 0.016 | −604.6 | 偏悲观 |
 
-“偏乐观”指模型预测的间隔整体比实际长，失效来得比预测早。MO 相对 GO 的累计对数似然比为 +6.52，也支持 MO。ARIMA 的点误差不大，但它用对称的正态分布描述右偏的间隔，预测分布最差。相邻两步共用大部分数据，$`p`$ 值只作参考。
+“偏乐观”指模型预测的间隔整体比实际长，失效来得比预测早。u-plot 图题中的方向只表示最大偏差出现在哪一侧，是否明显要看 $`p`$ 值；MO 的 $`p`$ 值很大，不能认为它有偏差。MO 相对 GO 的累计对数似然比为 +6.52，也支持 MO。ARIMA 的点误差不大，但它用对称的正态分布描述右偏的间隔，预测分布最差。相邻两步共用大部分数据，$`p`$ 值只作参考。
 
 ### 7.5 组合模型
 
