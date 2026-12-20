@@ -4,6 +4,8 @@
 *.png binary
 *.xlsx binary
 *.rda binary
+# 由 web/intro 打包生成，不看逐行差异
+web/public/intro.html linguist-generated -diff
 
 # 开发过程文件不进入 git archive 生成的提交包
 /.gitattributes export-ignore

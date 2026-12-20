@@ -44,6 +44,12 @@ export const AppLayout: React.FC = () => {
           <nav>
             <ul className="nav-links">
               <li>
+                {/* 独立的静态页，不经过前端路由 */}
+                <a href="/intro.html" className="nav-link">
+                  介绍
+                </a>
+              </li>
+              <li>
                 <NavLink to="/questions" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                   三问
                 </NavLink>

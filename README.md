@@ -55,6 +55,8 @@ powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -Stop  # 停止
 
 启动器默认使用独立的 SQLite 演示库 `artifacts/demo.db`，并预置 sys1 的滚动与留出实验、NTDS 前 26 个间隔的数据集。加 `-UseEnv` 时改用 `api/.env` 中配置的数据库。依赖安装完成后可以离线启动，DeepSeek 相关功能需单独配置且依赖网络。
 
+导航中的“介绍”是滚动式 3D 介绍页（`/intro.html`），源码和打包方法见 [web/intro](web/intro/README.md)。它使用 Three.js（MIT），标题字形取自 Noto Serif SC（SIL Open Font License 1.1）。
+
 ## 架构
 
 ```text
