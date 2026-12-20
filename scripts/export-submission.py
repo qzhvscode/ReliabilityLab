@@ -35,6 +35,7 @@ FENCE = re.compile(
 )
 IMAGES = re.compile(r"!\[([^\]]*)\]\(([^)\n]+)\)")
 CAPTION = re.compile(r"<!--\s*(figure|table):\s*(.+?)\s*-->")
+TAG = re.compile(r"\\tag\{([^}]*)\}")
 HEADING = re.compile(r"(?m)^#{2,6}\s+(.+)$")
 
 
@@ -181,6 +182,8 @@ def section_title(text):
 def prepare(source):
     text = source.read_text(encoding="utf-8-sig")
     text = text.replace("$" + chr(96), "$").replace(chr(96) + "$", "$")
+    # Pandoc drops \tag; a "#" run marks the number for number_equations().
+    text = TAG.sub(lambda m: rf"\\#\\text{{({m.group(1)})}}", text)
     title, text = text.split("\n", 1)
     title = title.removeprefix("# ").strip()
     graphs = list(FENCE.finditer(text))
@@ -262,8 +265,25 @@ def set_font(style, latin="Times New Roman", chinese="宋体", size=11):
     style.element.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), chinese)
 
 
+def number_equations(doc):
+    """Turn "formula # (5.11)" into Word's native right-aligned equation number."""
+    for math in doc.element.body.iter(qn("m:oMath")):
+        if math.getparent().tag != qn("m:oMathPara"):
+            continue
+        if not any(t.text == "#" for t in math.iter(qn("m:t"))):
+            continue
+        array, props = OxmlElement("m:eqArr"), OxmlElement("m:eqArrPr")
+        distance, row = OxmlElement("m:maxDist"), OxmlElement("m:e")
+        distance.set(qn("m:val"), "1")
+        props.append(distance)
+        row.extend(list(math))
+        array.extend([props, row])
+        math.append(array)
+
+
 def format_word(path, identity_fields):
     doc = Document(path)
+    number_equations(doc)
     section = doc.sections[0]
     section.page_width = Cm(21)
     section.page_height = Cm(29.7)

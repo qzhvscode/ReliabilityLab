@@ -142,6 +142,8 @@ $history | Set-Content "$out\historical-ci.txt" -Encoding utf8
 | BP 第 136 点的 10 个随机种子 | `BP #136 seed=` 行 |
 | 参数固定的留出结果 | `sys1/metrics_holdout.csv` |
 | sys1 上三种权重来源的 MAE | `sys1/leakage_audit.csv`，训练 102、测试 34 |
+| 残差均值、偏度、Ljung–Box p 值、游程 Z 值 | `sys1/residual_tests.csv` |
+| 公式右侧的教材式号 | 逐条对照教材原页照片 p84–91、p98–119；见 `docs/research/textbook-verification.md` |
 | 前后各 68 个间隔的平均值、零间隔个数、尾段 2526 | 数据集 `sys1` 的间隔序列与截止时刻直接计算 |
 
 报告中的章节名已随本次改写调整，上文各表的“报告位置”按内容对应。

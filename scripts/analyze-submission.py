@@ -70,16 +70,45 @@ def plot_key_forecasts(replay):
     index = sorted(replay["MO"]["predictions"], key=int)
     x = [int(i) for i in index]
     actual = [replay["MO"]["predictions"][i]["actual"] for i in index]
-    axis.plot(x, actual, color="#999999", lw=1.2, marker="o", ms=3, label="实测")
+    axis.plot(x, actual, color="#888888", lw=1.2, label="实测（实线）")
     styles = {"MO": "#c0392b", "GO": "#2e6da4", "ARIMA": "#2f8f5b", "SVR": "#c98a1b"}
     for name, color in styles.items():
         rows = replay[name]["predictions"]
-        axis.plot(x, [rows[i]["point"] for i in index], color=color, lw=1.8, label=name)
+        point = [rows[i]["point"] for i in index]
+        rmse = np.sqrt(np.mean((np.array(actual) - np.array(point)) ** 2))
+        axis.plot(
+            x, point, color=color, lw=1.6, ls="--", label=f"{name}，RMSE={rmse:.0f}"
+        )
     axis.set(xlabel="失效序号", ylabel="失效间隔（CPU 秒）")
-    axis.legend(ncols=5, frameon=False, loc="upper left")
+    axis.legend(ncols=2, frameon=False, loc="upper left", fontsize=9)
     axis.grid(alpha=0.2)
     axis.spines[["top", "right"]].set_visible(False)
     figure.savefig(EVIDENCE / "sys1/figures/key_forecasts.png", dpi=220)
+    plt.close(figure)
+
+
+def plot_residuals(replay):
+    """Residual histograms of the eight single models, sized for print."""
+    import matplotlib.pyplot as plt
+
+    from reliabilitylab.viz.eda_plots import _font
+
+    _font()
+    names = ["MO", "ARIMA", "SVR", "GO", "ISS", "JM", "GM11", "BP"]
+    figure, axes = plt.subplots(2, 4, figsize=(9, 4.4), constrained_layout=True)
+    for axis, name in zip(axes.flat, names, strict=True):
+        rows = replay[name]["predictions"].values()
+        residual = [row["actual"] - row["point"] for row in rows]
+        axis.hist(residual, bins=20, color="#6b93bd", edgecolor="white", lw=0.4)
+        axis.axvline(0, color="#333333", lw=1)
+        axis.axvline(np.mean(residual), color="#c0392b", lw=1.2, ls="--")
+        axis.set_title("GM(1,1)" if name == "GM11" else name, fontsize=11)
+        axis.tick_params(labelsize=8)
+        axis.locator_params(axis="x", nbins=4)
+        axis.spines[["top", "right"]].set_visible(False)
+    figure.supxlabel("残差 = 实测 − 预测（CPU 秒）；黑线为零，红虚线为残差均值", fontsize=10)
+    figure.supylabel("点数", fontsize=10)
+    figure.savefig(EVIDENCE / "sys1/figures/residuals_print.png", dpi=220)
     plt.close(figure)
 
 
@@ -112,6 +141,7 @@ if __name__ == "__main__":
         (EVIDENCE / "sys1/replay/expected.json").read_text(encoding="utf-8")
     )[1]
     plot_key_forecasts(replay)
+    plot_residuals(replay)
     lines = [*error_profile(replay), *fitted_settings()]
     (EVIDENCE / "analysis.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
