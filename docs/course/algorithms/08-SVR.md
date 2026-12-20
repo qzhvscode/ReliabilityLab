@@ -14,27 +14,29 @@
 
 ## 3. 数学原理
 
-**$`\varepsilon`$ 不敏感损失**（教材式 6.43）：
+公式右侧为教材原编号；带 * 的按本项目的记号或数据形式改写；没有编号的由本项目推导或补充。
 
-$$L(y,f(x))=\max(0,\ |y-f(x)|-\varepsilon)$$
+**$`\varepsilon`$ 不敏感损失**（教材式 6.38）：
+
+$$L(y,f(x))=\max(0,\ |y-f(x)|-\varepsilon)\tag{6.38}$$
 
 **原始问题**（式 6.40–6.42）：在函数平滑和拟合误差之间取折中，$`C`$ 越大越重视拟合。
 
-$$\min_{w,b,\xi}\ \tfrac12\|w\|^2+C\sum_i\big(\xi_i^{(L)}+\xi_i^{(U)}\big)$$
+$$\min_{w,b,\xi}\ \tfrac12\|w\|^2+C\sum_i\big(\xi_i^{(L)}+\xi_i^{(U)}\big)\tag{6.40}$$
 
-$$\text{s.t.}\quad -\varepsilon-\xi_i^{(L)}\le y_i-w^{\mathsf T}\varphi(x_i)-b\le\varepsilon+\xi_i^{(U)},\qquad \xi_i^{(L)},\xi_i^{(U)}\ge0$$
+$$\text{s.t.}\quad -\varepsilon-\xi_i^{(L)}\le y_i-w^{\mathsf T}\varphi(x_i)-b\le\varepsilon+\xi_i^{(U)},\qquad \xi_i^{(L)},\xi_i^{(U)}\ge0\tag{6.41, 6.42}$$
 
 **对偶问题**（式 6.45），令 $`\beta_i=\alpha_i^{(U)}-\alpha_i^{(L)}`$：
 
-$$\max_{\alpha}\ \sum_iy_i\beta_i-\varepsilon\sum_i\big(\alpha_i^{(U)}+\alpha_i^{(L)}\big)-\tfrac12\sum_{i,j}\beta_i\beta_jK(x_i,x_j)$$
+$$\max_{\alpha}\ \sum_iy_i\beta_i-\varepsilon\sum_i\big(\alpha_i^{(U)}+\alpha_i^{(L)}\big)-\tfrac12\sum_{i,j}\beta_i\beta_jK(x_i,x_j)\tag{6.45}$$
 
 约束为 $`\sum_i\beta_i=0`$，$`0\le\alpha\le C`$。落在 $`\varepsilon`$ 带内的样本系数为零，带上和带外的样本才是支持向量。
 
 **回归函数与径向基核**（式 6.51–6.52）：
 
-$$f(x)=\sum_i\beta_iK(x_i,x)+b,\qquad K(x_i,x)=\exp\Big(-\frac{\|x_i-x\|^2}{2\sigma^2}\Big)$$
+$$f(x)=\sum_i\beta_iK(x_i,x)+b,\qquad K(x_i,x)=\exp\Big(-\frac{\|x_i-x\|^2}{2\sigma^2}\Big)\tag{6.51, 6.52}$$
 
-scikit-learn 中核函数写作 $`\exp(-\gamma\|x_i-x\|^2)`$，两者的关系是 $`\gamma=1/(2\sigma^2)`$。
+教材式 6.52 的指数漏印了负号：没有负号时，距离越远核函数越大，不符合径向基核的含义，本项目按上式实现。scikit-learn 中核函数写作 $`\exp(-\gamma\|x_i-x\|^2)`$，两者的关系是 $`\gamma=1/(2\sigma^2)`$。
 
 ## 4. 参数估计
 
@@ -49,13 +51,13 @@ scikit-learn 中核函数写作 $`\exp(-\gamma\|x_i-x\|^2)`$，两者的关系�
 
 **归一化**（式 6.54）与反变换（式 6.57），最大、最小值只取自训练段，测试段的值可以超出范围：
 
-$$t'=\frac{0.8(t-t_{\min})}{t_{\max}-t_{\min}}+0.1,\qquad t=\frac{(t'-0.1)(t_{\max}-t_{\min})}{0.8}+t_{\min}$$
+$$t'=\frac{0.8(t-t_{\min})}{t_{\max}-t_{\min}}+0.1,\qquad t=\frac{(t'-0.1)(t_{\max}-t_{\min})}{0.8}+t_{\min}\tag{6.54*, 6.57*}$$
 
 **求解**：给定 $`(C,\sigma,\varepsilon)`$，用 SMO 算法求解对偶问题，每次选两个系数做解析更新，直到满足最优条件。
 
 **粒子群寻优**（式 6.56）：在 $`(\ln C,\ln\sigma)`$ 空间内搜索，
 
-$$v_i\leftarrow wv_i+c_1r_1(p_i-x_i)+c_2r_2(g-x_i),\qquad x_i\leftarrow x_i+v_i$$
+$$v_i\leftarrow wv_i+c_1r_1(p_i-x_i)+c_2r_2(g-x_i),\qquad x_i\leftarrow x_i+v_i\tag{6.56}$$
 
 $`p_i`$ 是粒子自己的最好位置，$`g`$ 是全体最好位置。取 20 个粒子、50 代，$`c_1=c_2=2`$（教材取值），$`w=0.7`$（教材未给，取常用范围的中间值），速度不超过区间宽度的 20%，越界的粒子放回边界。
 

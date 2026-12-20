@@ -16,13 +16,15 @@ ARIMA（自回归差分移动平均）模型把失效间隔看作普通的时间
 
 ## 3. 数学原理
 
+公式右侧为教材原编号；带 * 的按本项目的记号或数据形式改写；没有编号的由本项目推导或补充。
+
 设 $`B`$ 为滞后算子（$`By_t=y_{t-1}`$），ARIMA(p, d, q) 为（教材式 6.7）：
 
-$$\Phi(B)(1-B)^dy_t=\Theta(B)\varepsilon_t$$
+$$\Phi(B)(1-B)^dy_t=\Theta(B)\varepsilon_t\tag{6.7*}$$
 
 令 $`X_t=(1-B)^dy_t`$，展开得
 
-$$X_t=\varphi_1X_{t-1}+\cdots+\varphi_pX_{t-p}+\varepsilon_t-\theta_1\varepsilon_{t-1}-\cdots-\theta_q\varepsilon_{t-q}$$
+$$X_t=\varphi_1X_{t-1}+\cdots+\varphi_pX_{t-p}+\varepsilon_t-\theta_1\varepsilon_{t-1}-\cdots-\theta_q\varepsilon_{t-q}\tag{6.7}$$
 
 $`q=0`$ 时为 AR(p)，$`p=0`$ 时为 MA(q)，$`d=0`$ 时为 ARMA(p, q)（式 6.8–6.10）。$`d=0`$ 时模型带常数项，$`d\ge1`$ 时不带。
 
