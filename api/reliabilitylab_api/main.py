@@ -148,7 +148,9 @@ from reliabilitylab_api.jobs import JobFailed, JobManager, JobState, TooManyJobs
 from reliabilitylab_api.model_advisor import evaluate_advice_job
 from reliabilitylab_api.models import CustomModel, Dataset, Experiment
 from reliabilitylab_api.repository import (
+    DatasetInUseError,
     dataset_names,
+    delete_uploaded_dataset,
     load_experiment,
     load_stored_dataset,
     save_experiment,
@@ -2432,6 +2434,48 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 detail=f"{type(exc).__name__}: {exc}",
             ) from exc
         return _dataset_detail(name, data, "upload")
+
+    @application.delete(
+        "/datasets/{name}",
+        tags=["datasets"],
+        status_code=204,
+        summary="删除上传的数据集",
+        description="只能删除上传的数据集，批注一并删除。已有实验使用时默认拒绝；"
+        "with_experiments=true 时连同这些实验一起删除。",
+        responses={
+            404: {
+                "model": ErrorResponse,
+                "description": "未知数据集（code = unknown_dataset）",
+            },
+            409: {
+                "model": ErrorResponse,
+                "description": "内置数据集或已被实验使用"
+                "（code = builtin_dataset / dataset_in_use）",
+            },
+        },
+    )
+    def delete_dataset(
+        name: str,
+        session: SessionDep,
+        with_experiments: Annotated[
+            bool, Query(description="同时删除使用该数据集的实验")
+        ] = False,
+    ) -> Response:
+        """Remove an uploaded dataset so that its name can be used again."""
+        try:
+            delete_uploaded_dataset(session, name, with_experiments=with_experiments)
+        except PermissionError as exc:
+            raise ApiError(
+                409, "builtin_dataset", f"内置数据集不能删除：{name}", field="name"
+            ) from exc
+        except LookupError as exc:
+            raise ApiError(
+                404, "unknown_dataset", f"未知数据集：{name}", field="name"
+            ) from exc
+        except DatasetInUseError as exc:
+            raise ApiError(409, "dataset_in_use", str(exc), field="name") from exc
+        session.commit()
+        return Response(status_code=204)
 
     @application.post(
         "/datasets/preview",

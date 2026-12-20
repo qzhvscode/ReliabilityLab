@@ -248,7 +248,7 @@ def test_openapi_yaml_matches_generated_schema():
         for item in paths.values()
         for method in item
     )
-    assert operations == 52
+    assert operations == 53
     schemas = committed["components"]["schemas"]
     for name in (
         "ErrorResponse",

@@ -28,6 +28,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from reliabilitylab_api.models import (
+    Annotation,
     Dataset,
     Experiment,
     Metric,
@@ -386,6 +387,50 @@ def dataset_names(session: Session) -> list[str]:
 def dataset_source(session: Session, name: str) -> str:
     """``builtin`` for registry datasets, ``upload`` for database-only ones."""
     return "builtin" if name in set(list_datasets()) else "upload"
+
+
+class DatasetInUseError(ValueError):
+    """The dataset still has saved experiments; ``count`` says how many."""
+
+    def __init__(self, name: str, count: int) -> None:
+        super().__init__(f"数据集 {name} 已被 {count} 个实验使用")
+        self.count = count
+
+
+def _delete_notes(session: Session, kind: str, object_id: str) -> None:
+    session.execute(
+        delete(Annotation).where(
+            Annotation.object_kind == kind, Annotation.object_id == object_id
+        )
+    )
+
+
+def delete_uploaded_dataset(
+    session: Session, name: str, *, with_experiments: bool = False
+) -> int:
+    """Delete an uploaded dataset and its notes; return the number of experiments removed.
+
+    Raises PermissionError for registry datasets, LookupError when the name is unknown
+    and DatasetInUseError when experiments exist and ``with_experiments`` is false.
+    """
+    if dataset_source(session, name) == "builtin":
+        raise PermissionError(name)
+    dataset = session.scalar(select(Dataset).where(Dataset.name == name))
+    if dataset is None:
+        raise LookupError(name)
+    experiments = list(
+        session.scalars(select(Experiment).where(Experiment.dataset_id == dataset.id))
+    )
+    if experiments and not with_experiments:
+        raise DatasetInUseError(name, len(experiments))
+    for experiment in experiments:
+        _delete_notes(session, "experiment", str(experiment.id))
+        session.delete(experiment)
+    session.flush()
+    _delete_notes(session, "dataset", name)
+    session.delete(dataset)
+    session.flush()
+    return len(experiments)
 
 
 def load_stored_dataset(session: Session, name: str) -> EventData | GroupedData:
