@@ -44,7 +44,29 @@ $$\ln L=\sum_{k=1}^{K}\big[n_k\ln\Delta m_k-\Delta m_k-\ln n_k!\big]$$
 
 **边界的处理**：$`\beta`$ 的下界设为 $`10^{-10}`$。估计值贴在下界表示数据没有 S 型特征。有的平台上优化器在边界处会报告线搜索异常，这时程序直接检查边界最优条件：对 $`\ln a`$、$`\ln b`$ 的偏导绝对值不超过 $`10^{-3}`$，并且增大 $`\beta`$ 不会提高似然。条件成立才接受，否则保留未收敛状态。
 
-## 5. 算法流程
+## 5. 伪代码与实现位置
+
+```text
+输入：事件数据 (t₁…tₙ, T) 或分组数据 (e₀…e_K, n₁…n_K)
+P(b, β) ← 代入 â 后的负对数似然
+best ← 空
+for b₀ in {0.3, 1, 3, 10}/T：
+    for β₀ in {0.01, 0.1, 1, 10, 100}：
+        r ← L-BFGS-B(P，起点 (ln b₀, ln β₀)，带上下界)
+        若 r 有限且优于 best：best ← r
+若 best 为空：返回 FAILED
+若 b 在下界：返回 NOT_IDENTIFIABLE        # b→0，a→∞
+若 b 或 β 在上界：返回 NOT_IDENTIFIABLE    # 拐点还没有出现
+â ← n / 观测窗口内的 F；若 â > 1000n：返回 NOT_IDENTIFIABLE
+以 (â, b̂, β̂) 为起点做三维 L-BFGS-B 复核
+若 β̂ 在下界且（收敛 或 边界最优条件成立）：
+    状态 AT_BOUNDARY，注明“退化为 GO”，允许预测
+否则按投影梯度判为 OK 或 NOT_CONVERGED
+```
+
+实现见 `models/iss.py` 的 `estimation_problem`、`_bound_kkt`、`fit`，预测部分由 `models/nhpp.py` 提供。路径均相对 `core/src/reliabilitylab`。
+
+## 6. 算法流程
 
 <!-- figure: ISS 多起点求解与边界判定流程 -->
 
@@ -72,28 +94,6 @@ flowchart TD
     L --> P["解 m(t+x) − m(t) = ln 2"]
     N --> P
 ~~~
-
-## 6. 伪代码与实现位置
-
-```text
-输入：事件数据 (t₁…tₙ, T) 或分组数据 (e₀…e_K, n₁…n_K)
-P(b, β) ← 代入 â 后的负对数似然
-best ← 空
-for b₀ in {0.3, 1, 3, 10}/T：
-    for β₀ in {0.01, 0.1, 1, 10, 100}：
-        r ← L-BFGS-B(P，起点 (ln b₀, ln β₀)，带上下界)
-        若 r 有限且优于 best：best ← r
-若 best 为空：返回 FAILED
-若 b 在下界：返回 NOT_IDENTIFIABLE        # b→0，a→∞
-若 b 或 β 在上界：返回 NOT_IDENTIFIABLE    # 拐点还没有出现
-â ← n / 观测窗口内的 F；若 â > 1000n：返回 NOT_IDENTIFIABLE
-以 (â, b̂, β̂) 为起点做三维 L-BFGS-B 复核
-若 β̂ 在下界且（收敛 或 边界最优条件成立）：
-    状态 AT_BOUNDARY，注明“退化为 GO”，允许预测
-否则按投影梯度判为 OK 或 NOT_CONVERGED
-```
-
-实现见 `models/iss.py` 的 `estimation_problem`、`_bound_kkt`、`fit`，预测部分由 `models/nhpp.py` 提供。路径均相对 `core/src/reliabilitylab`。
 
 ## 7. 一步与多步预测
 
