@@ -246,7 +246,7 @@ export const handlers = [
       divisible_by_60: 0.1,
       source: 'upload',
       trend: {
-        category: 'growth',
+        category: 'GROWTH',
         threshold: 1.96,
         reasons: ['Laplace 末值 -2.35 显著小于 -1.96'],
         recommended_families: ['GO', 'JM'],

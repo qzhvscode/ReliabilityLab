@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { components } from '../../types/api.generated';
+import { trendLabel } from '../../utils/trend';
 
 type Candidate = components['schemas']['AdviceCandidate'];
 type Request = components['schemas']['ModelAdviceRequest'];
@@ -182,7 +183,7 @@ export function ModelAdvisor() {
     {advice.data?.status === 'cancelled' && <p>推荐任务已取消。</p>}
     {result && <>
       <h3>现有模型评估</h3>
-      <p>{result.assessment.adequate ? '现有模型可用' : '现有模型不足'} · 训练趋势 {result.assessment.trend}</p>
+      <p>{result.assessment.adequate ? '现有模型可用' : '现有模型不足'} · 训练趋势 {trendLabel(result.assessment.trend)}</p>
       <ul>{result.assessment.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
       <p>训练内验证尾段 {result.assessment.n_validation} 点，评分对象为{grouped ? '分组失效数' : '失效间隔'}。</p>
       <ul>{result.assessment.builtins.map(model => <li key={model.key}>

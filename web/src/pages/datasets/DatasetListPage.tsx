@@ -8,15 +8,8 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { UploadDialog } from '../../components/datasets/UploadDialog';
+import { TREND_LABELS } from '../../utils/trend';
 import type { DatasetSummary } from '../../types/api';
-
-const TREND_LABELS: Record<string, { label: string; badgeClass: string }> = {
-  growth: { label: '可靠性增长', badgeClass: 'badge-olive' },
-  s_shaped: { label: 'S 型增长', badgeClass: 'badge-indigo' },
-  stable: { label: '平稳/齐次', badgeClass: 'badge-amber' },
-  deterioration: { label: '可靠性退化', badgeClass: 'badge-rubric' },
-  insufficient_evidence: { label: '证据不足', badgeClass: 'badge' },
-};
 
 const DATA_KIND_LABELS: Record<string, string> = {
   interfailure_times: '失效间隔时间',
@@ -81,11 +74,11 @@ export const DatasetListPage: React.FC = () => {
             style={{ minWidth: '150px' }}
           >
             <option value="all">全部趋势 ({datasets?.length || 0})</option>
-            <option value="growth">可靠性增长 (growth)</option>
-            <option value="s_shaped">S 型增长 (s_shaped)</option>
-            <option value="stable">平稳/齐次 (stable)</option>
-            <option value="deterioration">可靠性退化 (deterioration)</option>
-            <option value="insufficient_evidence">证据不足 (insufficient_evidence)</option>
+            {Object.entries(TREND_LABELS).map(([key, { label }]) => (
+              <option key={key} value={key}>
+                {label} ({datasets?.filter((d) => d.trend === key).length ?? 0})
+              </option>
+            ))}
           </select>
         </div>
 

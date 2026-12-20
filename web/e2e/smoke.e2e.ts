@@ -65,6 +65,22 @@ test('不能导入的口径在上传前就说明原因', async ({ page }) => {
   await expect(page.getByTestId('upload-preview')).toContainText('从不下降');
 });
 
+test('数据页按趋势筛选：各类别数量与真实接口一致', async ({ page, request }) => {
+  const rows: { name: string; trend: string }[] = await (
+    await request.get('/datasets', { headers: { accept: 'application/json' } })
+  ).json();
+  await page.goto('/datasets');
+  const table = page.getByTestId('dataset-table');
+  await expect(table.getByText('tohma', { exact: true })).toBeVisible();
+  for (const trend of ['GROWTH', 'S_SHAPED', 'STABLE', 'DECAY']) {
+    const expected = rows.filter((row) => row.trend === trend);
+    expect(expected.length).toBeGreaterThan(0);
+    await page.getByRole('combobox').selectOption(trend);
+    await expect(table.getByRole('button', { name: '详情 →' })).toHaveCount(expected.length);
+    await expect(table.getByText(expected[0].name, { exact: true })).toBeVisible();
+  }
+});
+
 test('后台实验可以取消，且不留下记录', async ({ page }) => {
   await page.goto('/modeling?dataset=sys1');
   await page.getByRole('button', { name: '清空' }).click();
