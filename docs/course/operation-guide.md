@@ -17,7 +17,13 @@ powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -Stop
 ~~~
 
-本地前端 http://localhost:5173，后端 http://127.0.0.1:8000/health。默认 SQLite 演示库位于 artifacts/demo.db，启动脚本执行数据库迁移并导入真实数据集。无需创建 API 密钥即可使用计算、图表和报告。AI 解释与推荐需自行配置兼容服务的密钥与网络。
+本地前端 http://localhost:5173，后端 http://127.0.0.1:8000/health。Windows 系统保留默认端口时，可使用以下命令切换端口：
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -ApiPort 18000 -WebPort 15173
+~~~
+
+切换后前端地址为 http://localhost:15173，后端地址为 http://127.0.0.1:18000/health。默认 SQLite 演示库位于 artifacts/demo.db，启动脚本执行数据库迁移并导入真实数据集。无需创建 API 密钥即可使用计算、图表和报告。AI 解释与推荐需自行配置兼容服务的密钥与网络。
 
 ## 计算复现
 
