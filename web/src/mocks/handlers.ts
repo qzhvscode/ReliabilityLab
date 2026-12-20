@@ -70,7 +70,9 @@ export const handlers = [
       checks: [{ code: 'mean', title: '均值函数与强度一致', passed: admitted, skipped: false, detail: admitted ? '' : '模拟：出现下降' }],
     });
   }),
-  http.post('/custom-models', async ({ request }) => HttpResponse.json(await request.json(), { status: 201 })),
+  http.post('/custom-models', async ({ request }) => HttpResponse.json({
+    ...((await request.json()) as object), display_name: '自定义公式', description: '模拟简介',
+  }, { status: 201 })),
 
   // 后台实验、上传预览与数据体检（模拟）
   http.post('/experiment-jobs', () => HttpResponse.json(mockJob, { status: 202 })),

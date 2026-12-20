@@ -6,7 +6,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { JobProgress } from '../../components/common/JobProgress';
 import type { ExperimentRequest } from '../../types/api';
@@ -37,6 +37,23 @@ export const ModelingPage: React.FC = () => {
   const { data: models, isLoading: isModelsLoading } = useQuery({
     queryKey: ['models'],
     queryFn: api.getModels,
+  });
+
+  // 用户自己添加的模型显示简介并可以删除；内置模型不在这个列表中
+  const client = useQueryClient();
+  const { data: customModels } = useQuery({
+    queryKey: ['custom-models'],
+    queryFn: api.getCustomModels,
+  });
+  const removeModel = useMutation({
+    mutationFn: api.deleteCustomModel,
+    onSuccess: (_, key) => setSelectedModels((prev) => prev.filter((k) => k !== key)),
+    // 失败时也刷新：模型可能已在别的页面删除
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['models'] }),
+        client.invalidateQueries({ queryKey: ['custom-models'] }),
+      ]),
   });
 
   // 表单状态
@@ -308,10 +325,13 @@ export const ModelingPage: React.FC = () => {
             >
               {availableModels?.map((m) => {
                 const isChecked = selectedModels.includes(m.key);
+                const custom = customModels?.find((row) => row.key === m.key);
                 return (
+                  <div key={m.key} style={{ position: 'relative' }}>
                   <label
-                    key={m.key}
                     style={{
+                      height: '100%',
+                      boxSizing: 'border-box',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '4px',
@@ -323,7 +343,7 @@ export const ModelingPage: React.FC = () => {
                       transition: 'all 0.15s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingRight: custom ? '60px' : 0 }}>
                       <input
                         type="checkbox"
                         checked={isChecked}
@@ -335,20 +355,47 @@ export const ModelingPage: React.FC = () => {
                         {m.name}
                       </b>
                       <span className="badge" style={{ fontSize: '11px' }}>
-                        {FAMILY_LABELS[m.family] || m.family}
+                        {custom ? '自定义模型' : FAMILY_LABELS[m.family] || m.family}
                       </span>
                     </div>
 
                     <div style={{ fontSize: '12.5px', color: 'var(--ink)' }}>
-                      {m.full_name}
+                      {custom ? custom.display_name : m.full_name}
                     </div>
 
                     <div style={{ fontSize: '11.5px', color: 'var(--ink-soft)' }}>
-                      {m.assumptions?.[0] || '—'}
+                      {custom ? custom.description : m.assumptions?.[0] || '—'}
                     </div>
+                    {custom && (
+                      <div className="font-mono" style={{ fontSize: '11px', color: 'var(--ink-soft)', overflowWrap: 'anywhere' }}>
+                        m(t) = {custom.expression}
+                      </div>
+                    )}
                   </label>
+                  {custom && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ position: 'absolute', top: '8px', right: '8px' }}
+                      aria-label={`删除模型 ${m.key}`}
+                      disabled={isSubmitting || removeModel.isPending}
+                      onClick={() =>
+                        window.confirm(`删除自定义模型 ${m.key}（${custom.display_name}）？已有实验不受影响。`) &&
+                        removeModel.mutate(m.key)
+                      }
+                    >
+                      删除
+                    </button>
+                  )}
+                  </div>
                 );
               })}
+            </div>
+          )}
+
+          {removeModel.error && (
+            <div className="pitfall" role="alert" style={{ marginTop: '10px' }}>
+              {(removeModel.error as Error).message}
             </div>
           )}
 

@@ -116,6 +116,21 @@ test('自定义公式：不可能的公式被拒绝，合格的可以启用', as
   await expect(page.getByRole('cell', { name: 'e2e_power' })).toBeVisible();
 });
 
+test('建模页显示自定义模型的简介，并可以删除', async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  const url = 'http://127.0.0.1:8000/custom-models';
+  expect((await page.request.post(url, { data: { key: 'e2e_remove', expression: 'a*(1-exp(-b*t^c))' } })).status()).toBe(201);
+  await page.goto('/modeling?dataset=sys1');
+  const box = page.getByRole('checkbox', { name: /e2e_remove/i });
+  await box.check();
+  await expect(page.getByText('广义 GO（Weibull）')).toBeVisible();
+  await expect(page.getByRole('button', { name: '删除模型 go', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '删除模型 e2e_remove' }).click();
+  await expect(box).toHaveCount(0);
+  const left: { key: string }[] = await (await page.request.get(url)).json();
+  expect(left.map((m) => m.key)).not.toContain('e2e_remove');
+});
+
 test('各页面都能打开，没有脚本错误', async ({ page }) => {
   for (const path of ['/questions', '/datasets', '/datasets/sys1', '/modeling', '/custom', '/experiments', '/compare', '/diagnose', '/audit', '/conclusion']) {
     await page.goto(path);

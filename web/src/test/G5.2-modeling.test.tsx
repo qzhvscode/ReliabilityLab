@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../mocks/server';
+import { mockModelsList } from '../mocks/data';
 import { renderWithProviders } from './test-utils';
 import { App } from '../App';
 
@@ -125,5 +126,55 @@ describe('G5.2 建模页验收测试 (M1 - M4)', () => {
     const predCard = screen.getByTestId('chart-pred');
     expect(predCard).toHaveTextContent('失效间隔点预测对比');
     expect(predCard).toHaveTextContent('红标为没有给出预测的点');
+  });
+});
+
+describe('建模页的自定义模型', () => {
+  const custom = {
+    key: 'adv_demo', expression: 'a*t^b', display_name: 'Crow–AMSAA 幂律', description: '累计失效数按时间的幂增长。',
+  };
+  const serve = (rows: () => (typeof custom)[]) =>
+    server.use(
+      http.get('/custom-models', () => HttpResponse.json(rows())),
+      http.get('/models', () =>
+        HttpResponse.json([
+          ...mockModelsList,
+          ...rows().map((row) => ({ ...mockModelsList[0], key: row.key, name: 'ADV_DEMO', full_name: '自定义公式' })),
+        ])
+      )
+    );
+
+  it('显示名称和简介；确认后删除并从已选中移除，内置模型不能删除', async () => {
+    let rows = [custom];
+    serve(() => rows);
+    server.use(http.delete('/custom-models/adv_demo', () => { rows = []; return new HttpResponse(null, { status: 204 }); }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    renderWithProviders(<App />, { initialEntries: ['/modeling?dataset=sys1'] });
+
+    const remove = await screen.findByRole('button', { name: '删除模型 adv_demo' });
+    expect(screen.getByText('Crow–AMSAA 幂律')).toBeVisible();
+    expect(screen.getByText('累计失效数按时间的幂增长。')).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /^删除模型/ })).toHaveLength(1);
+    const count = () => screen.getByText(/个模型。注/).querySelector('b')?.textContent;
+    fireEvent.click(screen.getByRole('checkbox', { name: /ADV_DEMO/ }));
+    expect(count()).toBe('4');
+
+    fireEvent.click(remove);
+    expect(screen.getByRole('checkbox', { name: /ADV_DEMO/ })).toBeChecked();
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /ADV_DEMO/ })).toBeNull());
+    expect(count()).toBe('3');
+    confirm.mockRestore();
+  });
+
+  it('删除失败时显示后端给出的原因', async () => {
+    serve(() => [custom]);
+    server.use(http.delete('/custom-models/adv_demo', () =>
+      HttpResponse.json({ error: { code: 'unknown_model', message: '未知公式：adv_demo' } }, { status: 404 })));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProviders(<App />, { initialEntries: ['/modeling?dataset=sys1'] });
+    fireEvent.click(await screen.findByRole('button', { name: '删除模型 adv_demo' }));
+    expect(await screen.findByText(/未知公式：adv_demo/)).toBeVisible();
+    confirm.mockRestore();
   });
 });

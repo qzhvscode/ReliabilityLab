@@ -3055,6 +3055,12 @@ components:
           maxLength: 200
           title: Expression
           description: 例如 a*(1-exp(-b*t))
+        description:
+          type: string
+          maxLength: 60
+          title: Description
+          description: 一句话简介；留空时由系统生成
+          default: ''
       type: object
       required:
       - key
@@ -3069,10 +3075,20 @@ components:
         expression:
           type: string
           title: Expression
+        display_name:
+          type: string
+          title: Display Name
+          description: 模型名称；对应不上已知模型时为“自定义公式”
+        description:
+          type: string
+          title: Description
+          description: 一句话简介
       type: object
       required:
       - key
       - expression
+      - display_name
+      - description
       title: CustomModelOut
       description: A stored user formula.
     DatasetDetail:
