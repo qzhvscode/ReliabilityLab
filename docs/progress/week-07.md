@@ -1,6 +1,6 @@
 # 第 07 周进度记录（2026-11-25 起）
 
-> 版本：v0.9.0（里程碑目标，尚未打标签）。里程碑：[W7 文档与打磨](https://github.com/qzhvscode/ReliabilityLab/milestone/7)
+> 版本：v0.9.0。里程碑：[W7 文档与打磨](https://github.com/qzhvscode/ReliabilityLab/milestone/7)
 
 ## 1. 本周目标
 

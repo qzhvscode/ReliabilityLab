@@ -1,6 +1,6 @@
 # api（FastAPI 后端）
 
-第 3 周起由 GPT 实现。职责：把 `core/` 的计算能力通过 REST 暴露给前端，并把数据集、实验、模型运行结果持久化到本机 MySQL 8。
+职责：把 `core/` 的计算能力通过 REST 暴露给前端，并把数据集、实验、模型运行结果持久化到本机 MySQL 8。
 
 - 技术栈：FastAPI、Pydantic v2、SQLAlchemy 2.x、Alembic、PyMySQL
 - 接口契约：`docs/api/openapi.yaml`，由代码生成（`python -m reliabilitylab_api.openapi_export`），`api/tests` 断言两者一致

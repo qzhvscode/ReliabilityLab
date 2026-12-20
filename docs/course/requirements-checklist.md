@@ -1,6 +1,6 @@
 # 课程要求对照（发布前检查，基线 8685e77）
 
-最新发布标签为 `v0.6.0`，当前里程碑目标为 `v0.9.0`。
+最新发布标签为 `v1.0.0`。
 
 对照依据：《软件可靠性分析课程设计教学课件 2026》P61–P69，以 P69“模块四实验任务与提交要求”为主。
 
@@ -8,7 +8,7 @@
 
 | 要求 | 状态 | 对应实现 |
 |---|---|---|
-| 按五层架构实现至少 5 个可靠性模型 | 达成 | 8 个模型：JM、GO、MO、ISS、GM(1,1)、ARIMA、BP、SVR；五层由 import-linter 在 CI 中强制，见 `docs/adr/` |
+| 按五层架构实现至少 5 个可靠性模型 | 达成 | 8 个模型：JM、GO、MO、ISS、GM(1,1)、ARIMA、BP、SVR；五层由 import-linter 在 CI 中强制，分层说明见 [课程报告](report.md) 第 3.1 节 |
 | 统一接口设计与五项精度指标计算 | 达成 | `models/base.py` 的 `ReliabilityModel`；MAE、AE、MSPE、RMSE、R² 见 `validation/metrics.py` |
 | 至少两类可视化图表（拟合 / 对比） | 达成 | 四类（P61）：累计失效拟合、失效间隔预测对比、多模型精度柱状图、残差分布图 |
 | 用教材标准算例校准模型输出 | 达成 | `core/tests/golden/`：NTDS 经典模型、ISS、GM(1,1) 表 6.3 与 6.4；勘误 E1–E6、C1–C2 见 `docs/research/textbook-verification.md` |

@@ -4,3 +4,16 @@
 *.png binary
 *.xlsx binary
 *.rda binary
+
+# 开发过程文件不进入 git archive 生成的提交包
+/AGENTS.md export-ignore
+/.github export-ignore
+/docs/adr export-ignore
+/docs/rfc export-ignore
+/docs/tasks export-ignore
+/docs/course/defense export-ignore
+/docs/course/README.md export-ignore
+/docs/course/number-audit.md export-ignore
+/docs/course/report-sources.md export-ignore
+/docs/course/release-verification.md export-ignore
+/docs/course/submission-verification.md export-ignore

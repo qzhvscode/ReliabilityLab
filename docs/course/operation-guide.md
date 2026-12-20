@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -ApiPort 18000 -
 .\.venv\Scripts\rlab.exe run --dataset sys1 --models all --start 68 --tune --out reports/sys1
 ~~~
 
-查看 reports/sys1/report.html。耗时调参提前运行。实验数据来自内置数据集，图表与指标由程序生成。录屏顺序见 demo-video.md。
+查看 reports/sys1/report.html。耗时调参提前运行。实验数据来自内置数据集，图表与指标由程序生成。
 
 ## 测试
 

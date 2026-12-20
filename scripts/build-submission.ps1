@@ -74,4 +74,14 @@ $notes = @(
 if (-not $Video) { Write-Host '验证目录尚无录屏文件。' -ForegroundColor Yellow }
 $notes | Set-Content -LiteralPath (Join-Path $target '说明.txt') -Encoding utf8
 Write-Host "组装成功：$target"
+$winrar = Join-Path $env:ProgramFiles 'WinRAR\Rar.exe'
+if ($Video -and (Test-Path -LiteralPath $winrar)) {
+    $rar = "$target.rar"
+    if (Test-Path -LiteralPath $rar) { throw "压缩包已存在，请先另存或移走：$rar" }
+    & $winrar a -r -ep1 -idq $rar $target
+    if ($LASTEXITCODE -ne 0) { throw 'RAR 打包失败。' }
+    & $winrar t -idq $rar
+    if ($LASTEXITCODE -ne 0) { throw 'RAR 校验失败。' }
+    Write-Host "压缩包：$rar"
+}
 
