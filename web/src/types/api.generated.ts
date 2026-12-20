@@ -147,7 +147,11 @@ export interface paths {
         get: operations["dataset_detail_datasets__name__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 删除上传的数据集
+         * @description 只能删除上传的数据集，批注一并删除。已有实验使用时默认拒绝；with_experiments=true 时连同这些实验一起删除。
+         */
+        delete: operations["delete_dataset_datasets__name__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3425,6 +3429,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_dataset_datasets__name__delete: {
+        parameters: {
+            query?: {
+                /** @description 同时删除使用该数据集的实验 */
+                with_experiments?: boolean;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未知数据集（code = unknown_dataset） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 内置数据集或已被实验使用（code = builtin_dataset / dataset_in_use） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -81,6 +81,15 @@ test('数据页按趋势筛选：各类别数量与真实接口一致', async ({
   }
 });
 
+test('上传的数据集可以删除，之后能用同名重新导入', async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await upload(page, 'e2e_delete');
+  await page.goto('/datasets');
+  await page.getByRole('button', { name: '删除 e2e_delete' }).click();
+  await expect(page.getByTestId('dataset-table').getByText('e2e_delete', { exact: true })).toHaveCount(0);
+  await upload(page, 'e2e_delete');
+});
+
 test('后台实验可以取消，且不留下记录', async ({ page }) => {
   await page.goto('/modeling?dataset=sys1');
   await page.getByRole('button', { name: '清空' }).click();

@@ -356,6 +356,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - datasets
+      summary: 删除上传的数据集
+      description: 只能删除上传的数据集，批注一并删除。已有实验使用时默认拒绝；with_experiments=true 时连同这些实验一起删除。
+      operationId: delete_dataset_datasets__name__delete
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Name
+      - name: with_experiments
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: 同时删除使用该数据集的实验
+          default: false
+          title: With Experiments
+        description: 同时删除使用该数据集的实验
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: 未知数据集（code = unknown_dataset）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 内置数据集或已被实验使用（code = builtin_dataset / dataset_in_use）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /datasets/preview:
     post:
       tags:

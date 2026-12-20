@@ -244,6 +244,11 @@ export const api = {
   deleteCustomModel: (key: string) =>
     request<null>(`/custom-models/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
+  deleteDataset: (name: string, withExperiments = false) =>
+    request<null>(`/datasets/${encodeURIComponent(name)}${withExperiments ? '?with_experiments=true' : ''}`, {
+      method: 'DELETE',
+    }),
+
   // 规则解读
   getDatasetInsights: (name: string) =>
     request<Insights>(`/datasets/${encodeURIComponent(name)}/insights`),

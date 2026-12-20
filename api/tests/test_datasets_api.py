@@ -259,3 +259,58 @@ def test_failed_fit_does_not_draw_a_curve(client_with_data):
     assert run["status"] != "ok"
     assert run["curve"] is None
     assert "拟合状态" in run["curve_note"]
+
+
+def test_delete_uploaded_dataset_frees_its_name(client_with_data: TestClient):
+    """Deleting removes the data and its notes, and the name can be imported again."""
+    assert _upload(client_with_data, "upload_del", INTERVALS).status_code == 201
+    target = {
+        "page": "dataset",
+        "chart": "cumulative",
+        "object_kind": "dataset",
+        "object_id": "upload_del",
+    }
+    note = client_with_data.post("/annotations", json={**target, "body": "旧批注"})
+    assert note.status_code == 201, note.text
+
+    assert client_with_data.delete("/datasets/upload_del").status_code == 204
+    names = {row["name"] for row in client_with_data.get("/datasets").json()}
+    assert "upload_del" not in names
+    assert client_with_data.delete("/datasets/upload_del").status_code == 404
+
+    other = INTERVALS[:-1]
+    assert _upload(client_with_data, "upload_del", other).json()["n"] == len(other)
+    assert client_with_data.get("/annotations", params=target).json() == []
+
+
+def test_delete_refuses_builtin_and_used_datasets(client_with_data: TestClient):
+    """Registry data is protected; saved experiments go only when asked for."""
+    builtin = client_with_data.delete("/datasets/ntds")
+    assert builtin.status_code == 409
+    assert builtin.json()["error"]["code"] == "builtin_dataset"
+    assert client_with_data.get("/datasets/ntds").status_code == 200
+
+    assert _upload(client_with_data, "upload_used", INTERVALS).status_code == 201
+    spec = {"models": ["go"], "mode": "holdout", "n_train": 8, "n_test": 4}
+    used = client_with_data.post(
+        "/experiments", json={"dataset": "upload_used", **spec}
+    )
+    kept = client_with_data.post(
+        "/experiments", json={**spec, "dataset": "ntds", "n_train": 26}
+    )
+    assert used.status_code == kept.status_code == 201
+    used_url = f"/experiments/{used.json()['id']}"
+
+    refused = client_with_data.delete("/datasets/upload_used")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "dataset_in_use"
+    assert "1 个实验" in refused.json()["error"]["message"]
+    assert client_with_data.get(used_url).status_code == 200
+
+    forced = client_with_data.delete(
+        "/datasets/upload_used", params={"with_experiments": True}
+    )
+    assert forced.status_code == 204
+    assert client_with_data.get(used_url).status_code == 404
+    kept_url = f"/experiments/{kept.json()['id']}"
+    assert client_with_data.get(kept_url).status_code == 200

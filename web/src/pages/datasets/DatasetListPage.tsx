@@ -5,8 +5,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, type ApiError } from '../../api/client';
 import { UploadDialog } from '../../components/datasets/UploadDialog';
 import { TREND_LABELS } from '../../utils/trend';
 import type { DatasetSummary } from '../../types/api';
@@ -26,6 +26,33 @@ export const DatasetListPage: React.FC = () => {
     queryKey: ['datasets'],
     queryFn: api.getDatasets,
   });
+
+  const queryClient = useQueryClient();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDelete = async (name: string) => {
+    if (!window.confirm(`删除数据集 ${name}？它的批注会一并删除，不能恢复。`)) return;
+    setDeleteError(null);
+    setDeleting(name);
+    try {
+      try {
+        await api.deleteDataset(name);
+      } catch (err) {
+        const { code, message } = err as ApiError;
+        if (code !== 'dataset_in_use') throw err;
+        if (!window.confirm(`${message}。连同这些实验一起删除？不能恢复。`)) return;
+        await api.deleteDataset(name, true);
+      }
+      // 同名数据可能重新导入，旧的分析结果不能留在缓存里
+      queryClient.removeQueries({ predicate: (query) => query.queryKey.includes(name) });
+      await queryClient.invalidateQueries();
+    } catch (err) {
+      setDeleteError((err as Error).message);
+    } finally {
+      setDeleting(null);
+    }
+  };
 
   const filteredDatasets = useMemo(() => {
     if (!datasets) return [];
@@ -100,6 +127,13 @@ export const DatasetListPage: React.FC = () => {
         </div>
       )}
 
+      {deleteError && (
+        <div className="pitfall" role="alert">
+          <div className="pitfall-title">删除失败</div>
+          <div>{deleteError}</div>
+        </div>
+      )}
+
       {!isLoading && !error && (
         <div className="table-wrap">
           <table className="academic-table" data-testid="dataset-table">
@@ -166,6 +200,21 @@ export const DatasetListPage: React.FC = () => {
                         >
                           详情 →
                         </button>
+                        {source === 'upload' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ marginLeft: 6 }}
+                            aria-label={`删除 ${d.name}`}
+                            disabled={deleting !== null}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDelete(d.name);
+                            }}
+                          >
+                            {deleting === d.name ? '删除中…' : '删除'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
