@@ -183,7 +183,7 @@ def prepare(source):
     text = source.read_text(encoding="utf-8-sig")
     text = text.replace("$" + chr(96), "$").replace(chr(96) + "$", "$")
     # Pandoc drops \tag; a "#" run marks the number for number_equations().
-    text = TAG.sub(lambda m: rf"\\#\\text{{({m.group(1)})}}", text)
+    text = TAG.sub(lambda m: rf"\#\text{{({m.group(1)})}}", text)
     title, text = text.split("\n", 1)
     title = title.removeprefix("# ").strip()
     graphs = list(FENCE.finditer(text))
@@ -373,7 +373,7 @@ def format_word(path, identity_fields):
     for shape in doc.inline_shapes:
         description = shape._inline.docPr.get("descr", "")
         if "流程" in description or "架构" in description:
-            maximum_height = 15 if path.stem == "report" else 19
+            maximum_height = 12 if path.stem == "report" else 19
         elif path.stem == "report" and "精度柱状图" not in description:
             maximum_height = 9.5
         else:
@@ -439,6 +439,7 @@ def export(options):
             target = DOCS / (source.stem + ".docx")
             args = [
                 PANDOC,
+                "--fail-if-warnings",
                 str(rendered),
                 "-f",
                 "markdown+tex_math_dollars",
