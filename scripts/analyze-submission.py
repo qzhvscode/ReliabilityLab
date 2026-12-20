@@ -54,7 +54,9 @@ def error_profile(replay):
         if rows[index[-1]].get("weights"):
             for i in ("74", "95", "136"):
                 weights = rows[i]["weights"]
-                yield f"  weights #{i}: " + ", ".join(f"{k}={v:.3f}" for k, v in weights.items())
+                yield f"  weights #{i}: " + ", ".join(
+                    f"{k}={v:.3f}" for k, v in weights.items()
+                )
 
 
 def plot_key_forecasts(replay):
@@ -106,7 +108,9 @@ def fitted_settings():
 
 
 if __name__ == "__main__":
-    replay = json.loads((EVIDENCE / "sys1/replay/expected.json").read_text(encoding="utf-8"))[1]
+    replay = json.loads(
+        (EVIDENCE / "sys1/replay/expected.json").read_text(encoding="utf-8")
+    )[1]
     plot_key_forecasts(replay)
     lines = [*error_profile(replay), *fitted_settings()]
     (EVIDENCE / "analysis.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

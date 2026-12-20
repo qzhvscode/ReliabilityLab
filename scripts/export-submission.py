@@ -100,7 +100,9 @@ def to_dot(source):
     for name in order:
         if name in diamonds:
             label = text(diamonds[name])
-            style = 'shape=diamond, margin="0.02,0.02", style=filled, fillcolor="#fdf3dc"'
+            style = (
+                'shape=diamond, margin="0.02,0.02", style=filled, fillcolor="#fdf3dc"'
+            )
         else:
             label = text(boxes[name])
             fill = "#f7e4e0" if name.startswith("X") else "#eaf1f8"
