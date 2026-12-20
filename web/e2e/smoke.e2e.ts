@@ -138,6 +138,35 @@ test('各页面都能打开，没有脚本错误', async ({ page }) => {
   }
 });
 
+test('介绍页：从导航进入，能渲染到结尾并回到工作台', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/questions');
+  await page.getByRole('link', { name: '介绍' }).click();
+  await expect(page).toHaveURL(/intro\.html$/);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('下一次失效');
+  // 有 WebGL 时渲染场景，没有时显示图文版，两种都要能用
+  await expect(page.locator('html')).toHaveClass(/ready|no-gl/);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const enter = page.getByRole('link', { name: '打开工作台' });
+  await expect(enter).toBeVisible({ timeout: 30_000 });
+  await enter.click();
+  await expect(page).toHaveURL(/questions$/);
+  expect(errors).toEqual([]);
+});
+
+test('介绍页：没有 WebGL 时显示完整图文', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  await page.goto('/intro.html');
+  await expect(page.locator('html')).toHaveClass(/no-gl/);
+  for (const title of ['136 次失效', '失效来得越来越慢', '八个模型', '现在能发布吗']) {
+    await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
+  }
+  await expect(page.getByRole('link', { name: '打开工作台' })).toBeVisible();
+});
+
 test('数字核对接口使用真实实验详情，并标记弱匹配', async ({ request }) => {
   const api = 'http://127.0.0.1:8000/experiments';
   const created = await request.post(api, {
