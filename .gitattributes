@@ -6,6 +6,7 @@
 *.rda binary
 
 # 开发过程文件不进入 git archive 生成的提交包
+/.gitattributes export-ignore
 /AGENTS.md export-ignore
 /.github export-ignore
 /docs/adr export-ignore

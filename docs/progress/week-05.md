@@ -17,7 +17,7 @@
 
 | 任务 | PR / Commit | 状态 | 证据 |
 |---|---|---|---|
-| W5 任务卡 | [#59](https://github.com/qzhvscode/ReliabilityLab/pull/59) `cccde73` | 已合并 | `docs/tasks/README.md` |
+| W5 任务卡 | [#59](https://github.com/qzhvscode/ReliabilityLab/pull/59) `cccde73` | 已合并 | 见 PR |
 | H2 四步模型推荐 | [#60](https://github.com/qzhvscode/ReliabilityLab/pull/60) `0f453bc` | 已合并 | `core/tests/unit/test_recommend.py` |
 | H3 预测质量诊断 | [#61](https://github.com/qzhvscode/ReliabilityLab/pull/61) `6ba4737` | 已合并 | `core/tests/unit/test_diagnostics.py` |
 | 似然曲面与剖面区间 | [#62](https://github.com/qzhvscode/ReliabilityLab/pull/62) `7ba86d2` | 已合并 | `core/tests/unit/test_profile.py` |
