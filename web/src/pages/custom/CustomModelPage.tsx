@@ -19,7 +19,8 @@ export const CustomModelPage: React.FC = () => {
   const client = useQueryClient();
   const [key, setKey] = useState('delayed_s');
   const [expression, setExpression] = useState(EXAMPLES[0][1]);
-  const body = { key: key.trim(), expression };
+  const [description, setDescription] = useState('');
+  const body = { key: key.trim(), expression, description: description.trim() };
   const saved = useQuery({ queryKey: ['custom-models'], queryFn: api.getCustomModels });
   const refresh = () => {
     client.invalidateQueries({ queryKey: ['custom-models'] });
@@ -50,7 +51,7 @@ export const CustomModelPage: React.FC = () => {
       </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         {EXAMPLES.map(([k, e, label]) => (
-          <button key={k} type="button" className="btn btn-sm" onClick={() => edit(k, e)}>{label}</button>
+          <button key={k} type="button" className="btn btn-sm" onClick={() => { edit(k, e); setDescription(''); }}>{label}</button>
         ))}
       </div>
       <form
@@ -67,6 +68,9 @@ export const CustomModelPage: React.FC = () => {
         </label>
         <label className="form-label">m(t) =
           <input className="form-control font-mono" aria-label="均值函数" value={expression} maxLength={200} onChange={(e) => edit(key, e.target.value)} />
+        </label>
+        <label className="form-label">简介（选填，显示在建模页；常见模型留空会自动填写）
+          <input className="form-control" aria-label="模型简介" value={description} maxLength={60} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <button type="submit" className="btn" disabled={busy}>{check.isPending ? '正在做准入测试...' : '准入测试'}</button>{' '}
         <button type="button" className="btn btn-primary" disabled={busy || !current || !report?.admitted} onClick={() => save.mutate(body)}>
@@ -105,6 +109,7 @@ export const CustomModelPage: React.FC = () => {
             {saved.data.map((m) => (
               <tr key={m.key}>
                 <td className="font-mono">{m.key}</td>
+                <td>{m.display_name}<div className="chart-note">{m.description}</div></td>
                 <td className="font-mono">{m.expression}</td>
                 <td><button type="button" className="btn btn-sm" onClick={() => window.confirm(`删除 ${m.key}？已有实验不受影响。`) && remove.mutate(m.key)}>删除</button>{' '}
                   <button type="button" className="btn btn-sm" onClick={() => retire.mutate(m.key)}>停用</button>

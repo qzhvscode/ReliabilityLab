@@ -692,6 +692,9 @@ class CustomModelIn(BaseModel):
 
     key: str = Field(description="2–16 位小写字母、数字或下划线，字母开头")
     expression: str = Field(max_length=200, description="例如 a*(1-exp(-b*t))")
+    description: str = Field(
+        "", max_length=60, description="一句话简介；留空时由系统生成"
+    )
 
 
 class AdmissionCheck(BaseModel):
@@ -719,6 +722,8 @@ class CustomModelOut(BaseModel):
 
     key: str
     expression: str
+    display_name: str = Field(description="模型名称；对应不上已知模型时为“自定义公式”")
+    description: str = Field(description="一句话简介")
 
 
 class SensitivityPointOut(BaseModel):

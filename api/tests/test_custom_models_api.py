@@ -86,3 +86,34 @@ def test_refused_model_is_not_saved(client_with_data: TestClient, monkeypatch):
     assert response.json()["error"]["code"] == "not_admitted"
     assert "出现下降" in response.json()["error"]["message"]
     assert client_with_data.get("/custom-models").json() == []
+
+
+def test_each_model_has_a_name_and_an_introduction(client_with_data: TestClient):
+    """Own sentence first, then the matching catalog entry, then a neutral notice."""
+    rows = [
+        {"key": "known", "expression": "c*(1-exp(-d*t)*(1+d*t))"},
+        {**GOOD, "key": "mine", "description": "  我的 \n 说明 "},
+        {"key": "plain", "expression": "a*(1-exp(-b*t))"},
+    ]
+    for row in rows:
+        saved = client_with_data.post("/custom-models", json=row)
+        assert saved.status_code == 201, saved.text
+    out = {row["key"]: row for row in client_with_data.get("/custom-models").json()}
+    assert out["known"]["display_name"] == "Yamada 延迟 S 型"
+    assert "S 型" in out["known"]["description"]
+    assert out["mine"]["description"] == "我的 说明"
+    assert out["plain"]["display_name"] == "自定义公式"
+    assert out["plain"]["description"] == "自己填写的均值函数，没有简介。"
+    too_long = {**GOOD, "key": "long", "description": "长" * 61}
+    assert client_with_data.post("/custom-models", json=too_long).status_code == 422
+
+
+def test_every_catalog_entry_has_a_summary():
+    from reliabilitylab.models.catalog import CATALOG, SUMMARIES, find_equivalent
+
+    assert set(SUMMARIES) == {entry.key for entry in CATALOG}
+    for entry in CATALOG:
+        assert find_equivalent(entry.expression).key == entry.key
+    # the examples on the custom model page
+    for expression in ("a*(1-(1+b*t)*exp(-b*t))", "a*(1-exp(-b*t^c))", "a*t^b"):
+        assert find_equivalent(expression) is not None

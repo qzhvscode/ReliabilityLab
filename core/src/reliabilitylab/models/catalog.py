@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from reliabilitylab.models.formula import Formula
+
 FEATURES = ("imperfect_debugging", "testing_effort", "fault_introduction", "s_shaped", "power_law")
 
 
@@ -235,6 +237,30 @@ CATALOG = tuple(
         key=lambda item: item.key,
     )
 )
+
+
+SUMMARIES = {
+    "generalized_go": "在 GO 模型上增加形状参数，失效强度可以先升后降。",
+    "delayed_s": "故障先被发现、再被确认，失效先慢后快再放缓，累计曲线呈 S 型。",
+    "erlang_3": "故障检测分成三个连续阶段，失效先慢后快再放缓，累计曲线呈 S 型。",
+    "fault_linear": "测试中会以固定速率引入新故障，适合修复不完善的情况。",
+    "crow_amsaa": "累计失效数按时间的幂增长，没有上限；b < 1 时可靠性在提高。",
+    "pareto_nhpp": "各个故障被发现的快慢差别很大，后期仍会零星出现失效。",
+    "log_logistic": "既能描述失效逐渐减少，也能描述先慢后快再放缓的 S 型趋势。",
+    "gompertz_wait": "故障总数有限，检测率随测试时间按指数上升。",
+    "effort_exp": "考虑测试投入，投入逐渐减少时，故障的发现也随之变慢。",
+    "effort_weibull": "考虑测试投入，适合测试力度先增后减的项目。",
+}
+"""One plain sentence per catalog entry, shown next to the model."""
+
+
+def find_equivalent(expression: str) -> CatalogEntry | None:
+    """Catalog entry with the same mean function up to rewriting, if any."""
+    signature = Formula(expression).equivalence_key()
+    for entry in CATALOG:
+        if Formula(entry.expression).equivalence_key() == signature:
+            return entry
+    return None
 
 
 def match_catalog(kind: str, trend: str, tags: tuple[str, ...] = ()) -> tuple[CatalogEntry, ...]:

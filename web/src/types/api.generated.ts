@@ -1515,6 +1515,12 @@ export interface components {
              * @description 例如 a*(1-exp(-b*t))
              */
             expression: string;
+            /**
+             * Description
+             * @description 一句话简介；留空时由系统生成
+             * @default
+             */
+            description: string;
         };
         /**
          * CustomModelOut
@@ -1525,6 +1531,16 @@ export interface components {
             key: string;
             /** Expression */
             expression: string;
+            /**
+             * Display Name
+             * @description 模型名称；对应不上已知模型时为“自定义公式”
+             */
+            display_name: string;
+            /**
+             * Description
+             * @description 一句话简介
+             */
+            description: string;
         };
         /**
          * DatasetDetail

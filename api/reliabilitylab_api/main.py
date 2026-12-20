@@ -82,7 +82,7 @@ from reliabilitylab.experiment import (
 )
 from reliabilitylab.extensions import check_formula, check_key, load_plugins_from_env
 from reliabilitylab.models.base import FitStatus, IntervalForecast, PredStatus
-from reliabilitylab.models.catalog import CATALOG
+from reliabilitylab.models.catalog import CATALOG, SUMMARIES, find_equivalent
 from reliabilitylab.models.formula import (
     Formula,
     FormulaError,
@@ -1023,6 +1023,31 @@ def _sync_custom(session: Session) -> None:
             if _CUSTOM.get(key) != expression:
                 register_model(key, formula_model(key, expression))
                 _CUSTOM[key] = expression
+
+
+def _custom_model_out(row: CustomModel) -> CustomModelOut:
+    """Name and introduce a stored formula.
+
+    The user's own sentence wins, then the catalog entry with the same mean function,
+    then the reason the assistant gave; otherwise the formula speaks for itself.
+    """
+    detail = row.source_detail or {}
+    known = find_equivalent(row.expression)
+    description = detail.get("description") or ""
+    if not description and known is not None:
+        description = SUMMARIES[known.key]
+    if not description and detail.get("rationale"):
+        reason = " ".join(str(detail["rationale"]).split())
+        description = "AI 提出：" + (reason if len(reason) <= 60 else reason[:60] + "…")
+    name = row.display_name
+    if name == row.key:
+        name = known.name if known is not None else "自定义公式"
+    return CustomModelOut(
+        key=row.key,
+        expression=row.expression,
+        display_name=name,
+        description=description or "自己填写的均值函数，没有简介。",
+    )
 
 
 def _admission(payload: CustomModelIn) -> AdmissionOut:
@@ -3293,7 +3318,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             .where(CustomModel.scope == "library", CustomModel.retired_at.is_(None))
             .order_by(CustomModel.key)
         ).all()
-        return [CustomModelOut(key=r.key, expression=r.expression) for r in rows]
+        return [_custom_model_out(row) for row in rows]
 
     @application.post(
         "/custom-models",
@@ -3328,14 +3353,15 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             raise ApiError(
                 422, "not_admitted", f"未通过准入测试：{failed}", field="expression"
             )
-        session.add(
-            CustomModel(
-                key=key,
-                expression=report.expression,
-                display_name=key,
-                created_at=datetime.now(UTC).replace(tzinfo=None),
-            )
+        description = " ".join(payload.description.split())
+        row = CustomModel(
+            key=key,
+            expression=report.expression,
+            display_name=key,
+            source_detail={"description": description} if description else None,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
         )
+        session.add(row)
         try:
             session.commit()
         except IntegrityError as exc:
@@ -3344,7 +3370,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 409, "duplicate_name", f"名称已存在：{key}", field="key"
             ) from exc
         _sync_custom(session)
-        return CustomModelOut(key=key, expression=report.expression)
+        return _custom_model_out(row)
 
     @application.delete(
         "/custom-models/{key}",
