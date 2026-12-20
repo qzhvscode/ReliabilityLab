@@ -28,4 +28,4 @@
 
 本机首次 Edge 端到端运行出现浏览器关闭异常。随后使用本机 Chrome、关闭 Playwright trace，保留同样的 14 项测试和网络约束，全部通过。
 
-Ruff、分层、ESLint、TypeScript 与前端生产构建均通过。构建仍报告 ECharts 分块超过 Vite 的默认体积提醒阈值。发布变更见 [CHANGELOG](../../CHANGELOG.md)。`v0.9.0` 和 `v1.0.0` 的标签由项目负责人按任务卡顺序操作。
+Ruff、分层、ESLint、TypeScript 与前端生产构建均通过。构建仍报告 ECharts 分块超过 Vite 的默认体积提醒阈值。发布变更见 [CHANGELOG](../../CHANGELOG.md)。标签按 `v0.9.0`、`v1.0.0` 的顺序发布。

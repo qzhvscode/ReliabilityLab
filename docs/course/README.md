@@ -26,4 +26,4 @@ python scripts\export-submission.py --student-name 你的姓名 --student-id 你
 powershell -ExecutionPolicy Bypass -File scripts\build-submission.ps1 -StudentId 你的学号 -StudentName 你的姓名 -Video '演示视频.mp4'
 ~~~
 
-封面信息通过导出参数填写，不保存到仓库；不传参数时封面留空。组装脚本从指定 Git 提交导出源码，导出结果与真实实验输出均生成在 artifacts/submission 下，个人反思、MP4 与 RAR 由学生完成。
+封面信息通过导出参数填写，不保存到仓库；不传参数时封面留空。组装脚本从指定 Git 提交导出源码，导出结果与真实实验输出均生成在 artifacts/submission 下，录屏由学生完成。提供录屏且本机装有 WinRAR 时，组装脚本同时生成“学号+姓名.rar”。AI 协作、架构决策和答辩准备等开发过程文件按 .gitattributes 的 export-ignore 规则留在仓库中，不进入提交包。

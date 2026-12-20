@@ -11,7 +11,7 @@ lint-imports --config core/pyproject.toml
 rlab version
 ```
 
-分层说明见仓库根目录 `AGENTS.md` 和 `docs/adr/ADR-003-五层架构与依赖方向.md`。
+分层说明见`docs/course/report.md` 第 3.1 节。
 
 ## 数据层（T1.1）
 

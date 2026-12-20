@@ -15,7 +15,7 @@
 
 | 任务 | PR / Commit | 状态 | 证据 |
 |---|---|---|---|
-| T1.0 仓库骨架、AGENTS.md、CI、Issue/PR 模板 | `8bb48b4` | 完成 | CI 运行 ruff、ruff format、import-linter、pytest |
+| T1.0 仓库骨架、协作规范、CI、Issue/PR 模板 | `8bb48b4` | 完成 | CI 运行 ruff、ruff format、import-linter、pytest |
 | ADR-004 零失效间隔与相同失效时刻 | #6 `5d047b6` | 完成 | sys1 第 33、61、104 个间隔为 0，保留并记录到日志 |
 | T1.1 数据契约与数据读取 | #5 `050cc2f` | 完成 | `test_data_contracts.py`、`test_data_io.py` |
 | T1.2 提取 Rsrat 数据并建立注册表 | #7 `57df73b` | 完成 | 33 个数据集，SHA-256 校验；`rlab data list` |

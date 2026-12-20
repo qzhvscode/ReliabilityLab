@@ -15,7 +15,7 @@
 
 | 任务 | PR / Commit | 状态 | 证据 |
 |---|---|---|---|
-| 任务卡与验收范围 | [#47](https://github.com/qzhvscode/ReliabilityLab/pull/47) `f48e398` | 已合并 | `docs/tasks/W4_GPT_任务卡.md` |
+| 任务卡与验收范围 | [#47](https://github.com/qzhvscode/ReliabilityLab/pull/47) `f48e398` | 已合并 | 见 PR |
 | 预测分布与四种组合模型 | [#48](https://github.com/qzhvscode/ReliabilityLab/pull/48) `be01b23` | 已合并 | `core/tests/unit/test_ensemble.py` |
 | 残差检验与课件四类图 | [#49](https://github.com/qzhvscode/ReliabilityLab/pull/49) `4158519` | 已合并 | `core/tests/integration/test_report_run.py` |
 | H5 泄漏审计与组合有效点处理 | [#50](https://github.com/qzhvscode/ReliabilityLab/pull/50) `9fcebaf` | 已合并 | `docs/research/leakage-audit.md` |

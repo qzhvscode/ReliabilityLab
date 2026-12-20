@@ -16,7 +16,7 @@
 
 | 任务 | PR / Commit | 状态 | 证据 |
 |---|---|---|---|
-| W6 任务卡 | [#72](https://github.com/qzhvscode/ReliabilityLab/pull/72) `9fdf3c4` | 已合并 | `docs/tasks/README.md` |
+| W6 任务卡 | [#72](https://github.com/qzhvscode/ReliabilityLab/pull/72) `9fdf3c4` | 已合并 | 见 PR |
 | H4 可靠性结论卡与区间 | [#73](https://github.com/qzhvscode/ReliabilityLab/pull/73) `45e5fdd` | 已合并 | `core/tests/unit/test_conclusion.py` |
 | 对比、诊断、剖面与结论卡 API | [#74](https://github.com/qzhvscode/ReliabilityLab/pull/74) `78851e7` | 已合并 | `api/tests/test_pages_api.py` |
 | 对比与诊断页面 | [#75](https://github.com/qzhvscode/ReliabilityLab/pull/75) `c15b987` | 已合并 | `web/src/test/G6.1-compare-diagnose.test.tsx` |

@@ -47,7 +47,7 @@ $$x'=\frac{2(x-lo)}{hi-lo}-1,\qquad x=\frac{(x'+1)(hi-lo)}{2}+lo$$
 
 $$f=\frac1m\sum\left|\frac{\hat t'_i-t'_i}{t'_i}\right|,\qquad t'=\frac{0.8\,(t-t_{\min})}{t_{\max}-t_{\min}}+0.1$$
 
-其中 t_min、t_max 只取自前 80% 的训练部分。网格为 d ∈ {3, 4, 5, 6, 8}、k ∈ {5, 10, 20}。选出最优组合后，用整个训练段重新训练。**测试段不参与寻优的任何环节**（AGENTS.md 红线 4）。命令行用法：`rlab board course <数据> ... --tune`。
+其中 t_min、t_max 只取自前 80% 的训练部分。网格为 d ∈ {3, 4, 5, 6, 8}、k ∈ {5, 10, 20}。选出最优组合后，用整个训练段重新训练。**测试段不参与寻优的任何环节**。命令行用法：`rlab board course <数据> ... --tune`。
 
 ## 6. 预测
 
