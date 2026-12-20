@@ -21,14 +21,15 @@ describe('G5.1 数据页验收测试 (W1 - W4)', () => {
     const select = screen.getByRole('combobox');
     expect(select).toBeInTheDocument();
 
-    // 筛选 s_shaped (S型增长)
-    fireEvent.change(select, { target: { value: 's_shaped' } });
+    // 筛选 S 型增长；取值须与后端 TrendKind 一致
+    fireEvent.change(select, { target: { value: 'S_SHAPED' } });
 
     await waitFor(() => {
       expect(screen.getByText('tohma')).toBeInTheDocument();
       expect(screen.getByText('sys1g')).toBeInTheDocument();
       expect(screen.queryByText('sys1')).not.toBeInTheDocument();
     });
+    expect(screen.getByRole('option', { name: 'S 型增长 (2)' })).toBeInTheDocument();
   });
 
   it('W2: 详情页：四张图的容器和推荐面板都渲染出来；mean 为 null 时显示“无”', async () => {

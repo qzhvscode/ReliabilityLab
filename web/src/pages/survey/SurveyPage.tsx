@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, type ApiError } from '../../api/client';
+import { trendLabel } from '../../utils/trend';
 
 export function SurveyPage() {
   const { data, error, isPending } = useQuery({
@@ -38,7 +39,7 @@ export function SurveyPage() {
                     <th scope="row">{row.dataset}</th>
                     <td>{row.n}</td>
                     <td>{row.unit}</td>
-                    <td>{row.trend}</td>
+                    <td>{trendLabel(row.trend)}</td>
                     <td>{row.primary.join('、') || '—'}</td>
                     <td>{row.start ?? '—'}</td>
                     <td>{row.comparable_n}</td>
