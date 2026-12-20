@@ -162,4 +162,10 @@ ISS 的全部指标与 GO 相同。这不是巧合：sys1 的失效强度一直�
 | sys1g（分组） | 153.3505 | 0.061859 | 47.2677 | −172.6565 |
 | sys1（含删失） | 141.9331 | 0.0000348 | 下界 | −975.3637 |
 
+**教材式 5.29、5.30 的印刷问题。** 由似然函数对 $`a`$、$`b`$ 求导，正确的式 5.29 是
+
+$$\hat a=\frac{N(1+\hat\beta e^{-\hat bS_N})}{1-e^{-\hat bS_N}},\qquad \frac{NS_Ne^{-\hat bS_N}(1+\hat\beta)}{(1-e^{-\hat bS_N})(1+\hat\beta e^{-\hat bS_N})}=\frac N{\hat b}-\sum_{i=1}^NS_i+2\sum_{i=1}^N\frac{\hat\beta S_ie^{-\hat bS_i}}{1+\hat\beta e^{-\hat bS_i}}\tag{5.29*}$$
+
+$`S_i`$ 是第 $`i`$ 次失效的时刻。教材的第一式漏印 $`\hat\beta`$，第二式把 $`N/\hat b`$ 印成 $`N/\hat\beta`$，求和项漏印 $`e^{-\hat bS_i}`$。把 NTDS 前 26 点的估计值代入，改正后第二式两边都是 294.26。式 5.30 也有类似错误，而且两式都没有给出 $`\beta`$ 的方程，所以程序直接最大化似然函数。
+
 自动化测试位于 `core/tests/golden` 和 `core/tests/unit`，另外检查了边界最优条件和退化为 GO 后的预测标注。
