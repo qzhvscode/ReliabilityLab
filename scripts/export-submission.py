@@ -1,6 +1,6 @@
 """Build eleven editable Word documents and PDFs from the course Markdown.
 
-Requires Pandoc, Mermaid CLI, Python python-docx/pywin32/PyMuPDF and desktop Word.
+Requires Pandoc, Graphviz, Mermaid CLI, Python python-docx/pywin32/PyMuPDF and desktop Word.
 Set PANDOC and PUPPETEER_EXECUTABLE_PATH when those tools are not on PATH.
 Run generate-submission-evidence.py and capture real Web screenshots first.
 """
@@ -24,6 +24,7 @@ OUT = ROOT / "artifacts/submission"
 RENDER = OUT / "render"
 DOCS = OUT / "documents"
 PANDOC = os.environ.get("PANDOC", "pandoc")
+DOT = os.environ.get("DOT", "dot")
 FENCE = re.compile(
     r"(?m)^(?:~~~|"
     + chr(96) * 3
@@ -37,7 +38,102 @@ CAPTION = re.compile(r"<!--\s*(figure|table):\s*(.+?)\s*-->")
 HEADING = re.compile(r"(?m)^#{2,6}\s+(.+)$")
 
 
+NODE = re.compile(r'(\w+)(?:\["([^"]*)"\]|\{"([^"]*)"\})?')
+EDGE = re.compile(r'\s*(?:--\s*(?:"([^"]*)"|([^"\s][^-]*?))\s*-->|-->)\s*')
+
+
+def to_dot(source):
+    """Translate a plain Mermaid flowchart to DOT; None when it uses other syntax.
+
+    Mermaid draws square diamonds and puts every exit on its own rank, so long
+    flowcharts shrink below readable size on a page. Here decisions are flat and
+    an exit sits beside the decision that leads to it.
+    """
+    boxes, diamonds, edges = {}, {}, []
+    lines = [line.strip() for line in source.splitlines() if line.strip()]
+    for line in lines[1:]:
+        if line.startswith(("subgraph", "end", "%%")) or "[(" in line:
+            return None
+        match = NODE.match(line)
+        if not match:
+            return None
+        previous = None
+        label = ""
+        while True:
+            name, box, diamond = match.groups()
+            if box is not None:
+                boxes[name] = box
+            if diamond is not None:
+                diamonds[name] = diamond
+            if previous:
+                edges.append((previous, name, label))
+            rest = line[match.end() :]
+            if not rest.strip():
+                break
+            arrow = EDGE.match(rest)
+            match = NODE.match(rest, arrow.end()) if arrow else None
+            if not match:
+                return None
+            line, previous = rest, name
+            label = arrow.group(1) or arrow.group(2) or ""
+    order = list(dict.fromkeys(n for a, b, _ in edges for n in (a, b)))
+    if set(order) - set(boxes) - set(diamonds):
+        return None
+    starts = {a for a, _, _ in edges}
+    exits = {}
+    for a, b, _ in edges:
+        if b not in starts and a in diamonds:
+            exits.setdefault(b, a)
+    last = order[-1] if order[-1] in exits else None
+    finals = {b: a for b, a in exits.items() if b.startswith("X") or b != last}
+
+    def text(value):
+        return value.replace("<br/>", "\\n").replace('"', '\\"')
+
+    position = {name: i for i, name in enumerate(order)}
+    out = [
+        "digraph {",
+        'graph [ranksep=0.13, nodesep=0.35, dpi=220, fontname="Microsoft YaHei"];',
+        'node [fontname="Microsoft YaHei", fontsize=11, penwidth=1, color="#4a6a8a"];',
+        'edge [fontname="Microsoft YaHei", fontsize=10, arrowsize=0.7, color="#555555"];',
+    ]
+    for name in order:
+        if name in diamonds:
+            label = text(diamonds[name])
+            style = 'shape=diamond, margin="0.02,0.02", style=filled, fillcolor="#fdf3dc"'
+        else:
+            label = text(boxes[name])
+            fill = "#f7e4e0" if name.startswith("X") else "#eaf1f8"
+            style = (
+                'shape=box, style="rounded,filled", margin="0.12,0.06", height=0.3, '
+                f'fillcolor="{fill}"'
+            )
+        out.append(f'{name} [label="{label}", {style}];')
+    for a, b, label in edges:
+        extra = ""
+        if finals.get(b) == a:
+            out.append(f"{{rank=same; {a}; {b};}}")
+        elif b in finals or position[b] < position[a]:
+            extra = ", constraint=false"
+        out.append(f'{a} -> {b} [label=" {text(label)} "{extra}];')
+    return "\n".join([*out, "}"])
+
+
 def render_graph(source, name):
+    dot = to_dot(source)
+    if dot:
+        png = RENDER / f"{name}.png"
+        (RENDER / f"{name}.mmd").unlink(missing_ok=True)
+        # Read the image from stdout: dot cannot open non-ASCII paths on Windows.
+        drawn = subprocess.run(
+            [DOT, "-Tpng"], input=dot.encode("utf-8"), check=True, capture_output=True
+        )
+        png.write_bytes(drawn.stdout)
+        return png
+    return render_mermaid(source, name)
+
+
+def render_mermaid(source, name):
     mmd, png = (RENDER / f"{name}.{ext}" for ext in ("mmd", "png"))
     from PIL import Image
 
@@ -252,7 +348,7 @@ def format_word(path, identity_fields):
     for shape in doc.inline_shapes:
         description = shape._inline.docPr.get("descr", "")
         if "流程" in description or "架构" in description:
-            maximum_height = 11 if path.stem == "report" else 15
+            maximum_height = 15 if path.stem == "report" else 19
         elif path.stem == "report" and "精度柱状图" not in description:
             maximum_height = 9.5
         else:

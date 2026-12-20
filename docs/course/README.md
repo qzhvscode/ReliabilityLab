@@ -15,15 +15,15 @@
 
 ~~~powershell
 .\.venv\Scripts\python.exe scripts\generate-submission-evidence.py
+.\.venv\Scripts\python.exe scripts\analyze-submission.py
 node web\submission-screenshots.mjs
 ~~~
 
-文档导出需要 Pandoc、Mermaid CLI、桌面 Word 和 Python 的 python-docx、pywin32、PyMuPDF、Pillow 包。Pandoc 和浏览器可通过 PANDOC、PUPPETEER_EXECUTABLE_PATH 环境变量指定。输出位于 artifacts/submission/documents。
+文档导出需要 Pandoc、Graphviz、Mermaid CLI、桌面 Word 和 Python 的 python-docx、pywin32、PyMuPDF、Pillow 包。Pandoc、Graphviz 和浏览器可通过 PANDOC、DOT、PUPPETEER_EXECUTABLE_PATH 环境变量指定。流程图源码为 Mermaid，导出时普通流程图转换为 Graphviz 绘制，含分组框的架构图仍由 Mermaid 绘制。输出位于 artifacts/submission/documents。
 
 ~~~powershell
-python scripts\export-submission.py
+python scripts\export-submission.py --student-name 你的姓名 --student-id 你的学号 --class-name 你的班级 --teacher 指导教师
 powershell -ExecutionPolicy Bypass -File scripts\build-submission.ps1 -StudentId 你的学号 -StudentName 你的姓名 -Video '演示视频.mp4'
 ~~~
 
-封面信息由学生在 Word 中填写后导出 PDF。组装脚本从指定 Git 提交导出源码，导出结果与真实实验输出均生成在 artifacts/submission 下，个人反思、MP4 与 RAR 由学生完成。
-
+封面信息通过导出参数填写，不保存到仓库；不传参数时封面留空。组装脚本从指定 Git 提交导出源码，导出结果与真实实验输出均生成在 artifacts/submission 下，个人反思、MP4 与 RAR 由学生完成。

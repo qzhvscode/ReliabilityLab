@@ -126,3 +126,22 @@ $history | Set-Content "$out\historical-ci.txt" -Encoding utf8
 - rlab run --dataset sys1 --models all --start 68 --tune --bundle-ready --out artifacts/submission/evidence/sys1 产生 HTML、figures、metrics_rolling_strict.csv、metrics_rolling_comparable.csv 及 replay/expected.json。单模型与组合模型图来自后者的逐点真值、预测值、状态；表内八个单模型指标来自同一严格评分窗。
 - 单模型文档的完整数据默认配置参数用 rlab fit sys1 --model jm/go/mo/iss/gm11/arima/bp/svr 分别重跑；指标表为滚动结果，完整数据参数为探索性拟合，两种用途明确区分。
 - Web 截图由 node web/submission-screenshots.mjs 实际访问本地服务，并请求 NTDS（JM、GO、MO；训练 26，留出 5）。图像及耗时记录位于 artifacts/submission/evidence/web/。
+
+## 结果分析中新增数字的来源
+
+报告第 7 节和九份算法文档第 8 节的误差分析由 `scripts/analyze-submission.py` 计算，输出为 `artifacts/submission/evidence/analysis.txt`。脚本只读取 `sys1/replay/expected.json` 的逐点实测值与预测值，不改变任何预测。
+
+| 文档中的数字 | 定位 |
+| --- | --- |
+| 误差中位数、平均偏差、偏长点数、预测范围、负预测数、最大三点占比 | 每个模型的前五行；与 `sys1/model_error_details.csv` 相互核对 |
+| 误差最大的点 | 每个模型的 `worst` 行 |
+| u-plot 的 KS 距离与 p 值 | `u-plot` 行；对数预测密度之和由同一文件的 `logpdf` 求和 |
+| 组合权重的变化 | ENS 各行的 `weights #74、#95、#136`；第 94、100 步取自 `expected.json` 的 `weights` |
+| BP、SVR 选中的超参数与适应度，ARIMA 阶数 | `BP best`、`SVR best`、`ARIMA order` 行 |
+| 前 68 次与前 135 次拟合的参数 | `jm/go/mo first 68`、`first 135` 行 |
+| BP 第 136 点的 10 个随机种子 | `BP #136 seed=` 行 |
+| 参数固定的留出结果 | `sys1/metrics_holdout.csv` |
+| sys1 上三种权重来源的 MAE | `sys1/leakage_audit.csv`，训练 102、测试 34 |
+| 前后各 68 个间隔的平均值、零间隔个数、尾段 2526 | 数据集 `sys1` 的间隔序列与截止时刻直接计算 |
+
+报告中的章节名已随本次改写调整，上文各表的“报告位置”按内容对应。
