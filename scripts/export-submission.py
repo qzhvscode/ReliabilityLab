@@ -5,10 +5,10 @@ Set PANDOC and PUPPETEER_EXECUTABLE_PATH when those tools are not on PATH.
 Run generate-submission-evidence.py and capture real Web screenshots first.
 """
 
+import argparse
 import os
 import re
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -33,6 +33,8 @@ FENCE = re.compile(
     re.DOTALL,
 )
 IMAGES = re.compile(r"!\[([^\]]*)\]\(([^)\n]+)\)")
+CAPTION = re.compile(r"<!--\s*(figure|table):\s*(.+?)\s*-->")
+HEADING = re.compile(r"(?m)^#{2,6}\s+(.+)$")
 
 
 def render_graph(source, name):
@@ -73,6 +75,11 @@ def render_graph(source, name):
     return png
 
 
+def section_title(text):
+    headings = list(HEADING.finditer(text))
+    return re.sub(r"^\d+\.\s*", "", headings[-1].group(1)) if headings else ""
+
+
 def prepare(source):
     text = source.read_text(encoding="utf-8-sig")
     text = text.replace("$" + chr(96), "$").replace(chr(96) + "$", "$")
@@ -86,32 +93,64 @@ def prepare(source):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         figures = list(pool.map(one, enumerate(graphs)))
-    for match, figure in zip(reversed(graphs), reversed(figures)):
-        text = (
-            text[: match.start()]
-            + f"\n![算法与系统流程]({figure.as_posix()})\n"
-            + text[match.end() :]
+    for index in reversed(range(len(graphs))):
+        match, figure = graphs[index], figures[index]
+        prefix = text[: match.start()].rstrip()
+        explicit = CAPTION.search(prefix.splitlines()[-1]) if prefix else None
+        caption = (
+            explicit.group(2) if explicit and explicit.group(1) == "figure" else ""
         )
+        if not caption:
+            heading = section_title(prefix)
+            if source.stem == "report" and index in (0, 1):
+                caption = ("五层系统架构与依赖关系", "数据分析与报告生成流程")[index]
+            elif source.stem == "algorithm-design" and index in (0, 1):
+                caption = ("系统架构及模块依赖", "极大似然参数估计流程")[index]
+            elif source.parent.name == "algorithms":
+                caption = title.removesuffix("算法设计文档").strip() + " 求解流程"
+            else:
+                caption = heading + "流程"
+        if explicit and explicit.group(1) == "figure":
+            prefix = prefix[: prefix.rfind("<!--")].rstrip()
+        text = prefix + f"\n\n![{caption}]({figure.as_posix()})\n" + text[match.end() :]
     count = 0
 
     def image(match):
         nonlocal count
         count += 1
         image_path = (source.parent / match.group(2)).resolve()
+        if image_path.name == "accuracy_bars.png":
+            print_chart = image_path.with_name("accuracy_bars_print.png")
+            if print_chart.is_file():
+                image_path = print_chart
         if not image_path.is_file():
             raise FileNotFoundError(image_path)
-        return f"![图 {count}  {match.group(1)}]({image_path.as_posix()})"
+        caption = match.group(1)
+        caption = re.sub(r"(?<!-)--(?=[a-z])", r"\\-\\-", caption)
+        caption = re.sub(r"[–—](?=dataset\b)", r"\\-\\-", caption)
+        return f"![图 {count}  {caption}]({image_path.as_posix()})"
 
     text = IMAGES.sub(image, text)
     lines = text.splitlines()
     table_number = 0
     result = []
+    caption = None
     for i, line in enumerate(lines):
+        annotation = CAPTION.fullmatch(line.strip())
+        if annotation and annotation.group(1) == "table":
+            caption = annotation.group(2)
+            continue
         if line.lstrip().startswith("|") and (
             i == 0 or not lines[i - 1].lstrip().startswith("|")
         ):
             table_number += 1
-            result.extend(["", f"表 {table_number}  本节计算结果与参数说明", ""])
+            headers = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if caption is None:
+                heading = section_title("\n".join(result))
+                table_subject = "、".join(headers[:3])
+                caption = f"{heading}（{table_subject}）" if heading else table_subject
+            result.extend(["", f"表 {table_number}  {caption}", ""])
+            caption = None
         result.append(line)
     rendered = RENDER / f"{source.stem}.md"
     cover = f"# {title}\n\n姓名：____________________\n\n学号：____________________\n\n班级：____________________\n\n指导教师：________________\n\n"
@@ -125,7 +164,7 @@ def set_font(style, latin="Times New Roman", chinese="宋体", size=11):
     style.element.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), chinese)
 
 
-def format_word(path):
+def format_word(path, identity_fields):
     doc = Document(path)
     section = doc.sections[0]
     section.page_width = Cm(21)
@@ -147,8 +186,8 @@ def format_word(path):
     cover.style = doc.styles["Title"]
     set_font(doc.styles["Title"], chinese="黑体", size=22)
     cover.alignment = 1
-    cover.paragraph_format.space_before = Pt(125)
-    cover.paragraph_format.space_after = Pt(32)
+    cover.paragraph_format.space_before = Pt(125 if path.stem == "report" else 48)
+    cover.paragraph_format.space_after = Pt(32 if path.stem == "report" else 20)
     identity = [
         p
         for p in doc.paragraphs
@@ -158,8 +197,11 @@ def format_word(path):
         )
     ]
     for paragraph in identity:
+        for label, value in identity_fields.items():
+            if value and paragraph.text.startswith(label):
+                paragraph.text = label + value
         paragraph.alignment = 1
-        paragraph.paragraph_format.space_after = Pt(14)
+        paragraph.paragraph_format.space_after = Pt(14 if path.stem == "report" else 7)
     if identity:
         last = identity[-1]
         body = doc.element.body
@@ -180,23 +222,48 @@ def format_word(path):
             following = toc.getnext()
         else:
             following = last._p.getnext()
-        if following is not None and following.tag == qn("w:p"):
+        if (
+            path.stem == "report"
+            and following is not None
+            and following.tag == qn("w:p")
+        ):
             props = following.find(qn("w:pPr"))
             if props is None:
                 props = OxmlElement("w:pPr")
                 following.insert(0, props)
             props.append(OxmlElement("w:pageBreakBefore"))
     for paragraph in doc.paragraphs:
-        if paragraph.style.name in ("Heading 1", "Heading 2"):
+        if paragraph.style.name.startswith("Heading"):
             paragraph.paragraph_format.keep_with_next = True
+            paragraph.paragraph_format.space_before = Pt(8)
+            paragraph.paragraph_format.space_after = Pt(4)
         if paragraph._p.xpath(".//w:drawing"):
             paragraph.alignment = 1
+            paragraph.paragraph_format.keep_with_next = True
+            paragraph.paragraph_format.space_before = Pt(3)
+            paragraph.paragraph_format.space_after = Pt(2)
+        if paragraph.style.name in ("Image Caption", "Caption") or re.match(
+            r"^[图表] \d+ ", paragraph.text
+        ):
+            paragraph.paragraph_format.keep_with_next = paragraph.text.startswith("表 ")
+            paragraph.paragraph_format.space_before = Pt(3)
+            paragraph.paragraph_format.space_after = Pt(5)
+            paragraph.paragraph_format.line_spacing = 1.0
     for shape in doc.inline_shapes:
-        ratio = min(1, Cm(16) / shape.width, Cm(12) / shape.height)
+        description = shape._inline.docPr.get("descr", "")
+        if "流程" in description or "架构" in description:
+            maximum_height = 11 if path.stem == "report" else 15
+        elif path.stem == "report" and "精度柱状图" not in description:
+            maximum_height = 9.5
+        else:
+            maximum_height = 12
+        ratio = min(1, Cm(16) / shape.width, Cm(maximum_height) / shape.height)
         shape.width = int(shape.width * ratio)
         shape.height = int(shape.height * ratio)
     for table in doc.tables:
         table.autofit = True
+        if table.rows:
+            table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
         for row in table.rows:
             for cell in row.cells:
                 for para in cell.paragraphs:
@@ -214,7 +281,7 @@ def format_word(path):
     doc.save(path)
 
 
-def export():
+def export(options):
     RENDER.mkdir(parents=True, exist_ok=True)
     DOCS.mkdir(parents=True, exist_ok=True)
     course = ROOT / "docs/course"
@@ -224,8 +291,19 @@ def export():
         course / "report.md",
         course / "operation-guide.md",
     ]
-    if len(sys.argv) > 1:
-        sources = [source for source in sources if source.stem in sys.argv[1:]]
+    if options.documents:
+        sources = [source for source in sources if source.stem in options.documents]
+        unknown = set(options.documents) - {source.stem for source in sources}
+        if unknown:
+            raise ValueError(f"Unknown document names: {sorted(unknown)}")
+    identity_fields = {
+        "姓名：": options.student_name,
+        "学号：": options.student_id,
+        "班级：": options.class_name,
+        "指导教师：": options.teacher,
+    }
+    if any("\n" in value or "\r" in value for value in identity_fields.values()):
+        raise ValueError("Cover fields must be single-line text")
     word = win32com.client.DispatchEx("Word.Application")
     word.Visible = False
     word.DisplayAlerts = 0
@@ -246,7 +324,7 @@ def export():
             if source.stem == "report":
                 args += ["--toc", "--toc-depth=2", "-M", "toc-title=目录"]
             subprocess.run(args, check=True)
-            format_word(target)
+            format_word(target, identity_fields)
             document = word.Documents.Open(str(target.resolve()))
             try:
                 for toc in document.TablesOfContents:
@@ -270,7 +348,7 @@ def export():
     finally:
         word.Quit()
     check_file = OUT / "export-check.txt"
-    if len(sys.argv) > 1 and check_file.exists():
+    if options.documents and check_file.exists():
         prefixes = {line.split(":")[0] for line in qa}
         qa = [
             line
@@ -281,4 +359,10 @@ def export():
 
 
 if __name__ == "__main__":
-    export()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("documents", nargs="*", help="Optional document stems")
+    parser.add_argument("--student-name", default="")
+    parser.add_argument("--student-id", default="")
+    parser.add_argument("--class-name", default="")
+    parser.add_argument("--teacher", default="")
+    export(parser.parse_args())

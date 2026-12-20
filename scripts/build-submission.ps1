@@ -52,6 +52,7 @@ if ($Video) { Copy-Item -LiteralPath $Video -Destination (Join-Path $recording '
 Copy-Item -LiteralPath (Join-Path $evidence 'report.html') -Destination $results
 Copy-Item -LiteralPath (Join-Path $evidence 'figures') -Destination $results -Recurse
 Copy-Item -LiteralPath (Join-Path $evidence 'metrics_rolling_strict.csv') -Destination $results
+Copy-Item -LiteralPath (Join-Path $evidence 'model_error_details.csv') -Destination $results
 $forbidden = Get-ChildItem -LiteralPath $target -Recurse -Force | Where-Object {
     $_.Name -in '.git','.venv','venv','node_modules','.env' -or
     ($_.Name -like '.env.*' -and $_.Name -notin '.env.example','.env.mock') -or
@@ -67,12 +68,10 @@ $notes = @(
     "源码提交：$sha",
     '1_算法设计文档：总体设计和九份模型文档。',
     '2_软件系统：固定提交的源码、课程报告及运行说明。',
-    '3_软件录屏：学生本人录制的演示视频。',
-    '4_运行结果：sys1 真实实验报告及主要图表。',
-    '请在 Word 中填写封面姓名、学号、班级和指导教师，重新导出对应 PDF。',
-    '开发过程文件随 Git 归档保留，是否提交由学生确认。'
+    '3_软件录屏：软件系统演示视频。',
+    '4_运行结果：sys1 实验报告及主要图表。'
 )
-if (-not $Video) { $notes += '当前仅为验证目录：录屏尚未提供，不能直接提交。' }
+if (-not $Video) { Write-Host '验证目录尚无录屏文件。' -ForegroundColor Yellow }
 $notes | Set-Content -LiteralPath (Join-Path $target '说明.txt') -Encoding utf8
 Write-Host "组装成功：$target"
 
