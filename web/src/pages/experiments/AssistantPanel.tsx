@@ -53,7 +53,7 @@ function Reply({ data }: { data: AssistantResponse }) {
           : `数字核对：有 ${unmatched} 个数字在计算结果中找不到（标红），${weak} 个只是近似匹配（虚线）`}
       </div>
       {data.context_truncated && (
-        <div className="chat-check">上下文已截断。若需精确解释，请指定图号、模型或失效序号。</div>
+        <div className="chat-check">图表数据较多，本次只发送了一部分。问具体的图号、模型或失效序号会更准确。</div>
       )}
       <div className="chat-meta">
         <button type="button" onClick={() => void copy()}>{copied ? '已复制' : '复制'}</button>

@@ -11,6 +11,7 @@ from reliabilitylab_api.assistant import (
     AssistantSettings,
     ask_deepseek,
     build_context,
+    metric_rankings,
 )
 
 KEY = "unit-test-placeholder"
@@ -160,3 +161,46 @@ def test_history_precedes_the_question_and_is_not_a_number_source():
         )
     )
     assert reply.checked.n_unmatched == 1
+
+
+def test_each_metric_has_its_own_order():
+    """MAE and RMSE can disagree; R2 is better when larger; missing values drop out."""
+    rows = [
+        {"model": "MO", "metrics": {"mae": 764.1, "rmse": 1272.1, "r2": 0.036}},
+        {"model": "GO", "metrics": {"mae": 896.0, "rmse": 1269.7, "r2": 0.040}},
+        {"model": "ISS", "metrics": {"mae": 896.1, "rmse": 1269.8, "r2": 0.039}},
+        {"model": "BP", "metrics": {"mae": 2004.2, "rmse": None, "r2": -19.9}},
+    ]
+    result = {row["metric"].split()[-1]: row for row in metric_rankings(rows)}
+    assert result["MAE"]["best_models"] == ["MO"]
+    assert result["RMSE"]["best_models"] == ["GO", "ISS"]
+
+    def order(metric):
+        return [row["model"] for row in result[metric]["best_to_worst"]]
+
+    assert order("RMSE") == [
+        "GO",
+        "ISS",
+        "MO",
+    ]
+    assert order("R²") == [
+        "GO",
+        "ISS",
+        "MO",
+        "BP",
+    ]
+    assert "AE" not in result
+
+
+def test_findings_are_kept_before_chart_points():
+    """System conclusions must survive when chart coordinates exceed the budget."""
+    context, truncated = build_context(
+        runs=[],
+        rankings=[],
+        findings=[{"statement": "MO 的误差最小"}],
+        sections={"points": [{"values": list(range(200))}]},
+        max_bytes=300,
+    )
+    body = json.loads(context)
+    assert truncated and body["points"] == []
+    assert body["findings"] == [{"statement": "MO 的误差最小"}]
