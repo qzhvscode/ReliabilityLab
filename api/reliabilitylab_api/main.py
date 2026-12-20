@@ -3929,7 +3929,13 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             _assistant_context, experiment_id, session, payload
         )
         try:
-            reply = await ask_deepseek(settings, payload.question, context, truncated)
+            reply = await ask_deepseek(
+                settings,
+                payload.question,
+                context,
+                truncated,
+                history=[turn.model_dump() for turn in payload.history],
+            )
         except AssistantError as exc:
             messages = {
                 "assistant_disabled": "未配置 DeepSeek 密钥",
