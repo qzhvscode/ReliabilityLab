@@ -61,7 +61,28 @@ $`p_i`$ 是粒子自己的最好位置，$`g`$ 是全体最好位置。取 20 �
 
 **适应度**与 BP 相同：训练段内部留出最后约 20% 作验证尾段，计算归一化后的平均相对误差（式 6.55）。测试段不参与寻优。
 
-## 5. 算法流程
+## 5. 伪代码与实现位置
+
+```text
+寻优（可选）：
+    把训练段切为前段和验证尾段（约 20%，至少 3 点）
+    初始化 20 个粒子的位置 (ln C, ln σ) 和速度
+    计算各粒子适应度，得到 p_i 和 g
+    repeat 50 次：
+        更新速度（限幅）和位置（越界放回边界）
+        训练 SVR，逐点预测验证尾段，计算适应度；失败记 +∞
+        更新 p_i 和 g
+    (C, σ) ← g
+训练：
+    若 n − m < 2m 或 max(x) = min(x)：返回 FAILED
+    归一化；构造样本；SMO 求解 SVR(C, ε, γ = 1/(2σ²))
+预测：取最后 m 个间隔 → 归一化 → f(x) → 反归一化
+    若为负：保留原值，标记 negative_interval
+```
+
+实现见 `models/svr.py` 的 `_train`、`_one_step`，粒子群见 `solvers/pso.py`，寻优流程见 `solvers/tuning.py` 的 `TimeSeriesTuner.swarm`。路径均相对 `core/src/reliabilitylab`。
+
+## 6. 算法流程
 
 <!-- figure: SVR 的粒子群寻优、训练与预测流程 -->
 
@@ -86,27 +107,6 @@ flowchart TD
     G -- 是 --> H["保留原值，标记 negative_interval"]
     G -- 否 --> I["输出预测"]
 ~~~
-
-## 6. 伪代码与实现位置
-
-```text
-寻优（可选）：
-    把训练段切为前段和验证尾段（约 20%，至少 3 点）
-    初始化 20 个粒子的位置 (ln C, ln σ) 和速度
-    计算各粒子适应度，得到 p_i 和 g
-    repeat 50 次：
-        更新速度（限幅）和位置（越界放回边界）
-        训练 SVR，逐点预测验证尾段，计算适应度；失败记 +∞
-        更新 p_i 和 g
-    (C, σ) ← g
-训练：
-    若 n − m < 2m 或 max(x) = min(x)：返回 FAILED
-    归一化；构造样本；SMO 求解 SVR(C, ε, γ = 1/(2σ²))
-预测：取最后 m 个间隔 → 归一化 → f(x) → 反归一化
-    若为负：保留原值，标记 negative_interval
-```
-
-实现见 `models/svr.py` 的 `_train`、`_one_step`，粒子群见 `solvers/pso.py`，寻优流程见 `solvers/tuning.py` 的 `TimeSeriesTuner.swarm`。路径均相对 `core/src/reliabilitylab`。
 
 ## 7. 一步与多步预测
 

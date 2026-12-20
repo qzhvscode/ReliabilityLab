@@ -48,7 +48,26 @@ $$\mathrm{AIC}=-2\ln L+2k,\qquad \mathrm{BIC}=-2\ln L+k\ln n$$
 
 **第四步，模型检验。** 检查特征根是否都在单位圆外，并对残差做 Ljung–Box 检验，滞后阶数取 $`\min(10,n/5)`$。不通过时保留结果并给出警告。
 
-## 5. 算法流程
+## 5. 伪代码与实现位置
+
+```text
+输入：训练段间隔 y[1..n]
+若 n < 20：返回 FAILED
+for d in 0, 1, 2：
+    若 ADF(diff(y, d)).p < 0.05：跳出
+for p in 0..3，q in 0..3：
+    拟合 ARIMA(p, d, q)；若未收敛，改用 Nelder–Mead 重试
+    记录 AIC、BIC、是否收敛；拟合报错的组合跳过
+若没有任何可用拟合：返回 FAILED
+候选 ← 已收敛的拟合；若为空则取全部，并把状态记为 NOT_CONVERGED
+选 AIC 最小者；与 BIC 的选择不同则注明
+检查特征根；对残差做 Ljung–Box 检验
+预测：参数固定，对最新历史做 Kalman 滤波，取下一步的条件期望
+```
+
+实现见 `models/arima.py` 的 `_choose_d`、`_fit_order`、`_train`、`_one_step`。路径均相对 `core/src/reliabilitylab`。
+
+## 6. 算法流程
 
 <!-- figure: ARIMA 定阶、估计与预测流程 -->
 
@@ -73,25 +92,6 @@ flowchart TD
     L --> M["检查特征根，残差白噪声检验<br/>不通过时给出警告"]
     M --> N["固定参数做 Kalman 滤波<br/>预测下一间隔"]
 ~~~
-
-## 6. 伪代码与实现位置
-
-```text
-输入：训练段间隔 y[1..n]
-若 n < 20：返回 FAILED
-for d in 0, 1, 2：
-    若 ADF(diff(y, d)).p < 0.05：跳出
-for p in 0..3，q in 0..3：
-    拟合 ARIMA(p, d, q)；若未收敛，改用 Nelder–Mead 重试
-    记录 AIC、BIC、是否收敛；拟合报错的组合跳过
-若没有任何可用拟合：返回 FAILED
-候选 ← 已收敛的拟合；若为空则取全部，并把状态记为 NOT_CONVERGED
-选 AIC 最小者；与 BIC 的选择不同则注明
-检查特征根；对残差做 Ljung–Box 检验
-预测：参数固定，对最新历史做 Kalman 滤波，取下一步的条件期望
-```
-
-实现见 `models/arima.py` 的 `_choose_d`、`_fit_order`、`_train`、`_one_step`。路径均相对 `core/src/reliabilitylab`。
 
 ## 7. 一步与多步预测
 
