@@ -1,8 +1,29 @@
 # 课程交付物
 
-| 交付物 | 文件 | 计划完成 |
-|---|---|---|
-| 算法设计文档 | [`algorithm-design.md`](algorithm-design.md) | 已核对实现，待验收 |
-| 课程设计报告（原理、流程图、伪代码、结果分析） | [报告定稿](report.md) · [数字来源与复现](report-sources.md) | 定稿待验收 |
-| 答辩材料 | `defense/` | 第 8 周 |
-| 原理学习笔记（本人整理） | `notes/` | 每完成一个模型 |
+| 交付物 | 文件 |
+|---|---|
+| 总体算法设计 | [algorithm-design.md](algorithm-design.md) |
+| 独立算法设计 | [algorithms/](algorithms/)（九份） |
+| 课程设计报告 | [report.md](report.md) · [数字来源与复现](report-sources.md) |
+| 运行说明 | [operation-guide.md](operation-guide.md) |
+| 录屏脚本 | [demo-video.md](defense/demo-video.md) |
+| 提交包验证 | [submission-verification.md](submission-verification.md) |
+
+## 生成提交包
+
+在仓库根目录按 README 安装计算和前端依赖，启动真实演示服务。使用 Python 环境生成实验数据与图，执行 Web 截图脚本获取实际页面。若自定义端口，设置 RLAB_SUBMISSION_API 和 RLAB_SUBMISSION_WEB 为相应地址。
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\generate-submission-evidence.py
+node web\submission-screenshots.mjs
+~~~
+
+文档导出需要 Pandoc、Mermaid CLI、桌面 Word 和 Python 的 python-docx、pywin32、PyMuPDF、Pillow 包。Pandoc 和浏览器可通过 PANDOC、PUPPETEER_EXECUTABLE_PATH 环境变量指定。输出位于 artifacts/submission/documents。
+
+~~~powershell
+python scripts\export-submission.py
+powershell -ExecutionPolicy Bypass -File scripts\build-submission.ps1 -StudentId 你的学号 -StudentName 你的姓名 -Video '演示视频.mp4'
+~~~
+
+封面信息由学生在 Word 中填写后导出 PDF。组装脚本从指定 Git 提交导出源码，导出结果与真实实验输出均生成在 artifacts/submission 下，个人反思、MP4 与 RAR 由学生完成。
+
