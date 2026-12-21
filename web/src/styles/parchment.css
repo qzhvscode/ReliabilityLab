@@ -133,6 +133,12 @@ a:hover {
   gap: 8px;
 }
 
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
 .brand-title:hover {
   text-decoration: none;
   color: var(--rubric);

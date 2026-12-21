@@ -520,7 +520,7 @@ function play() {
 
 function loop(now) {
   if (!state.running) return;
-  const dt = Math.min(0.05, (now - state.last) / 1000);
+  const dt = Math.min(0.25, (now - state.last) / 1000); // 按真实时间推进
   state.last = now;
   state.t += dt * state.speed;
   if (state.t > CONFIG.timing.skipHint) $('skip').classList.add('on');
