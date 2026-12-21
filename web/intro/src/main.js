@@ -18,6 +18,25 @@ const START = data.start; // 滚动预测从这里开始
 const root = document.documentElement;
 const $ = (id) => document.getElementById(id);
 
+/* ---------- 进入工作台：先压暗 250 ms 再跳转，工作台那边接着播放过渡动画 ---------- */
+const shade = document.createElement('div');
+shade.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;opacity:0;pointer-events:none;transition:opacity .25s cubic-bezier(.4,0,.2,1)';
+document.body.append(shade);
+for (const link of document.querySelectorAll('a[href^="/questions"]')) {
+  link.addEventListener('click', (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // 新标签页打开等照常
+    e.preventDefault();
+    shade.style.pointerEvents = 'auto';
+    shade.style.opacity = '1';
+    setTimeout(() => location.assign(link.href), 250);
+  });
+}
+// 从工作台按“后退”回来时，浏览器可能直接恢复这一页，要把黑幕撤掉
+addEventListener('pageshow', () => {
+  shade.style.opacity = '0';
+  shade.style.pointerEvents = 'none';
+});
+
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v) => v * v * v * (v * (v * 6 - 15) + 10);
 const span = (s, a, b) => ease(clamp((s - a) / (b - a)));

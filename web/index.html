@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>ReliabilityLab · 软件可靠性分析工作台</title>
+    <style>
+      html.rl-intro-entry, html.rl-intro-entry body { background: #000 !important; }
+      html.rl-intro-entry #root { visibility: hidden; }
+    </style>
+    <script>
+      // 从介绍页进入时页面加载期间保持黑屏，由过渡动画接手，避免闪白；万一动画没起来，8 秒后恢复
+      if (/[?&]from=intro(&|$)/.test(location.search)) {
+        document.documentElement.classList.add('rl-intro-entry');
+        setTimeout(function () { document.documentElement.classList.remove('rl-intro-entry'); }, 8000);
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

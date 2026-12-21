@@ -167,6 +167,33 @@ test('介绍页：没有 WebGL 时显示完整图文', async ({ page }) => {
   await expect(page.getByRole('link', { name: '打开工作台' })).toBeVisible();
 });
 
+test('介绍页进入工作台：播放过渡动画，可按 Esc 跳过', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/intro.html');
+  await page.getByRole('link', { name: '进入工作台' }).click();
+  // 地址里的 from=intro 用过即去掉，刷新不会重播
+  await expect(page).toHaveURL(/\/questions$/);
+  const splash = page.getByTestId('workbench-splash');
+  await expect(splash).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(splash).toHaveCount(0);
+  await expect(page.locator('.page-title').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe('');
+  expect(errors).toEqual([]);
+});
+
+test('过渡动画不跳过也会自己结束，露出工作台', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/questions?from=intro');
+  await expect(page.getByTestId('workbench-splash')).toBeVisible();
+  await expect(page.getByTestId('workbench-splash')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.page-title').first()).toBeVisible();
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('root')!).opacity)).toBe('1');
+  expect(errors).toEqual([]);
+});
+
 test('数字核对接口使用真实实验详情，并标记弱匹配', async ({ request }) => {
   const api = 'http://127.0.0.1:8000/experiments';
   const created = await request.post(api, {

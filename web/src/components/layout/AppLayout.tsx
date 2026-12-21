@@ -6,6 +6,7 @@ import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { RlabMark } from './RlabMark';
 
 export const AppLayout: React.FC = () => {
   const isMockMode = import.meta.env.VITE_MOCK === 'true';
@@ -36,7 +37,7 @@ export const AppLayout: React.FC = () => {
         <div className="top-nav-inner">
           <div className="brand-area">
             <NavLink to="/datasets" className="brand-title">
-              <span style={{ color: 'var(--rubric)' }}>◆</span> ReliabilityLab
+              <RlabMark className="brand-mark" /> ReliabilityLab
             </NavLink>
             <span className="brand-subtitle">软件可靠性分析工作台</span>
           </div>
