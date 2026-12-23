@@ -24,7 +24,12 @@ foreach ($stem in ($algorithmFiles + 'report')) {
         if (-not (Test-Path -LiteralPath (Join-Path $documents ($stem + $ext)) -PathType Leaf)) { throw "缺少 $stem$ext，先执行导出脚本。" }
     }
 }
-foreach ($item in (Join-Path $documents 'operation-guide.pdf'), (Join-Path $evidence 'report.html'), (Join-Path $evidence 'figures')) {
+$records = Join-Path $artifacts 'records'
+$recordFiles = @('提交记录.csv','合并请求.csv','分支与合并图.txt')
+foreach ($name in $recordFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $records $name) -PathType Leaf)) { throw "缺少开发记录 $name，先执行 export-development-record.py。" }
+}
+foreach ($item in (Join-Path $documents 'development-record.docx'), (Join-Path $documents 'development-record.pdf'), (Join-Path $documents 'operation-guide.pdf'), (Join-Path $evidence 'report.html'), (Join-Path $evidence 'figures')) {
     if (-not (Test-Path -LiteralPath $item)) { throw "缺少运行材料：$item" }
 }
 $alg = Join-Path $target '1_算法设计文档'
@@ -32,7 +37,8 @@ $soft = Join-Path $target '2_软件系统'
 $source = Join-Path $soft '源码'
 $recording = Join-Path $target '3_软件录屏'
 $results = Join-Path $target '4_运行结果'
-New-Item -ItemType Directory -Path $alg,$source,$recording,$results -Force | Out-Null
+$process = Join-Path $target '5_开发过程记录'
+New-Item -ItemType Directory -Path $alg,$source,$recording,$results,$process -Force | Out-Null
 foreach ($stem in $algorithmFiles) {
     foreach ($ext in '.docx','.pdf') {
         $name = if ($stem -eq 'algorithm-design') {'00-总体算法设计'} else {$stem}
@@ -53,6 +59,10 @@ Copy-Item -LiteralPath (Join-Path $evidence 'report.html') -Destination $results
 Copy-Item -LiteralPath (Join-Path $evidence 'figures') -Destination $results -Recurse
 Copy-Item -LiteralPath (Join-Path $evidence 'metrics_rolling_strict.csv') -Destination $results
 Copy-Item -LiteralPath (Join-Path $evidence 'model_error_details.csv') -Destination $results
+foreach ($ext in '.docx','.pdf') {
+    Copy-Item -LiteralPath (Join-Path $documents ('development-record' + $ext)) -Destination (Join-Path $process ('开发过程记录' + $ext))
+}
+foreach ($name in $recordFiles) { Copy-Item -LiteralPath (Join-Path $records $name) -Destination $process }
 $forbidden = Get-ChildItem -LiteralPath $target -Recurse -Force | Where-Object {
     $_.Name -in '.git','.venv','venv','node_modules','.env' -or
     ($_.Name -like '.env.*' -and $_.Name -notin '.env.example','.env.mock') -or
@@ -69,7 +79,8 @@ $notes = @(
     '1_算法设计文档：总体设计和九份模型文档。',
     '2_软件系统：固定提交的源码、课程报告及运行说明。',
     '3_软件录屏：软件系统演示视频。',
-    '4_运行结果：sys1 实验报告及主要图表。'
+    '4_运行结果：sys1 实验报告及主要图表。',
+    '5_开发过程记录：开发流程说明，以及 Git 和 GitHub 导出的提交、合并请求和分支图。'
 )
 if (-not $Video) { Write-Host '验证目录尚无录屏文件。' -ForegroundColor Yellow }
 $notes | Set-Content -LiteralPath (Join-Path $target '说明.txt') -Encoding utf8
