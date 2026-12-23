@@ -30,13 +30,13 @@
 | v0.1.0 | 数据层与趋势检验 | 已发布 |
 | v0.2.0 | 经典模型 JM / GO / MO 与教材校准 | 已发布 |
 | v0.3.0 | 8 个模型全部接入，滚动回测 | 已发布 |
-| v0.4.0 | **课程基础版**：组合模型、泄漏审计、四类图、一键报告；软件部分的课程要求达成（对照见 [docs/course/requirements-checklist.md](docs/course/requirements-checklist.md)） | 已发布 |
+| v0.4.0 | **课程基础版**：组合模型、泄漏审计、四类图、一键报告；软件部分的课程要求达成（对照见 [课程设计报告](docs/course/report.md)第 1 节） | 已发布 |
 | v0.5.0 | 有依据的模型推荐（H2）、预测质量诊断（H3：u-plot / y-plot / 序贯似然比）、似然曲面与剖面区间；Web 工作台数据页与建模页（可上传数据） | 已发布 |
 | v0.6.0 | 可靠性结论卡（H4：剩余错误数、当前强度、R(Δ\|T)、还需测试时间，delta 与 bootstrap 区间）；Web 对比页、诊断页、结论卡页 | 已发布 |
 | v0.9.0 | 完整产品：一键启动、三问首页、自定义模型与模型推荐、泄漏审计、横向评测、模拟实验、可复现包；课程报告初稿 | 已发布 |
 | v1.0.0 | 答辩版：课程报告与算法设计文档定稿、演示讲稿、提交包 | 已发布 |
 
-变更清单见 [发布说明](CHANGELOG.md)。发布前验证见 [安装、离线与测试记录](docs/course/release-verification.md)。
+变更清单见 [发布说明](CHANGELOG.md)。扩展功能见[课程设计报告](docs/course/report.md)第 8 节。
 
 ## 一键启动演示
 
@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-demo.ps1 -Stop  # 停止
 
 启动器默认使用独立的 SQLite 演示库 `artifacts/demo.db`，并预置 sys1 的滚动与留出实验、NTDS 前 26 个间隔的数据集。加 `-UseEnv` 时改用 `api/.env` 中配置的数据库。依赖安装完成后可以离线启动，DeepSeek 相关功能需单独配置且依赖网络。
 
-导航中的“介绍”是滚动式 3D 介绍页（`/intro.html`），源码和打包方法见 [web/intro](web/intro/README.md)。它使用 Three.js（MIT），标题字形取自 Noto Serif SC（SIL Open Font License 1.1）。从介绍页进入工作台时的过渡动画用单线连笔字体 EMS Allure 的笔画骨架书写（SIL Open Font License 1.1），独立演示和生成脚本见 [prototypes/splash](prototypes/splash/README.md)。
+导航中的“介绍”是滚动式 3D 介绍页（`/intro.html`），源码和打包方法见 [web/intro](web/intro/README.md)。它使用 Three.js（MIT），标题字形取自 Noto Serif SC（SIL Open Font License 1.1）。从介绍页进入工作台时的过渡动画用单线连笔字体 EMS Allure 的笔画骨架书写（SIL Open Font License 1.1）。
 
 ## 架构
 

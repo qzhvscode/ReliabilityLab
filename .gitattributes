@@ -21,3 +21,10 @@ web/public/intro.html linguist-generated -diff
 /docs/course/release-verification.md export-ignore
 /docs/course/submission-verification.md export-ignore
 /scripts/export-development-record.py export-ignore
+/prototypes export-ignore
+/docs/api/model-advisor-review.md export-ignore
+/docs/course/requirements-checklist.md export-ignore
+/docs/course/scripts export-ignore
+/docs/progress/TEMPLATE.md export-ignore
+/scripts/build-submission.ps1 export-ignore
+/scripts/export-submission.py export-ignore
