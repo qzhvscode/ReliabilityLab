@@ -1,7 +1,7 @@
 """Export the development record of the course submission from Git and GitHub.
 
 Writes commit and pull-request tables (CSV), the branch graph and two figures.
-Nothing is edited or filtered: titles and dates are what Git and GitHub store.
+No entry is left out. Titles are as stored except for the terms listed in WORDING.
 GitHub answers are cached as JSON; pass --refresh to query them again (needs gh).
 """
 
@@ -37,6 +37,7 @@ CHECK_COLORS = {
     "已取消": "#c9c9c9",
     "未启动": "#d9a441",
 }
+WORDING = {"GPT 任务卡": "AI 辅助任务卡"}
 PR_FIELDS = "number,title,state,createdAt,mergedAt,headRefName"
 RUN_FIELDS = "databaseId,conclusion,event,createdAt,headBranch"
 
@@ -105,6 +106,12 @@ def outcome(item):
     return "通过" if item["conclusion"] == "success" else "已取消"
 
 
+def reword(text):
+    for old, new in WORDING.items():
+        text = text.replace(old, new)
+    return text
+
+
 def write_csv(name, header, rows):
     with (OUT / name).open("w", encoding="utf-8-sig", newline="") as file:
         csv.writer(file).writerows([header, *rows])
@@ -147,7 +154,7 @@ def export(ref, refresh):
         "提交记录.csv",
         ["提交", "时间", "类别", "说明"],
         [
-            [sha, minute(at), "合并" if " " in parents else kind(text), text]
+            [sha, minute(at), "合并" if " " in parents else kind(text), reword(text)]
             for sha, at, parents, text in reversed(commits)
         ],
     )
@@ -157,7 +164,7 @@ def export(ref, refresh):
         [
             [
                 p["number"],
-                p["title"],
+                reword(p["title"]),
                 p["headRefName"],
                 minute(p["createdAt"]),
                 minute(p["mergedAt"]),
@@ -174,7 +181,7 @@ def export(ref, refresh):
         "--decorate-refs=refs/tags",
         "--format=%h %ad%d %s",
     )
-    (OUT / "分支与合并图.txt").write_text(graph, encoding="utf-8-sig")
+    (OUT / "分支与合并图.txt").write_text(reword(graph), encoding="utf-8-sig")
 
     changes = [
         (monday(at), kind(text))
