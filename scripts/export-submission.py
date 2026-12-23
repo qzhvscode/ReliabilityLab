@@ -1,4 +1,4 @@
-"""Build eleven editable Word documents and PDFs from the course Markdown.
+"""Build twelve editable Word documents and PDFs from the course Markdown.
 
 Requires Pandoc, Graphviz, Mermaid CLI, Python python-docx/pywin32/PyMuPDF and desktop Word.
 Set PANDOC and PUPPETEER_EXECUTABLE_PATH when those tools are not on PATH.
@@ -373,7 +373,8 @@ def format_word(path, identity_fields):
     for shape in doc.inline_shapes:
         description = shape._inline.docPr.get("descr", "")
         if "流程" in description or "架构" in description:
-            maximum_height = 12 if path.stem == "report" else 19
+            compact = path.stem in ("report", "development-record")
+            maximum_height = 12 if compact else 19
         elif path.stem == "report" and "精度柱状图" not in description:
             maximum_height = 9.5
         else:
@@ -414,6 +415,7 @@ def export(options):
         *sorted((course / "algorithms").glob("*.md")),
         course / "report.md",
         course / "operation-guide.md",
+        course / "development-record.md",
     ]
     if options.documents:
         sources = [source for source in sources if source.stem in options.documents]
