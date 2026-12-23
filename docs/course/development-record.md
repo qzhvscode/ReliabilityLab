@@ -107,7 +107,7 @@ flowchart TD
 
 ## 6. 如何核对
 
-本文的统计可以用下面的命令重新生成，需要完整的 Git 仓库和 GitHub 访问权限：
+本文的统计可以在开发仓库中用下面的命令重新生成，需要完整的 Git 历史和 GitHub 访问权限，脚本不包含在提交的源码中：
 
 ~~~powershell
 python scripts/export-development-record.py --ref v1.0.7 --refresh
